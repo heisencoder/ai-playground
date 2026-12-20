@@ -84,16 +84,50 @@
     </div>
 
     <div id="win" class="overlay" hidden>
-      <div class="card">
-        <h1>You escaped!</h1>
-        <div id="win-stars" aria-label="Stars earned"></div>
-        <dl id="win-stats"></dl>
-        <div class="buttons">
-          <button id="btn-next" type="button" class="primary">
-            Next level
-          </button>
-          <button id="btn-retry" type="button">Retry this maze</button>
-          <button id="btn-win-menu" type="button">Menu</button>
+      <div class="card wide">
+        <div class="replay">
+          <canvas
+            id="replay-map"
+            aria-label="Map of the maze with your route"
+          ></canvas>
+          <div class="replay-bar">
+            <button id="replay-restart" type="button" title="Back to start">
+              ⏮
+            </button>
+            <button id="replay-rewind" type="button" title="Rewind">⏪</button>
+            <button id="replay-play" type="button" title="Play / pause (Space)">
+              ⏸
+            </button>
+            <button id="replay-forward" type="button" title="Fast forward">
+              ⏩
+            </button>
+            <input
+              id="replay-slider"
+              type="range"
+              min="0"
+              max="1"
+              value="0"
+              aria-label="Replay position"
+            />
+            <span id="replay-step"></span>
+          </div>
+        </div>
+        <div class="summary">
+          <h1>You escaped!</h1>
+          <div id="win-stars" aria-label="Stars earned"></div>
+          <dl id="win-stats"></dl>
+          <p class="legend">
+            <span class="dot start"></span> Start
+            <span class="dot exit"></span> Exit
+            <span class="dot route"></span> Your route
+          </p>
+          <div class="buttons">
+            <button id="btn-next" type="button" class="primary">
+              Next level
+            </button>
+            <button id="btn-retry" type="button">Retry this maze</button>
+            <button id="btn-win-menu" type="button">Menu</button>
+          </div>
         </div>
       </div>
     </div>

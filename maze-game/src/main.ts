@@ -21,6 +21,7 @@ import { actionForKey, InputQueue } from './input';
 import { drawMinimap } from './minimap';
 import { pickPalette, type Palette } from './palette';
 import { renderScene, type FrameBuffer } from './renderer';
+import { ReplayView } from './replayview';
 import { createRng, randomSeed } from './rng';
 import { MAX_STARS, parTimeMs, starsFor } from './score';
 import {
@@ -72,6 +73,7 @@ class App {
   private readonly hudCompass = byId('hud-compass', HTMLElement);
   private readonly info = byId('info', HTMLDivElement);
 
+  private readonly replay = new ReplayView();
   private readonly input = new InputQueue();
   private readonly sound = new Sound();
   private state: GameState;
@@ -220,11 +222,11 @@ class App {
     if (event.target instanceof HTMLInputElement) {
       return;
     }
-    if (event.code === 'Enter' && !this.win.hidden) {
-      this.nextLevel();
+    if (!this.win.hidden) {
+      this.onWinKey(event);
       return;
     }
-    if (this.menuOpen || !this.win.hidden) {
+    if (this.menuOpen) {
       return;
     }
     if (event.code === 'KeyM') {
@@ -238,6 +240,19 @@ class App {
       this.input.press(action);
     }
   };
+
+  /** Keys on the "You escaped" screen: Enter for next level, replay keys. */
+  private onWinKey(event: KeyboardEvent): void {
+    if (event.target instanceof HTMLButtonElement) {
+      // Let Enter and Space activate the focused button.
+      return;
+    }
+    if (event.code === 'Enter') {
+      this.nextLevel();
+    } else if (this.replay.handleKey(event.code)) {
+      event.preventDefault();
+    }
+  }
 
   private toggleMenu(open: boolean): void {
     this.menu.hidden = !open;
@@ -275,6 +290,10 @@ class App {
     this.confetti.width = Math.round(innerWidth * ratio);
     this.confetti.height = Math.round(innerHeight * ratio);
     this.confettiCtx.setTransform(ratio, 0, 0, ratio, 0, 0);
+
+    if (!this.win.hidden) {
+      this.replay.resize();
+    }
 
     this.minimapSize = this.minimap.clientWidth;
     this.minimap.width = Math.round(this.minimapSize * ratio);
@@ -345,6 +364,7 @@ class App {
       stats.append(term, detail);
     }
     this.win.hidden = false;
+    this.replay.show(this.state.maze, this.state.history);
     this.particles = createConfetti(
       CONFETTI_COUNT,
       innerWidth,
@@ -414,6 +434,9 @@ class App {
       drawMinimap(this.minimapCtx, this.state, camera, this.minimapSize);
     }
     this.updateHud();
+    if (!this.win.hidden) {
+      this.replay.update(dt / MS_PER_SECOND);
+    }
 
     this.confettiCtx.clearRect(0, 0, innerWidth, innerHeight);
     if (this.particles.length > 0) {

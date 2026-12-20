@@ -45,6 +45,11 @@ export interface GameState {
   readonly visited: Uint8Array;
   /** Everything the player has seen so far; drives the map. */
   readonly seen: Knowledge;
+  /**
+   * The starting pose followed by the pose after every move and turn, in
+   * order; drives the replay shown after escaping.
+   */
+  readonly history: Pose[];
 }
 
 /** What happened as a result of one input; drives animation and sound. */
@@ -117,6 +122,7 @@ export function createGameFromMaze(
     totalGems: gems.size,
     visited,
     seen,
+    history: [pose],
   };
 }
 
@@ -186,6 +192,9 @@ export function step(state: GameState, action: Action): StepEvent | null {
     return null;
   }
   const event = apply(state, action);
+  if (event.kind === 'move' || event.kind === 'turn') {
+    state.history.push(state.pose);
+  }
   reveal(state.maze, state.seen, state.pose);
   return event;
 }
