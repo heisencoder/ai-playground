@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { restingCamera } from './camera';
 import { createConfetti, updateConfetti } from './confetti';
+import { buildExitLight } from './exitlight';
 import { createGame } from './game';
 import { cellIndex, North, South } from './maze';
 import { PALETTES, pickPalette } from './palette';
 import { createFrameBuffer, renderScene, type Scene } from './renderer';
 import { createRng } from './rng';
+import { buildMaze, type Opening } from './testing';
 import { createBrickTexture, TEXTURE_SIZE } from './textures';
 import { buildTileMap } from './world';
 
@@ -14,9 +16,11 @@ const HEIGHT = 54;
 
 function sceneFor(seed: string, overrides: Partial<Scene> = {}): Scene {
   const state = createGame({ width: 6, height: 6, seed });
+  const map = buildTileMap(state.maze);
   return {
     maze: state.maze,
-    map: buildTileMap(state.maze),
+    map,
+    exitLight: buildExitLight(state.maze, map),
     camera: restingCamera(state.pose),
     gems: state.gems,
     visited: state.visited,
@@ -73,6 +77,41 @@ describe('renderScene', () => {
     const away = restingCamera({ x: exit.x, y: 5, dir: South });
     renderScene(fb, { ...scene, camera: away, gems: [] });
     expect(countGlowing(fb.pixels)).toBe(0);
+  });
+
+  it('goes dark beyond the reach of the torch', () => {
+    // A long corridor up column 0; the exit is off to the side in column 1
+    // so its glow is not what the player is looking at.
+    const length = 12;
+    const openings: Opening[] = [];
+    for (let y = 1; y < length; y++) {
+      openings.push([0, y, North]);
+    }
+    const maze = buildMaze(
+      2,
+      length,
+      openings,
+      { x: 0, y: length - 1 },
+      { x: 1, y: 0 },
+    );
+    const map = buildTileMap(maze);
+    const fb = createFrameBuffer(WIDTH, HEIGHT);
+    renderScene(fb, {
+      ...sceneFor('unused'),
+      maze,
+      map,
+      exitLight: buildExitLight(maze, map),
+      camera: restingCamera({ ...maze.start, dir: North }),
+      gems: [],
+      visited: new Uint8Array(maze.width * maze.height),
+    });
+    // Straight ahead is the far end of a long corridor: unlit wall.
+    const centre = fb.pixels[(HEIGHT / 2 - 1) * WIDTH + WIDTH / 2];
+    expect(centre & 0xffffff).toBe(0);
+    // The floor at the player's feet is lit.
+    expect(fb.pixels[(HEIGHT - 1) * WIDTH + WIDTH / 2] & 0xff).toBeGreaterThan(
+      40,
+    );
   });
 
   it('draws gems in front of the player', () => {

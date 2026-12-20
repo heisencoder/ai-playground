@@ -80,6 +80,16 @@ describe('createGame', () => {
     expect([...state.visited].filter(Boolean)).toHaveLength(1);
   });
 
+  it('has already looked around from the start cell', () => {
+    const state = createGame(CONFIG);
+    const start = cellIndex(state.maze, state.pose.x, state.pose.y);
+    expect(state.seen.cells[start]).toBe(1);
+    // Everything visited has been seen, but not the other way round.
+    const seenCount = [...state.seen.cells].filter(Boolean).length;
+    expect(seenCount).toBeGreaterThanOrEqual(1);
+    expect(seenCount).toBeLessThan(CONFIG.width * CONFIG.height);
+  });
+
   it('is reproducible from its config', () => {
     const a = createGame(CONFIG);
     const b = createGame(CONFIG);

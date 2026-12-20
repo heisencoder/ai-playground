@@ -18,9 +18,10 @@ canvas. There are no runtime dependencies and no image or audio assets.
 | `Esc`               | Open or close the menu |
 | `Enter` (after win) | Next level             |
 
-Each move or turn is animated over 100 ms. Inputs made during an animation
-are buffered, and holding a key repeats the action. On touch devices,
-on-screen buttons replace the keyboard.
+Each move or turn is animated over 100 ms. One key press is one action:
+holding a key does not repeat, so release and press again to keep going.
+Presses made during an animation are buffered. On touch devices, on-screen
+buttons replace the keyboard.
 
 Features:
 
@@ -29,8 +30,12 @@ Features:
 - Seeded mazes: the URL is updated to `?size=N&seed=...`, so a maze can be
   shared or replayed. Leave the seed blank for a random one.
 - Gems to collect, placed mostly in dead ends.
-- A map that reveals only the cells you have visited, and a faint trail on the
-  floor of visited cells.
+- An automap that draws what you have seen: the corridor ahead as far as the
+  torch reaches (five cells), the sides of each of those cells, and one cell
+  into each side passage. Only walls whose faces have been in view are drawn.
+  Cells you have walked on are brighter, and leave a faint trail on the floor.
+- The exit portal lights nearby floor and walls, but only where there is a
+  clear line of sight to it.
 - Up to three stars per run: escaping, collecting every gem, and beating the
   par time (1.2 s per cell).
 - Best time per board size, kept in `localStorage`.
