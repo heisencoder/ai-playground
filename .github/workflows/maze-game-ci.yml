@@ -1,0 +1,58 @@
+name: Maze Game CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'maze-game/**'
+      - '.github/workflows/maze-game-ci.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'maze-game/**'
+      - '.github/workflows/maze-game-ci.yml'
+
+defaults:
+  run:
+    working-directory: ./maze-game
+
+jobs:
+  build:
+    name: Format, Lint, Typecheck, Test, and Build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: maze-game/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check formatting
+        run: npm run format:check
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Test
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: maze-game-dist
+          path: maze-game/dist
+          retention-days: 7

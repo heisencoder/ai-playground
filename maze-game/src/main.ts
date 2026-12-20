@@ -1,0 +1,426 @@
+import './style.css';
+import { Sound } from './audio';
+import { restingCamera, sampleCamera, type CameraPose } from './camera';
+import {
+  createConfetti,
+  drawConfetti,
+  updateConfetti,
+  type Particle,
+} from './confetti';
+import { byId, context2d } from './dom';
+import {
+  createGame,
+  gemsCollected,
+  step,
+  type Action,
+  type GameState,
+  type StepEvent,
+} from './game';
+import { actionForKey, InputQueue } from './input';
+import { drawMinimap } from './minimap';
+import { pickPalette, type Palette } from './palette';
+import { renderScene, type FrameBuffer } from './renderer';
+import { createRng, randomSeed } from './rng';
+import { MAX_STARS, parTimeMs, starsFor } from './score';
+import {
+  buildQuery,
+  formatTime,
+  loadBest,
+  MAX_SIZE,
+  MIN_SIZE,
+  parseSeed,
+  parseSize,
+  readQuery,
+  saveBest,
+} from './settings';
+import { buildTileMap, type TileMap } from './world';
+
+const STEP_DURATION_MS = 100;
+const ESCAPE_DURATION_MS = 600;
+const VIEW_HEIGHT = 270;
+const MIN_VIEW_WIDTH = 200;
+const MAX_VIEW_WIDTH = 720;
+const MAX_FRAME_MS = 100;
+const MS_PER_SECOND = 1000;
+const CONFETTI_COUNT = 160;
+const COMPASS = ['N', 'E', 'S', 'W'];
+
+interface Transition {
+  readonly event: StepEvent;
+  readonly start: number;
+  readonly duration: number;
+}
+
+class App {
+  private readonly view = byId('view', HTMLCanvasElement);
+  private readonly viewCtx = context2d(this.view);
+  private readonly minimap = byId('minimap', HTMLCanvasElement);
+  private readonly minimapCtx = context2d(this.minimap);
+  private readonly confetti = byId('confetti', HTMLCanvasElement);
+  private readonly confettiCtx = context2d(this.confetti);
+  private readonly fade = byId('fade', HTMLDivElement);
+  private readonly menu = byId('menu', HTMLDivElement);
+  private readonly win = byId('win', HTMLDivElement);
+  private readonly sizeInput = byId('size-input', HTMLInputElement);
+  private readonly seedInput = byId('seed-input', HTMLInputElement);
+  private readonly resumeButton = byId('btn-resume', HTMLButtonElement);
+  private readonly soundButton = byId('btn-sound', HTMLButtonElement);
+  private readonly hudTime = byId('hud-time', HTMLElement);
+  private readonly hudSteps = byId('hud-steps', HTMLElement);
+  private readonly hudGems = byId('hud-gems', HTMLElement);
+  private readonly hudCompass = byId('hud-compass', HTMLElement);
+  private readonly info = byId('info', HTMLDivElement);
+
+  private readonly input = new InputQueue();
+  private readonly sound = new Sound();
+  private state: GameState;
+  private map: TileMap;
+  private palette: Palette;
+  private frameBuffer!: FrameBuffer;
+  private image!: ImageData;
+  private transition: Transition | null = null;
+  private particles: Particle[] = [];
+  private elapsedMs = 0;
+  private started = false;
+  private sceneTime = 0;
+  private lastFrame = performance.now();
+  private minimapSize = 0;
+
+  constructor() {
+    const query = readQuery(location.search);
+    this.sizeInput.min = String(MIN_SIZE);
+    this.sizeInput.max = String(MAX_SIZE);
+    this.sizeInput.value = String(query.size);
+    this.seedInput.value = query.seed ?? '';
+    this.state = createGame({
+      width: query.size,
+      height: query.size,
+      seed: query.seed ?? randomSeed(),
+    });
+    this.map = buildTileMap(this.state.maze);
+    this.palette = this.paletteFor(this.state);
+    this.resize();
+    this.bindEvents();
+    this.updateInfo();
+  }
+
+  start(): void {
+    requestAnimationFrame(this.frame);
+  }
+
+  private get menuOpen(): boolean {
+    return !this.menu.hidden;
+  }
+
+  private paletteFor(state: GameState): Palette {
+    return pickPalette(createRng(`${state.config.seed}:palette`));
+  }
+
+  private newGame(size: number, seed: string): void {
+    this.state = createGame({ width: size, height: size, seed });
+    this.map = buildTileMap(this.state.maze);
+    this.palette = this.paletteFor(this.state);
+    this.transition = null;
+    this.particles = [];
+    this.elapsedMs = 0;
+    this.started = false;
+    this.input.clear();
+    this.menu.hidden = true;
+    this.win.hidden = true;
+    this.sizeInput.value = String(size);
+    history.replaceState(null, '', buildQuery(size, seed));
+    this.updateInfo();
+  }
+
+  private updateInfo(): void {
+    const { width, height, seed } = this.state.config;
+    const best = loadBest(localStorage, width);
+    const bestText = best === null ? '' : ` · best ${formatTime(best)}`;
+    this.info.textContent = `${width}×${height} · ${this.palette.name} · seed ${seed}${bestText}`;
+  }
+
+  private bindEvents(): void {
+    addEventListener('resize', () => {
+      this.resize();
+    });
+    addEventListener('blur', () => {
+      this.input.clear();
+    });
+    addEventListener('keydown', this.onKeyDown);
+    addEventListener('keyup', (event) => {
+      const action = actionForKey(event.code);
+      if (action !== null) {
+        this.input.release(action);
+      }
+    });
+    byId('menu-form', HTMLFormElement).addEventListener('submit', (event) => {
+      event.preventDefault();
+      this.sound.unlock();
+      this.newGame(
+        parseSize(this.sizeInput.value),
+        parseSeed(this.seedInput.value) ?? randomSeed(),
+      );
+    });
+    this.resumeButton.addEventListener('click', () => {
+      this.toggleMenu(false);
+    });
+    byId('btn-menu', HTMLButtonElement).addEventListener('click', () => {
+      this.toggleMenu(!this.menuOpen);
+    });
+    byId('btn-win-menu', HTMLButtonElement).addEventListener('click', () => {
+      this.win.hidden = true;
+      this.toggleMenu(true);
+    });
+    byId('btn-next', HTMLButtonElement).addEventListener('click', () => {
+      this.nextLevel();
+    });
+    byId('btn-retry', HTMLButtonElement).addEventListener('click', () => {
+      this.newGame(this.state.config.width, this.state.config.seed);
+    });
+    byId('btn-map', HTMLButtonElement).addEventListener('click', () => {
+      this.toggleMap();
+    });
+    this.soundButton.addEventListener('click', () => {
+      this.sound.muted = !this.sound.muted;
+      this.soundButton.textContent = this.sound.muted ? '🔇' : '🔊';
+    });
+    this.bindTouchControls();
+  }
+
+  private bindTouchControls(): void {
+    const buttons = document.querySelectorAll<HTMLButtonElement>(
+      '#touch button[data-action]',
+    );
+    for (const button of buttons) {
+      const action = button.dataset.action as Action;
+      button.addEventListener('pointerdown', (event) => {
+        event.preventDefault();
+        this.sound.unlock();
+        this.input.press(action);
+      });
+      for (const type of ['pointerup', 'pointercancel', 'pointerleave']) {
+        button.addEventListener(type, () => {
+          this.input.release(action);
+        });
+      }
+    }
+  }
+
+  private readonly onKeyDown = (event: KeyboardEvent): void => {
+    if (event.code === 'Escape') {
+      if (this.win.hidden) {
+        this.toggleMenu(!this.menuOpen);
+      }
+      return;
+    }
+    if (event.target instanceof HTMLInputElement) {
+      return;
+    }
+    if (event.code === 'Enter' && !this.win.hidden) {
+      this.nextLevel();
+      return;
+    }
+    if (this.menuOpen || !this.win.hidden) {
+      return;
+    }
+    if (event.code === 'KeyM') {
+      this.toggleMap();
+      return;
+    }
+    const action = actionForKey(event.code);
+    if (action !== null) {
+      event.preventDefault();
+      this.sound.unlock();
+      this.input.press(action);
+    }
+  };
+
+  private toggleMenu(open: boolean): void {
+    this.menu.hidden = !open;
+    this.resumeButton.hidden = this.state.status !== 'playing' || !this.started;
+    this.input.clear();
+  }
+
+  private toggleMap(): void {
+    this.minimap.hidden = !this.minimap.hidden;
+    this.resize();
+  }
+
+  private nextLevel(): void {
+    const size = Math.min(MAX_SIZE, this.state.config.width + 1);
+    this.newGame(size, randomSeed());
+  }
+
+  private resize(): void {
+    const aspect = innerWidth / Math.max(1, innerHeight);
+    const width = Math.min(
+      MAX_VIEW_WIDTH,
+      Math.max(MIN_VIEW_WIDTH, Math.round(VIEW_HEIGHT * aspect)),
+    );
+    this.view.width = width;
+    this.view.height = VIEW_HEIGHT;
+    this.image = new ImageData(width, VIEW_HEIGHT);
+    this.frameBuffer = {
+      width,
+      height: VIEW_HEIGHT,
+      pixels: new Uint32Array(this.image.data.buffer),
+      depth: new Float32Array(width),
+    };
+
+    const ratio = devicePixelRatio;
+    this.confetti.width = Math.round(innerWidth * ratio);
+    this.confetti.height = Math.round(innerHeight * ratio);
+    this.confettiCtx.setTransform(ratio, 0, 0, ratio, 0, 0);
+
+    this.minimapSize = this.minimap.clientWidth;
+    this.minimap.width = Math.round(this.minimapSize * ratio);
+    this.minimap.height = Math.round(this.minimapSize * ratio);
+    this.minimapCtx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  }
+
+  private perform(action: Action, now: number): void {
+    const event = step(this.state, action);
+    if (event === null) {
+      return;
+    }
+    this.started = true;
+    this.transition = {
+      event,
+      start: now,
+      duration: event.kind === 'escape' ? ESCAPE_DURATION_MS : STEP_DURATION_MS,
+    };
+    this.playSound(event);
+  }
+
+  private playSound(event: StepEvent): void {
+    switch (event.kind) {
+      case 'move':
+        this.sound.step();
+        break;
+      case 'turn':
+        this.sound.turn();
+        break;
+      case 'bump':
+        this.sound.bump();
+        break;
+      case 'escape':
+        this.sound.win();
+        break;
+    }
+    if (event.collectedGem) {
+      this.sound.gem();
+    }
+  }
+
+  private showWin(): void {
+    const { width, height } = this.state.config;
+    const collected = gemsCollected(this.state);
+    const stars = starsFor({
+      elapsedMs: this.elapsedMs,
+      gemsCollected: collected,
+      totalGems: this.state.totalGems,
+      width,
+      height,
+    });
+    const isBest = saveBest(localStorage, width, this.elapsedMs);
+    byId('win-stars', HTMLElement).textContent =
+      '★'.repeat(stars) + '☆'.repeat(MAX_STARS - stars);
+    const rows: [string, string][] = [
+      ['Time', formatTime(this.elapsedMs) + (isBest ? ' — new best!' : '')],
+      ['Par time', formatTime(parTimeMs(width, height))],
+      ['Steps', String(this.state.steps)],
+      ['Gems', `${collected}/${this.state.totalGems}`],
+    ];
+    const stats = byId('win-stats', HTMLElement);
+    stats.replaceChildren();
+    for (const [label, value] of rows) {
+      const term = document.createElement('dt');
+      term.textContent = label;
+      const detail = document.createElement('dd');
+      detail.textContent = value;
+      stats.append(term, detail);
+    }
+    this.win.hidden = false;
+    this.particles = createConfetti(
+      CONFETTI_COUNT,
+      innerWidth,
+      innerHeight,
+      Math.random,
+    );
+    this.updateInfo();
+  }
+
+  private advance(now: number): CameraPose {
+    const playing = this.state.status === 'playing' && !this.menuOpen;
+    if (
+      this.transition !== null &&
+      now - this.transition.start >= this.transition.duration
+    ) {
+      const finished = this.transition.event;
+      this.transition = null;
+      if (finished.kind === 'escape') {
+        this.showWin();
+      }
+    }
+    if (this.transition === null && playing) {
+      const action = this.input.next();
+      if (action !== null) {
+        this.perform(action, now);
+      }
+    }
+    if (this.transition === null) {
+      const camera = restingCamera(this.state.pose);
+      camera.fade = this.state.status === 'escaped' ? 1 : 0;
+      return camera;
+    }
+    const { event, start, duration } = this.transition;
+    return sampleCamera(event, (now - start) / duration);
+  }
+
+  private updateHud(): void {
+    this.hudTime.textContent = formatTime(this.elapsedMs);
+    this.hudSteps.textContent = String(this.state.steps);
+    this.hudGems.textContent = `${gemsCollected(this.state)}/${this.state.totalGems}`;
+    this.hudCompass.textContent = COMPASS[this.state.pose.dir];
+  }
+
+  private readonly frame = (now: number): void => {
+    const dt = Math.min(MAX_FRAME_MS, Math.max(0, now - this.lastFrame));
+    this.lastFrame = now;
+    this.sceneTime += dt / MS_PER_SECOND;
+    if (this.started && this.state.status === 'playing' && !this.menuOpen) {
+      this.elapsedMs += dt;
+    }
+
+    const camera = this.advance(now);
+    renderScene(this.frameBuffer, {
+      maze: this.state.maze,
+      map: this.map,
+      camera,
+      gems: this.state.gems,
+      visited: this.state.visited,
+      palette: this.palette,
+      time: this.sceneTime,
+    });
+    this.viewCtx.putImageData(this.image, 0, 0);
+    this.fade.style.opacity = String(camera.fade);
+
+    if (!this.minimap.hidden) {
+      drawMinimap(this.minimapCtx, this.state, camera, this.minimapSize);
+    }
+    this.updateHud();
+
+    this.confettiCtx.clearRect(0, 0, innerWidth, innerHeight);
+    if (this.particles.length > 0) {
+      this.particles = updateConfetti(
+        this.particles,
+        dt / MS_PER_SECOND,
+        innerHeight,
+      );
+      drawConfetti(this.confettiCtx, this.particles);
+    }
+    requestAnimationFrame(this.frame);
+  };
+}
+
+new App().start();

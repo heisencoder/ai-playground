@@ -4,6 +4,7 @@ name: Pages Deploy
 #   - site/index.html               -> /             (table of contents)
 #   - basketball/dist/              -> /basketball/  (static SPA)
 #   - qrcode/dist/                  -> /qrcode/      (static SPA)
+#   - maze-game/dist/               -> /maze-game/   (static SPA)
 #
 # Adding a new static app:
 #   1. Make sure the app's Vite config uses `base: './'` (or another
@@ -23,6 +24,7 @@ on:
       - 'site/**'
       - 'basketball/**'
       - 'qrcode/**'
+      - 'maze-game/**'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
 
@@ -53,6 +55,7 @@ jobs:
           cache-dependency-path: |
             basketball/package-lock.json
             qrcode/package-lock.json
+            maze-game/package-lock.json
 
       # -------- Per-app builds --------
 
@@ -64,6 +67,12 @@ jobs:
 
       - name: Build qrcode
         working-directory: ./qrcode
+        run: |
+          npm ci
+          npm run build
+
+      - name: Build maze-game
+        working-directory: ./maze-game
         run: |
           npm ci
           npm run build
@@ -85,6 +94,9 @@ jobs:
 
           mkdir -p _site/qrcode
           cp -r qrcode/dist/. _site/qrcode/
+
+          mkdir -p _site/maze-game
+          cp -r maze-game/dist/. _site/maze-game/
 
           # (Add more apps here — see comment at top of workflow.)
 
