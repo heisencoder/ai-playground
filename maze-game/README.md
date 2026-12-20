@@ -8,15 +8,17 @@ canvas. There are no runtime dependencies and no image or audio assets.
 
 ## Playing
 
-| Key                 | Action                 |
-| ------------------- | ---------------------- |
-| `W` / `↑`           | Move forward one cell  |
-| `S` / `↓`           | Move backward one cell |
-| `A` / `←`           | Turn left 90°          |
-| `D` / `→`           | Turn right 90°         |
-| `M`                 | Toggle the map         |
-| `Esc`               | Open or close the menu |
-| `Enter` (after win) | Next level             |
+| Key                   | Action                 |
+| --------------------- | ---------------------- |
+| `W` / `↑`             | Move forward one cell  |
+| `S` / `↓`             | Move backward one cell |
+| `A` / `←`             | Turn left 90°          |
+| `D` / `→`             | Turn right 90°         |
+| `M`                   | Toggle the map         |
+| `Esc`                 | Open or close the menu |
+| `Enter` (after win)   | Next level             |
+| `Space` (after win)   | Play or pause replay   |
+| `←` / `→` (after win) | Step the replay        |
 
 Each move or turn is animated over 100 ms. One key press is one action:
 holding a key does not repeat, so release and press again to keep going.
@@ -36,6 +38,10 @@ Features:
   Cells you have walked on are brighter, and leave a faint trail on the floor.
 - The exit portal lights nearby floor and walls, but only where there is a
   clear line of sight to it.
+- A replay after you escape: a map of the whole maze with the start and exit
+  marked and your route animated along it. The replay bar has back-to-start,
+  rewind, play/pause, and fast-forward buttons (rewind and fast-forward run
+  at 4x) and a slider for scrubbing to any step.
 - Up to three stars per run: escaping, collecting every gem, and beating the
   par time (1.2 s per cell).
 - Best time per board size, kept in `localStorage`.
@@ -75,7 +81,8 @@ Individual scripts: `format`, `format:check`, `lint`, `typecheck`, `test`,
 | `src/main.ts`      | DOM wiring and the frame loop                       |
 
 The logic modules are covered by Vitest unit tests (`src/*.test.ts`). The DOM
-wiring in `main.ts`, the map overlay, and audio are not unit tested.
+wiring in `main.ts` and `replayview.ts`, the canvas map drawing, and audio are
+not unit tested.
 
 ## Deployment
 

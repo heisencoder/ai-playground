@@ -1,46 +1,14 @@
 import { cameraFocus, type CameraPose } from './camera';
 import type { GameState } from './game';
 import { cellIndex, DIRECTIONS, hasWall, North } from './maze';
+import { drawArrow, drawDot, MAP_COLORS, strokeWall } from './mapdraw';
 import { isEdgeSeen } from './visibility';
 import { worldToCell } from './world';
 
 const PADDING = 6;
-const BACKGROUND = 'rgba(8, 10, 18, 0.72)';
 const FLOOR_SEEN = 'rgba(255, 255, 255, 0.1)';
 const FLOOR_VISITED = 'rgba(255, 255, 255, 0.22)';
-const WALL = '#e8e4dc';
-const GEM = '#5adcff';
-const EXIT = '#46ffaa';
-const PLAYER = '#ffc45a';
-const FULL_TURN = Math.PI * 2;
-
-/** Corner offsets (in cells) of the wall segment on each side of a cell. */
-const WALL_SEGMENTS: readonly (readonly [number, number, number, number])[] = [
-  [0, 0, 1, 0],
-  [1, 0, 1, 1],
-  [0, 1, 1, 1],
-  [0, 0, 0, 1],
-];
-
-function drawPlayer(
-  ctx: CanvasRenderingContext2D,
-  camera: CameraPose,
-  scale: number,
-): void {
-  const size = Math.max(3, scale * 0.38);
-  ctx.save();
-  const focus = cameraFocus(camera);
-  ctx.translate(worldToCell(focus.x) * scale, worldToCell(focus.y) * scale);
-  ctx.rotate(camera.angle);
-  ctx.fillStyle = PLAYER;
-  ctx.beginPath();
-  ctx.moveTo(size, 0);
-  ctx.lineTo(-size * 0.7, size * 0.7);
-  ctx.lineTo(-size * 0.7, -size * 0.7);
-  ctx.closePath();
-  ctx.fill();
-  ctx.restore();
-}
+const GEM_RADIUS = 0.18;
 
 /**
  * Draws what the player has seen: floors of seen cells (brighter where they
@@ -55,7 +23,7 @@ export function drawMinimap(
   const { maze } = state;
   const scale = (sizePx - PADDING * 2) / Math.max(maze.width, maze.height);
   ctx.clearRect(0, 0, sizePx, sizePx);
-  ctx.fillStyle = BACKGROUND;
+  ctx.fillStyle = MAP_COLORS.background;
   ctx.fillRect(0, 0, sizePx, sizePx);
   ctx.save();
   ctx.translate(
@@ -81,27 +49,22 @@ export function drawMinimap(
           continue;
         }
         const isExit = x === maze.exit.x && y === maze.exit.y && dir === North;
-        const [x0, y0, x1, y1] = WALL_SEGMENTS[dir];
-        ctx.strokeStyle = isExit ? EXIT : WALL;
-        ctx.beginPath();
-        ctx.moveTo((x + x0) * scale, (y + y0) * scale);
-        ctx.lineTo((x + x1) * scale, (y + y1) * scale);
-        ctx.stroke();
+        ctx.strokeStyle = isExit ? MAP_COLORS.exit : MAP_COLORS.wall;
+        strokeWall(ctx, x, y, dir, scale);
       }
       if (floorSeen && state.gems.has(index)) {
-        ctx.fillStyle = GEM;
-        ctx.beginPath();
-        ctx.arc(
-          (x + 0.5) * scale,
-          (y + 0.5) * scale,
-          scale * 0.18,
-          0,
-          FULL_TURN,
-        );
-        ctx.fill();
+        ctx.fillStyle = MAP_COLORS.gem;
+        drawDot(ctx, x + 0.5, y + 0.5, GEM_RADIUS, scale);
       }
     }
   }
-  drawPlayer(ctx, camera, scale);
+  const focus = cameraFocus(camera);
+  drawArrow(
+    ctx,
+    worldToCell(focus.x),
+    worldToCell(focus.y),
+    camera.angle,
+    scale,
+  );
   ctx.restore();
 }

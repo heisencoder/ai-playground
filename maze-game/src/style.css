@@ -246,3 +246,92 @@ input {
   margin: 0;
   font-variant-numeric: tabular-nums;
 }
+
+.card.wide {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 24px;
+  width: fit-content;
+  max-width: min(100%, 1100px);
+  max-height: 100%;
+  overflow: auto;
+}
+
+.replay {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(68vh, 100%, 680px);
+}
+
+#replay-map {
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 10px;
+  background: #0b0d14;
+}
+
+.replay-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.replay-bar button {
+  padding: 6px 9px;
+  line-height: 1;
+}
+
+#replay-slider {
+  flex: 1 1 140px;
+  min-width: 60px;
+  width: auto;
+  padding: 0;
+  accent-color: #ffc45a;
+}
+
+#replay-step {
+  min-width: 60px;
+  text-align: right;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: #b9b4c4;
+}
+
+.summary {
+  flex: 0 1 300px;
+}
+
+.card .legend {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 14px 0 0;
+  font-size: 13px;
+}
+
+.dot {
+  width: 10px;
+  height: 10px;
+  margin-left: 8px;
+  border-radius: 50%;
+}
+
+.dot:first-child {
+  margin-left: 0;
+}
+
+.dot.start {
+  background: #ff6b8b;
+}
+
+.dot.exit {
+  background: #46ffaa;
+}
+
+.dot.route {
+  background: #ffc45a;
+}
