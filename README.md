@@ -10,6 +10,8 @@ This repo is a set of projects that are created by AI engines (usually Claude Co
 
 - **[Heisencoder Blog](blog/)** - Blogger to GitHub Pages migration project. Contains documentation, conversion scripts, and two deployable blog versions (minimal and full-featured) with 40 posts from 2007-2012.
 
+- **[Maze Escape](maze-game/)** - A first-person 3D maze game in TypeScript using a canvas ray caster, with seeded mazes of configurable size. Deployed to GitHub Pages.
+
 ## Organization
 
 Each top-level folder represents a project. Projects are organized by name rather than by programming language.

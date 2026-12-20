@@ -1,0 +1,47 @@
+import { randomInt, type Rng } from './rng';
+
+export type Rgb = readonly [number, number, number];
+
+export interface Palette {
+  readonly name: string;
+  readonly wall: Rgb;
+  readonly floor: Rgb;
+  readonly ceiling: Rgb;
+  /** Tint for floor tiles the player has already walked on. */
+  readonly trail: Rgb;
+}
+
+export const PALETTES: readonly Palette[] = [
+  {
+    name: 'Dungeon',
+    wall: [176, 150, 128],
+    floor: [92, 84, 96],
+    ceiling: [48, 44, 56],
+    trail: [255, 196, 96],
+  },
+  {
+    name: 'Overgrown',
+    wall: [96, 164, 96],
+    floor: [104, 88, 64],
+    ceiling: [36, 60, 52],
+    trail: [240, 232, 120],
+  },
+  {
+    name: 'Glacier',
+    wall: [136, 184, 224],
+    floor: [80, 104, 136],
+    ceiling: [40, 52, 84],
+    trail: [200, 244, 255],
+  },
+  {
+    name: 'Ember',
+    wall: [200, 112, 88],
+    floor: [100, 72, 64],
+    ceiling: [60, 36, 40],
+    trail: [255, 168, 88],
+  },
+];
+
+export function pickPalette(rng: Rng): Palette {
+  return PALETTES[randomInt(rng, PALETTES.length)];
+}
