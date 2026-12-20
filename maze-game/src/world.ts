@@ -35,12 +35,12 @@ export function tileIndexAt(coord: number): number {
   return period * 2 + (within < WALL_THICKNESS ? 0 : 1);
 }
 
-/** World coordinate of the centre of cell `cell` along one axis. */
+/** World coordinate of the center of cell `cell` along one axis. */
 export function cellCenter(cell: number): number {
   return cell * PERIOD + WALL_THICKNESS + CELL_SIZE / 2;
 }
 
-/** Fractional cell coordinate (cell centre = n + 0.5) of a world coordinate. */
+/** Fractional cell coordinate (cell center = n + 0.5) of a world coordinate. */
 export function worldToCell(coord: number): number {
   return (coord - WALL_THICKNESS - CELL_SIZE / 2) / PERIOD + 1 / 2;
 }

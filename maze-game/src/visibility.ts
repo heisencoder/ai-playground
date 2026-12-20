@@ -58,7 +58,7 @@ function markEdge(
 
 /**
  * Looks sideways out of a corridor cell. The side of the cell is always in
- * view. Through an opening, the neighbouring cell's floor and the face of
+ * view. Through an opening, the neighboring cell's floor and the face of
  * its wall that points back at the player are in view; its far wall and its
  * near wall are hidden by the corridor's own walls, so they are not recorded.
  */

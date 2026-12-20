@@ -6,7 +6,7 @@
 - **40 blog posts** successfully extracted from Blogger export
 - **66 comments** preserved and appended to posts as static HTML
 - **17 local images** identified and organized
-- **9 external image URLs** catalogued
+- **9 external image URLs** cataloged
 
 ### 2. Conversion Script ✓
 - Created Python script (`docs/Takeout/blogger_to_jekyll.py`)

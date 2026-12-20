@@ -13,7 +13,7 @@ const WIN_NOTES = [523.25, 659.25, 783.99, 1046.5];
 const WIN_NOTE_SPACING = 0.11;
 const SILENCE = 0.0001;
 
-/** Small synthesised sound effects; no audio assets required. */
+/** Small synthesized sound effects; no audio assets required. */
 export class Sound {
   muted = false;
   private context: AudioContext | null = null;

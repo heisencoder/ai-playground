@@ -157,7 +157,7 @@ export function useGiftValueCalculation(
 ): void {
   // Each update re-runs the effect below with a fresh `gifts` array, so an
   // in-flight fetch routinely outlives the effect run that started it. Only
-  // unmounting makes its result unwanted, so track that rather than cancelling
+  // unmounting makes its result unwanted, so track that rather than canceling
   // per effect run.
   const isMountedRef = useRef(true)
 

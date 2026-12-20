@@ -4,7 +4,7 @@ import { East, North, South, West } from './maze';
 import { buildMaze, type Opening } from './testing';
 import { buildTileMap, cellCenter, WALL_THICKNESS } from './world';
 
-/** Portal glow at the centre of a cell in a 3x3 maze with the exit at (1,0). */
+/** Portal glow at the center of a cell in a 3x3 maze with the exit at (1,0). */
 function glowAt(openings: Opening[], x: number, y: number): number {
   const maze = buildMaze(3, 3, openings, { x: 1, y: 2 }, { x: 1, y: 0 });
   const light = buildExitLight(maze, buildTileMap(maze));
@@ -36,7 +36,7 @@ describe('exit light', () => {
       [0, 1, North],
     ];
     expect(glowAt(openings, 0, 0)).toBe(0);
-    // Nor does it leak through the far wall of a lit neighbour.
+    // Nor does it leak through the far wall of a lit neighbor.
     expect(glowAt([[1, 0, East]], 2, 1)).toBe(0);
   });
 
