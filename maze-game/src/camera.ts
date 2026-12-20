@@ -15,8 +15,15 @@ export interface CameraPose {
 }
 
 const QUARTER_TURN = Math.PI / 2;
-const BUMP_DISTANCE = 0.14;
-const ESCAPE_DISTANCE = 0.38;
+/**
+ * The camera sits this far behind the centre of the occupied cell, so the
+ * cell's own side walls are inside the field of view.
+ */
+export const CAMERA_SETBACK = 0.42;
+const BUMP_FORWARD = 0.14;
+/** Kept short: the wall behind the camera is only a few centimetres away. */
+const BUMP_BACKWARD = 0.04;
+const ESCAPE_DISTANCE = 0.8;
 const BOB_AMOUNT = 0.012;
 
 export function directionAngle(dir: Direction): number {
@@ -31,15 +38,31 @@ export function clamp01(t: number): number {
   return Math.min(1, Math.max(0, t));
 }
 
+/** Places the camera for a heading, set back from the centre of a cell. */
+function place(camera: CameraPose, centreX: number, centreY: number): void {
+  camera.x = centreX - Math.cos(camera.angle) * CAMERA_SETBACK;
+  camera.y = centreY - Math.sin(camera.angle) * CAMERA_SETBACK;
+}
+
+/** The point the camera pivots around: where the player stands. */
+export function cameraFocus(camera: CameraPose): { x: number; y: number } {
+  return {
+    x: camera.x + Math.cos(camera.angle) * CAMERA_SETBACK,
+    y: camera.y + Math.sin(camera.angle) * CAMERA_SETBACK,
+  };
+}
+
 /** Camera for a player standing still. */
 export function restingCamera(pose: Pose): CameraPose {
-  return {
-    x: cellCenter(pose.x),
-    y: cellCenter(pose.y),
+  const camera: CameraPose = {
+    x: 0,
+    y: 0,
     angle: directionAngle(pose.dir),
     bob: 0,
     fade: 0,
   };
+  place(camera, cellCenter(pose.x), cellCenter(pose.y));
+  return camera;
 }
 
 /** Camera part-way through the animation for a step; `progress` is 0..1. */
@@ -48,19 +71,28 @@ export function sampleCamera(event: StepEvent, progress: number): CameraPose {
   const eased = easeInOut(t);
   const camera = restingCamera(event.from);
   const arc = Math.sin(Math.PI * t);
+  const fromX = cellCenter(event.from.x);
+  const fromY = cellCenter(event.from.y);
   switch (event.kind) {
     case 'turn':
       camera.angle += event.turn * QUARTER_TURN * eased;
+      place(camera, fromX, fromY);
       break;
     case 'move':
-      camera.x += (cellCenter(event.to.x) - camera.x) * eased;
-      camera.y += (cellCenter(event.to.y) - camera.y) * eased;
+      place(
+        camera,
+        fromX + (cellCenter(event.to.x) - fromX) * eased,
+        fromY + (cellCenter(event.to.y) - fromY) * eased,
+      );
       camera.bob = arc * BOB_AMOUNT;
       break;
-    case 'bump':
-      camera.x += DX[event.moveDir] * BUMP_DISTANCE * arc;
-      camera.y += DY[event.moveDir] * BUMP_DISTANCE * arc;
+    case 'bump': {
+      const reach =
+        event.moveDir === event.from.dir ? BUMP_FORWARD : BUMP_BACKWARD;
+      camera.x += DX[event.moveDir] * reach * arc;
+      camera.y += DY[event.moveDir] * reach * arc;
       break;
+    }
     case 'escape':
       camera.x += DX[event.moveDir] * ESCAPE_DISTANCE * eased;
       camera.y += DY[event.moveDir] * ESCAPE_DISTANCE * eased;

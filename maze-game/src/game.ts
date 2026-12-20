@@ -14,6 +14,7 @@ import {
   type Maze,
 } from './maze';
 import { createRng, shuffle, type Rng } from './rng';
+import { createKnowledge, reveal, type Knowledge } from './visibility';
 
 export type Action = 'forward' | 'backward' | 'turnLeft' | 'turnRight';
 export type StepKind = 'move' | 'turn' | 'bump' | 'escape';
@@ -42,6 +43,8 @@ export interface GameState {
   readonly totalGems: number;
   /** 1 for every cell the player has stood on. */
   readonly visited: Uint8Array;
+  /** Everything the player has seen so far; drives the map. */
+  readonly seen: Knowledge;
 }
 
 /** What happened as a result of one input; drives animation and sound. */
@@ -93,22 +96,35 @@ export function placeGems(maze: Maze, rng: Rng, count: number): Set<number> {
   return gems;
 }
 
-export function createGame(config: GameConfig): GameState {
-  const rng = createRng(`${config.seed}:${config.width}x${config.height}`);
-  const maze = generateMaze(config.width, config.height, rng);
-  const gems = placeGems(maze, rng, gemCountFor(config.width, config.height));
-  const visited = new Uint8Array(config.width * config.height);
+/** Builds the initial state for a given maze; used directly by tests. */
+export function createGameFromMaze(
+  config: GameConfig,
+  maze: Maze,
+  gems: Set<number>,
+): GameState {
+  const visited = new Uint8Array(maze.width * maze.height);
   visited[cellIndex(maze, maze.start.x, maze.start.y)] = 1;
+  const pose: Pose = { x: maze.start.x, y: maze.start.y, dir: North };
+  const seen = createKnowledge(maze);
+  reveal(maze, seen, pose);
   return {
     config,
     maze,
-    pose: { x: maze.start.x, y: maze.start.y, dir: North },
+    pose,
     status: 'playing',
     steps: 0,
     gems,
     totalGems: gems.size,
     visited,
+    seen,
   };
+}
+
+export function createGame(config: GameConfig): GameState {
+  const rng = createRng(`${config.seed}:${config.width}x${config.height}`);
+  const maze = generateMaze(config.width, config.height, rng);
+  const gems = placeGems(maze, rng, gemCountFor(config.width, config.height));
+  return createGameFromMaze(config, maze, gems);
 }
 
 function turn(state: GameState, quarterTurns: number): StepEvent {
@@ -148,14 +164,7 @@ function travel(state: GameState, moveDir: Direction): StepEvent {
   return { ...base, kind: 'move', to, collectedGem: state.gems.delete(index) };
 }
 
-/**
- * Applies one player action, mutating the state. Returns null when the game
- * is already over.
- */
-export function step(state: GameState, action: Action): StepEvent | null {
-  if (state.status !== 'playing') {
-    return null;
-  }
+function apply(state: GameState, action: Action): StepEvent {
   switch (action) {
     case 'forward':
       return travel(state, state.pose.dir);
@@ -166,6 +175,19 @@ export function step(state: GameState, action: Action): StepEvent | null {
     case 'turnRight':
       return turn(state, 1);
   }
+}
+
+/**
+ * Applies one player action, mutating the state. Returns null when the game
+ * is already over.
+ */
+export function step(state: GameState, action: Action): StepEvent | null {
+  if (state.status !== 'playing') {
+    return null;
+  }
+  const event = apply(state, action);
+  reveal(state.maze, state.seen, state.pose);
+  return event;
 }
 
 export function gemsCollected(state: GameState): number {

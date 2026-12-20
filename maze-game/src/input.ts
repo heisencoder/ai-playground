@@ -19,37 +19,36 @@ export function actionForKey(code: string): Action | null {
 const MAX_QUEUED = 2;
 
 /**
- * Buffers inputs so quick taps during an animation are not lost, and repeats
- * the most recently held input once the buffer is empty.
+ * Turns key presses into actions, one action per press. Holding a key does
+ * not repeat: the key must be released before it can trigger again. Presses
+ * made during an animation are buffered so quick taps are not lost.
  */
 export class InputQueue {
   private readonly queue: Action[] = [];
-  private readonly held: Action[] = [];
+  private readonly held = new Set<Action>();
 
   press(action: Action): void {
-    if (this.held.includes(action)) {
+    if (this.held.has(action)) {
+      // Still down from an earlier press (or keyboard auto-repeat).
       return;
     }
-    this.held.push(action);
+    this.held.add(action);
     if (this.queue.length < MAX_QUEUED) {
       this.queue.push(action);
     }
   }
 
   release(action: Action): void {
-    const index = this.held.indexOf(action);
-    if (index >= 0) {
-      this.held.splice(index, 1);
-    }
+    this.held.delete(action);
   }
 
   /** Next action to perform, or null when idle. */
   next(): Action | null {
-    return this.queue.shift() ?? this.held.at(-1) ?? null;
+    return this.queue.shift() ?? null;
   }
 
   clear(): void {
     this.queue.length = 0;
-    this.held.length = 0;
+    this.held.clear();
   }
 }

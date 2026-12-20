@@ -16,6 +16,7 @@ import {
   type GameState,
   type StepEvent,
 } from './game';
+import { buildExitLight, type ExitLight } from './exitlight';
 import { actionForKey, InputQueue } from './input';
 import { drawMinimap } from './minimap';
 import { pickPalette, type Palette } from './palette';
@@ -75,6 +76,7 @@ class App {
   private readonly sound = new Sound();
   private state: GameState;
   private map: TileMap;
+  private exitLight: ExitLight;
   private palette: Palette;
   private frameBuffer!: FrameBuffer;
   private image!: ImageData;
@@ -98,6 +100,7 @@ class App {
       seed: query.seed ?? randomSeed(),
     });
     this.map = buildTileMap(this.state.maze);
+    this.exitLight = buildExitLight(this.state.maze, this.map);
     this.palette = this.paletteFor(this.state);
     this.resize();
     this.bindEvents();
@@ -119,6 +122,7 @@ class App {
   private newGame(size: number, seed: string): void {
     this.state = createGame({ width: size, height: size, seed });
     this.map = buildTileMap(this.state.maze);
+    this.exitLight = buildExitLight(this.state.maze, this.map);
     this.palette = this.paletteFor(this.state);
     this.transition = null;
     this.particles = [];
@@ -399,6 +403,7 @@ class App {
       camera,
       gems: this.state.gems,
       visited: this.state.visited,
+      exitLight: this.exitLight,
       palette: this.palette,
       time: this.sceneTime,
     });

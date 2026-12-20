@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  cameraFocus,
+  CAMERA_SETBACK,
   clamp01,
   directionAngle,
   easeInOut,
@@ -40,49 +42,73 @@ describe('camera', () => {
     expect(clamp01(2)).toBe(1);
   });
 
-  it('rests at the centre of the cell', () => {
-    expect(restingCamera(FROM)).toEqual({
-      x: cellCenter(2),
-      y: cellCenter(3),
-      angle: directionAngle(North),
-      bob: 0,
-      fade: 0,
-    });
+  it('rests at the back of the cell, looking across it', () => {
+    const camera = restingCamera(FROM);
+    expect(camera.x).toBeCloseTo(cellCenter(2));
+    // Facing north, "back" is toward larger y.
+    expect(camera.y).toBeCloseTo(cellCenter(3) + CAMERA_SETBACK);
+    expect(camera.angle).toBe(directionAngle(North));
+    expect(restingCamera({ ...FROM, dir: East }).x).toBeCloseTo(
+      cellCenter(2) - CAMERA_SETBACK,
+    );
+    expect(cameraFocus(camera).x).toBeCloseTo(cellCenter(2));
+    expect(cameraFocus(camera).y).toBeCloseTo(cellCenter(3));
+  });
+
+  it('stays inside the cell with its side walls in view', () => {
+    // The cell is 1 unit across, so the camera must be within 0.5 of centre,
+    // and far enough back that the walls 0.5 to each side are in the frame.
+    expect(CAMERA_SETBACK).toBeLessThan(0.5);
+    expect(CAMERA_SETBACK).toBeGreaterThan(0.25);
   });
 
   it('interpolates a move from one cell to the next', () => {
     const move = event('move', { to: { x: 2, y: 2, dir: North } });
     expect(sampleCamera(move, 0)).toEqual(restingCamera(FROM));
     expect(sampleCamera(move, 0.5).y).toBeCloseTo(
-      (cellCenter(3) + cellCenter(2)) / 2,
+      (cellCenter(3) + cellCenter(2)) / 2 + CAMERA_SETBACK,
     );
     expect(sampleCamera(move, 0.5).bob).toBeGreaterThan(0);
     const end = sampleCamera(move, 1);
-    expect(end.y).toBeCloseTo(cellCenter(2));
+    expect(end.y).toBeCloseTo(restingCamera(move.to).y);
     expect(end.bob).toBeCloseTo(0);
     expect(sampleCamera(move, 5)).toEqual(end);
   });
 
-  it('rotates a quarter turn in the requested direction', () => {
+  it('pivots around the cell centre while turning', () => {
     const right = event('turn', { turn: 1, to: { ...FROM, dir: East } });
-    expect(sampleCamera(right, 1).angle).toBeCloseTo(directionAngle(East));
+    const end = sampleCamera(right, 1);
+    expect(end.angle).toBeCloseTo(directionAngle(East));
+    expect(end.x).toBeCloseTo(restingCamera(right.to).x);
+    expect(end.y).toBeCloseTo(restingCamera(right.to).y);
+    for (const progress of [0, 0.25, 0.5, 0.75, 1]) {
+      const focus = cameraFocus(sampleCamera(right, progress));
+      expect(focus.x).toBeCloseTo(cellCenter(2));
+      expect(focus.y).toBeCloseTo(cellCenter(3));
+    }
     const left = event('turn', { turn: -1, to: { ...FROM, dir: West } });
     expect(sampleCamera(left, 1).angle).toBeCloseTo(-Math.PI);
     expect(sampleCamera(left, 0.5).angle).toBeCloseTo((-Math.PI * 3) / 4);
   });
 
-  it('nudges toward a wall and back on a bump', () => {
-    const bump = event('bump', { moveDir: South });
-    expect(sampleCamera(bump, 0.5).y).toBeGreaterThan(cellCenter(3));
-    expect(sampleCamera(bump, 1).y).toBeCloseTo(cellCenter(3));
+  it('nudges toward a wall and back on a bump, without leaving the cell', () => {
+    const rest = restingCamera(FROM);
+    const forward = event('bump', { moveDir: North });
+    expect(sampleCamera(forward, 0.5).y).toBeLessThan(rest.y);
+    expect(sampleCamera(forward, 1).y).toBeCloseTo(rest.y);
+    const backward = event('bump', { moveDir: South });
+    const peak = sampleCamera(backward, 0.5);
+    expect(peak.y).toBeGreaterThan(rest.y);
+    expect(peak.y - cellCenter(3)).toBeLessThan(0.5);
   });
 
   it('fades out while stepping through the exit', () => {
     const escape = event('escape');
     const end = sampleCamera(escape, 1);
     expect(end.fade).toBe(1);
+    // Ends ahead of the cell centre but short of the wall, so the view never
+    // clips through it.
     expect(end.y).toBeLessThan(cellCenter(3));
-    // Stays inside the cell so the view never clips through the wall.
     expect(cellCenter(3) - end.y).toBeLessThan(0.5);
   });
 });

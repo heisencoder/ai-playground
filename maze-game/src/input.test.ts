@@ -34,12 +34,24 @@ describe('InputQueue', () => {
     expect(queue.next()).toBeNull();
   });
 
-  it('repeats a held key until it is released', () => {
+  it('does not repeat while a key is held down', () => {
     const queue = new InputQueue();
     queue.press('forward');
     expect(queue.next()).toBe('forward');
-    expect(queue.next()).toBe('forward');
-    queue.release('forward');
+    expect(queue.next()).toBeNull();
+    expect(queue.next()).toBeNull();
+  });
+
+  it('triggers again only after the key is released and pressed', () => {
+    const queue = new InputQueue();
+    queue.press('turnLeft');
+    expect(queue.next()).toBe('turnLeft');
+    queue.press('turnLeft');
+    expect(queue.next()).toBeNull();
+    queue.release('turnLeft');
+    expect(queue.next()).toBeNull();
+    queue.press('turnLeft');
+    expect(queue.next()).toBe('turnLeft');
     expect(queue.next()).toBeNull();
   });
 
@@ -63,15 +75,13 @@ describe('InputQueue', () => {
     expect(queue.next()).toBeNull();
   });
 
-  it('prefers the most recently held key', () => {
+  it('handles two different keys held at once', () => {
     const queue = new InputQueue();
     queue.press('forward');
     queue.press('turnRight');
-    queue.next();
-    queue.next();
-    expect(queue.next()).toBe('turnRight');
-    queue.release('turnRight');
     expect(queue.next()).toBe('forward');
+    expect(queue.next()).toBe('turnRight');
+    expect(queue.next()).toBeNull();
   });
 
   it('clears everything', () => {
@@ -79,5 +89,7 @@ describe('InputQueue', () => {
     queue.press('forward');
     queue.clear();
     expect(queue.next()).toBeNull();
+    queue.press('forward');
+    expect(queue.next()).toBe('forward');
   });
 });

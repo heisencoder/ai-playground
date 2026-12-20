@@ -1,8 +1,10 @@
 import type { CameraPose } from './camera';
+import { sampleExitLight, type ExitLight } from './exitlight';
 import type { Maze } from './maze';
 import type { Palette, Rgb } from './palette';
 import { castRay, createRayHit } from './raycaster';
 import { createBrickTexture, TEXTURE_SIZE } from './textures';
+import { TORCH_RANGE_CELLS } from './visibility';
 import {
   cellAtWorld,
   cellCenter,
@@ -30,6 +32,8 @@ export interface Scene {
   /** Cell indices of gems still in the maze. */
   readonly gems: Iterable<number>;
   readonly visited: Uint8Array;
+  /** Occlusion-aware glow from the exit portal. */
+  readonly exitLight: ExitLight;
   readonly palette: Palette;
   /** Seconds since the scene started; drives flicker and animation. */
   readonly time: number;
@@ -50,8 +54,12 @@ const CHECKER_SHADE = 0.78;
 const FLOOR_TILES = 2;
 const TRAIL_MIX = 0.3;
 const EXIT_GLOW: Rgb = [70, 255, 170];
-const EXIT_GLOW_RADIUS_SQ = 6;
-const EXIT_GLOW_STRENGTH = 0.3;
+/** Distance at which the torch light has faded to nothing. */
+const TORCH_REACH = (TORCH_RANGE_CELLS + 1) * PERIOD;
+/** Distance over which the torch light fades out before TORCH_REACH. */
+const TORCH_FADE = 2 * PERIOD;
+/** How far wall hit points are pulled off the wall to sample the glow. */
+const SURFACE_NUDGE = 0.06;
 const GEM_COLOR: Rgb = [90, 220, 255];
 const GEM_RADIUS = 0.13;
 const GEM_DROP = 0.1;
@@ -81,9 +89,13 @@ function torchFlicker(time: number): number {
 }
 
 function lightAt(distance: number, flicker: number): number {
+  const fade = (TORCH_REACH - distance) / TORCH_FADE;
+  if (fade <= 0) {
+    return 0;
+  }
   const light =
     (LIGHT_POWER * flicker) / (1 + distance * distance * LIGHT_FALLOFF);
-  return Math.min(1, Math.max(AMBIENT, light));
+  return Math.min(1, Math.max(AMBIENT, light)) * Math.min(1, fade);
 }
 
 /** Derived per-frame values shared by the drawing passes. */
@@ -95,12 +107,10 @@ interface View {
   readonly focal: number;
   readonly horizon: number;
   readonly flicker: number;
-  readonly exitX: number;
-  readonly exitY: number;
 }
 
 function createView(fb: FrameBuffer, scene: Scene): View {
-  const { camera, maze } = scene;
+  const { camera } = scene;
   const dirX = Math.cos(camera.angle);
   const dirY = Math.sin(camera.angle);
   return {
@@ -111,21 +121,12 @@ function createView(fb: FrameBuffer, scene: Scene): View {
     focal: fb.width / (2 * FOV),
     horizon: Math.round(fb.height / 2 + camera.bob * fb.height),
     flicker: torchFlicker(scene.time),
-    exitX: cellCenter(maze.exit.x),
-    exitY: WALL_THICKNESS,
   };
-}
-
-function exitGlowAt(view: View, wx: number, wy: number): number {
-  const dx = wx - view.exitX;
-  const dy = wy - view.exitY;
-  const glow = 1 - (dx * dx + dy * dy) / EXIT_GLOW_RADIUS_SQ;
-  return glow > 0 ? glow * glow * EXIT_GLOW_STRENGTH : 0;
 }
 
 function drawFloorAndCeiling(fb: FrameBuffer, scene: Scene, view: View): void {
   const { width, height, pixels } = fb;
-  const { camera, maze, palette, visited } = scene;
+  const { camera, exitLight, maze, palette, visited } = scene;
   for (let y = 0; y < height; y++) {
     const offset = y + 0.5 - view.horizon;
     const isFloor = offset > 0;
@@ -159,7 +160,7 @@ function drawFloorAndCeiling(fb: FrameBuffer, scene: Scene, view: View): void {
         g *= checker;
         b *= checker;
       }
-      const glow = exitGlowAt(view, wx, wy);
+      const glow = sampleExitLight(exitLight, wx, wy);
       pixels[index] = pack(
         r * light + EXIT_GLOW[0] * glow,
         g * light + EXIT_GLOW[1] * glow,
@@ -209,9 +210,13 @@ function drawWallColumn(
     return;
   }
 
-  const hitX = scene.camera.x + rayX * distance;
-  const hitY = scene.camera.y + rayY * distance;
-  const glow = exitGlowAt(view, hitX, hitY);
+  // Sample the glow just in front of the wall, on the side the camera is on.
+  const reach = distance - SURFACE_NUDGE / Math.hypot(rayX, rayY);
+  const glow = sampleExitLight(
+    scene.exitLight,
+    scene.camera.x + rayX * reach,
+    scene.camera.y + rayY * reach,
+  );
   const shade =
     lightAt(distance, view.flicker) * (rayHit.side === 1 ? SIDE_SHADE : 1);
   const [wallR, wallG, wallB] = scene.palette.wall;
