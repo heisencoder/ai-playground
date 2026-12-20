@@ -26,7 +26,7 @@ export function parseSize(raw: string | null | undefined): number {
   return Math.min(MAX_SIZE, Math.max(MIN_SIZE, Math.round(value)));
 }
 
-/** Normalises a user-entered seed; returns null when it is effectively empty. */
+/** Normalizes a user-entered seed; returns null when it is effectively empty. */
 export function parseSeed(raw: string | null | undefined): string | null {
   const seed = (raw ?? '').trim().slice(0, MAX_SEED_LENGTH);
   return seed === '' ? null : seed;

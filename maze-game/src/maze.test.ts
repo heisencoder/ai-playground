@@ -55,7 +55,7 @@ describe('generateMaze', () => {
     }
   });
 
-  it('keeps walls consistent between neighbours and closes the border', () => {
+  it('keeps walls consistent between neighbors and closes the border', () => {
     const maze = generateMaze(12, 9, createRng('walls'));
     for (let y = 0; y < maze.height; y++) {
       for (let x = 0; x < maze.width; x++) {

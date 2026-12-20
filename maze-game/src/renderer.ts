@@ -170,7 +170,7 @@ function drawFloorAndCeiling(fb: FrameBuffer, scene: Scene, view: View): void {
   }
 }
 
-/** Animated colour of the exit portal at a point on its face (u, v in 0..1). */
+/** Animated color of the exit portal at a point on its face (u, v in 0..1). */
 function portalColor(u: number, v: number, time: number): number {
   const du = u - 0.5;
   const dv = v - 0.5;

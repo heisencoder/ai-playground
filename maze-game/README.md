@@ -40,7 +40,7 @@ Features:
   par time (1.2 s per cell).
 - Best time per board size, kept in `localStorage`.
 - "Next level" grows the board by one cell per side.
-- Four colour themes, chosen by the seed, and synthesised sound effects.
+- Four color themes, chosen by the seed, and synthesized sound effects.
 
 ## Development
 

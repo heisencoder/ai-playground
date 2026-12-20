@@ -71,7 +71,7 @@ export function gemCountFor(width: number, height: number): number {
   );
 }
 
-/** Chooses gem cells, favouring dead ends so gems reward exploration. */
+/** Chooses gem cells, favoring dead ends so gems reward exploration. */
 export function placeGems(maze: Maze, rng: Rng, count: number): Set<number> {
   const startIndex = cellIndex(maze, maze.start.x, maze.start.y);
   const toIndex = (cell: Cell): number => cellIndex(maze, cell.x, cell.y);

@@ -16,7 +16,7 @@ export interface CameraPose {
 
 const QUARTER_TURN = Math.PI / 2;
 /**
- * The camera sits this far behind the centre of the occupied cell, so the
+ * The camera sits this far behind the center of the occupied cell, so the
  * cell's own side walls are inside the field of view.
  */
 export const CAMERA_SETBACK = 0.42;
@@ -38,10 +38,10 @@ export function clamp01(t: number): number {
   return Math.min(1, Math.max(0, t));
 }
 
-/** Places the camera for a heading, set back from the centre of a cell. */
-function place(camera: CameraPose, centreX: number, centreY: number): void {
-  camera.x = centreX - Math.cos(camera.angle) * CAMERA_SETBACK;
-  camera.y = centreY - Math.sin(camera.angle) * CAMERA_SETBACK;
+/** Places the camera for a heading, set back from the center of a cell. */
+function place(camera: CameraPose, centerX: number, centerY: number): void {
+  camera.x = centerX - Math.cos(camera.angle) * CAMERA_SETBACK;
+  camera.y = centerY - Math.sin(camera.angle) * CAMERA_SETBACK;
 }
 
 /** The point the camera pivots around: where the player stands. */

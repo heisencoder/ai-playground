@@ -45,7 +45,7 @@ function countGlowing(pixels: Uint32Array): number {
 }
 
 describe('renderScene', () => {
-  it('fills every pixel with an opaque colour', () => {
+  it('fills every pixel with an opaque color', () => {
     const fb = createFrameBuffer(WIDTH, HEIGHT);
     renderScene(fb, sceneFor('render'));
     for (const pixel of fb.pixels) {
@@ -106,8 +106,8 @@ describe('renderScene', () => {
       visited: new Uint8Array(maze.width * maze.height),
     });
     // Straight ahead is the far end of a long corridor: unlit wall.
-    const centre = fb.pixels[(HEIGHT / 2 - 1) * WIDTH + WIDTH / 2];
-    expect(centre & 0xffffff).toBe(0);
+    const center = fb.pixels[(HEIGHT / 2 - 1) * WIDTH + WIDTH / 2];
+    expect(center & 0xffffff).toBe(0);
     // The floor at the player's feet is lit.
     expect(fb.pixels[(HEIGHT - 1) * WIDTH + WIDTH / 2] & 0xff).toBeGreaterThan(
       40,

@@ -56,7 +56,7 @@ describe('camera', () => {
   });
 
   it('stays inside the cell with its side walls in view', () => {
-    // The cell is 1 unit across, so the camera must be within 0.5 of centre,
+    // The cell is 1 unit across, so the camera must be within 0.5 of center,
     // and far enough back that the walls 0.5 to each side are in the frame.
     expect(CAMERA_SETBACK).toBeLessThan(0.5);
     expect(CAMERA_SETBACK).toBeGreaterThan(0.25);
@@ -75,7 +75,7 @@ describe('camera', () => {
     expect(sampleCamera(move, 5)).toEqual(end);
   });
 
-  it('pivots around the cell centre while turning', () => {
+  it('pivots around the cell center while turning', () => {
     const right = event('turn', { turn: 1, to: { ...FROM, dir: East } });
     const end = sampleCamera(right, 1);
     expect(end.angle).toBeCloseTo(directionAngle(East));
@@ -106,7 +106,7 @@ describe('camera', () => {
     const escape = event('escape');
     const end = sampleCamera(escape, 1);
     expect(end.fade).toBe(1);
-    // Ends ahead of the cell centre but short of the wall, so the view never
+    // Ends ahead of the cell center but short of the wall, so the view never
     // clips through it.
     expect(end.y).toBeLessThan(cellCenter(3));
     expect(cellCenter(3) - end.y).toBeLessThan(0.5);

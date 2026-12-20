@@ -15,7 +15,7 @@ const COLORS = ['#ffc45a', '#5adcff', '#46ffaa', '#ff6b8b', '#c79bff'];
 const GRAVITY = 900;
 const DRAG = 0.6;
 
-/** Creates a burst of confetti launched upward from the bottom centre. */
+/** Creates a burst of confetti launched upward from the bottom center. */
 export function createConfetti(
   count: number,
   width: number,

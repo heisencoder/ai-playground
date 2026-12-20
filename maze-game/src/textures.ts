@@ -13,8 +13,8 @@ export function hash2(x: number, y: number): number {
 }
 
 /**
- * Builds a square greyscale brick texture (brightness 0..1, row-major). The
- * renderer multiplies it by the palette's wall colour.
+ * Builds a square grayscale brick texture (brightness 0..1, row-major). The
+ * renderer multiplies it by the palette's wall color.
  */
 export function createBrickTexture(): Float32Array {
   const texture = new Float32Array(TEXTURE_SIZE * TEXTURE_SIZE);
