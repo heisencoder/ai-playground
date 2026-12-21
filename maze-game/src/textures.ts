@@ -17,6 +17,9 @@ export const BRICK_SPAN = 2;
 export const BRICK_TEXTURE_WIDTH = TEXELS_PER_UNIT * BRICK_SPAN;
 export const BRICK_TEXTURE_HEIGHT = TEXELS_PER_UNIT;
 
+/** How far the bricks stand out from the mortar, in world units. */
+export const RELIEF_DEPTH = 0.012;
+
 /** Brick courses up a wall and bricks along one world unit. */
 const COURSES = 8;
 const BRICKS_PER_UNIT = 4;

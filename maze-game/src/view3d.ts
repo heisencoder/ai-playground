@@ -86,6 +86,7 @@ import {
   mossPulse,
   torchFlicker,
   torchLightFor,
+  torchSway,
   wallTorchFlicker,
 } from './torchlight';
 import { buildTorchDirections, type WallTorch } from './walltorch';
@@ -143,6 +144,9 @@ const MAX_ANISOTROPY = 8;
 const BOB_HEIGHT = 2;
 /** Texels along each side of a doorway frame image. */
 const FRAME_SIZE = 256;
+/** The player's torch and the wall torches sway out of step. */
+const PLAYER_SWAY_PHASE = 0;
+const FLAME_SWAY_PHASE = 1.7;
 const GEM_RADIUS = 0.13;
 const GEM_STRETCH = 1.4;
 const GEM_HEIGHT = 0.4;
@@ -221,6 +225,9 @@ export class MazeView {
     uPulse: { value: new Vector2(1, 1) },
   };
   private readonly time = { value: 0 };
+  /** Where the flickering has moved the player's torch and the flames. */
+  private readonly torchSway = { value: new Vector3() };
+  private readonly flameSway = { value: new Vector3() };
   private readonly gems = new Map<number, Mesh>();
   /** Geometries, materials and textures that belong to the current level. */
   private levelResources: { dispose: () => void }[] = [];
@@ -441,6 +448,9 @@ export class MazeView {
     // Drawn after the walls they hang in front of, and blended over them.
     const cobwebs = lit(COBWEB_VERTEX, COBWEB_FRAGMENT, {
       uCobwebs: { value: this.cobwebs },
+      uTorchDirection: { value: directions },
+      uTorchSway: this.torchSway,
+      uFlameSway: this.flameSway,
     });
     cobwebs.transparent = true;
     cobwebs.depthWrite = false;
@@ -505,6 +515,8 @@ export class MazeView {
     this.lighting.uTorchIntensity.value = torch.intensity * torchFlicker(time);
     this.lighting.uPulse.value.set(wallTorchFlicker(time), mossPulse(time));
     this.time.value = time;
+    this.torchSway.value.set(...torchSway(time, PLAYER_SWAY_PHASE));
+    this.flameSway.value.set(...torchSway(time, FLAME_SWAY_PHASE));
 
     if (this.visitedTexture !== null) {
       const texels = this.visitedTexture.image.data as Uint8Array;

@@ -54,3 +54,21 @@ export function wallTorchFlicker(time: number): number {
 export function mossPulse(time: number): number {
   return 0.88 + 0.12 * Math.sin(time * 1.3);
 }
+
+/** How far the flickering moves the middle of a torch's light, at most. */
+export const TORCH_SWAY = 0.035;
+
+/**
+ * Where the middle of a flickering light is just now, as an offset from
+ * its resting place along x, y (up) and z. `phase` tells lights apart.
+ */
+export function torchSway(
+  time: number,
+  phase: number,
+): [number, number, number] {
+  return [
+    TORCH_SWAY * fireNoise(time * 0.7, phase),
+    TORCH_SWAY * 0.6 * fireNoise(time * 0.9, phase + 2.3),
+    TORCH_SWAY * fireNoise(time * 0.8, phase + 4.1),
+  ];
+}

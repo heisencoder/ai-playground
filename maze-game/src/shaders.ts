@@ -1,8 +1,14 @@
 import { DECAL_COUNT, EDGE_FADE } from './decals';
 import { DOOR_FRAME_WIDTH, DOOR_STYLES, DOOR_TIMBER } from './doorframe';
 import { FOG_END, FOG_START } from './falloff';
-import { BRICK_SPAN, SLOPE_SCALE, TEXELS_PER_UNIT } from './textures';
+import {
+  BRICK_SPAN,
+  RELIEF_DEPTH,
+  SLOPE_SCALE,
+  TEXELS_PER_UNIT,
+} from './textures';
 import { TORCH_DIRECTION_RANGE, WALL_TORCH_FLAME_HEIGHT } from './walltorch';
+import { COBWEB_SHADOW_TORCH } from './mazegeometry';
 import { CELL_SIZE, PERIOD, WALL_THICKNESS } from './world';
 
 /** GLSL float literal. */
@@ -40,8 +46,6 @@ const FRAME_EDGE_SHADE = 0.62;
 const FRAME_JOINT_SHADE = 0.4;
 /** Brightness of the wall in the shadow right beside a doorway frame. */
 const FRAME_SHADOW_SHADE = 0.7;
-/** How far the bricks stand out from the mortar, in world units. */
-const RELIEF_DEPTH = 0.012;
 /** How strongly the tilt of the surface changes wall-torch light on it. */
 const RELIEF_CONTRAST = 1.1;
 /** Steps taken toward a wall torch when looking for a brick in the way. */
@@ -51,7 +55,13 @@ const SHADOW_REACH = 0.07;
 /** Share of the wall-torch light a brick's shadow takes away. */
 const SHADOW_STRENGTH = 0.8;
 /** Share of the light a cobweb's shadow takes away. */
-const COBWEB_SHADOW = 0.4;
+/** Brightness of the portal's light on the inside of its frame. */
+const PORTAL_GLOW = 0.9;
+const COBWEB_SHADOW = 0.6;
+/** Farthest a cobweb's shadow falls from the web, in world units. */
+const COBWEB_SHADOW_REACH = 0.22;
+/** Gap between a cobweb's shadow and the wall it lies on. */
+const COBWEB_SHADOW_GAP = 0.003;
 /** Values of uDecalDraw for decals that are not cracks. */
 export const DECAL_PAINTED = -1;
 export const DECAL_GROWN = -2;
@@ -242,14 +252,17 @@ const NOISE_GLSL = /* glsl */ `
 export const WALL_VERTEX = /* glsl */ `
   attribute vec2 decalUv;
   attribute float decal;
+  attribute vec2 fin;
   varying vec2 vUv;
   varying vec2 vDecalUv;
   varying float vDecal;
+  varying vec2 vFin;
   ${WORLD_VERTEX}
   void main() {
     vUv = uv;
     vDecalUv = decalUv;
     vDecal = decal;
+    vFin = fin;
     passWorld();
   }
 `;
@@ -273,12 +286,20 @@ export const WALL_FRAGMENT = /* glsl */ `
   varying vec2 vUv;
   varying vec2 vDecalUv;
   varying float vDecal;
+  varying vec2 vFin;
   ${LIGHTING_GLSL}
   ${BRICK_GLSL}
   ${NOISE_GLSL}
   void main() {
     vec3 normal = normalize(vNormal);
     vec4 texel = texture2D(uBrick, brickCoord(vUv));
+    // Past an outside corner the wall goes on only as far as the bricks
+    // of the face around the corner stand out, which gives the edge of the
+    // wall their outline.
+    float around = texture2D(uBrick, brickCoord(vec2(vFin.x, vUv.y))).g;
+    if (vFin.y >= 0.0 && around < vFin.y) {
+      discard;
+    }
     float level = texel.r;
     vec3 bumped = reliefNormal(texel, normal);
     vec3 color = uWallColor * level;
@@ -388,6 +409,7 @@ export const SOLID_VERTEX = /* glsl */ `
   attribute vec2 frameUv;
   attribute float frame;
   attribute float frameDepth;
+  attribute float glow;
   #ifdef NEAR_CLIP
     attribute vec3 pivot;
   #endif
@@ -396,6 +418,7 @@ export const SOLID_VERTEX = /* glsl */ `
   varying vec2 vFrameUv;
   varying float vFrame;
   varying float vFrameDepth;
+  varying float vGlow;
   ${WORLD_VERTEX}
   void main() {
     vColor = color;
@@ -403,6 +426,7 @@ export const SOLID_VERTEX = /* glsl */ `
     vFrameUv = frameUv;
     vFrame = frame;
     vFrameDepth = frameDepth;
+    vGlow = glow;
     passWorld();
     #ifdef NEAR_CLIP
       ${nearClip('pivot')}
@@ -428,6 +452,7 @@ export const SOLID_FRAGMENT = /* glsl */ `
   varying vec2 vFrameUv;
   varying float vFrame;
   varying float vFrameDepth;
+  varying float vGlow;
   ${LIGHTING_GLSL}
   ${BRICK_GLSL}
   ${NOISE_GLSL}
@@ -499,24 +524,74 @@ export const SOLID_FRAGMENT = /* glsl */ `
       }
     }
     vec3 lit = surfaceLight(fixedLight, torchLight(shadingNormal), relief);
-    gl_FragColor = vec4(
-      dithered(color * lit + EXIT_GLOW * level * fixedLight.a), 1.0);
+    // The inside of the exit's frame is lit by the portal standing in it,
+    // which the light image, made for the open floor, does not cover.
+    vec3 portal = EXIT_GLOW * max(fixedLight.a * level, vGlow * ${f(PORTAL_GLOW)});
+    gl_FragColor = vec4(dithered(color * lit + portal * mix(1.0, 
+      dot(color, vec3(0.8)), step(0.001, vGlow))), 1.0);
   }
 `;
 
-/** Cobwebs and their shadows; shadow is 1 on the shadows. */
+/**
+ * Cobwebs and their shadows. A shadow is the web itself with every point
+ * moved to where the line from the light through it meets the wall behind:
+ * the light is the player's torch or the wall torch that lights the web.
+ * Both lights sway a little as they flicker, and the shadows with them.
+ */
 export const COBWEB_VERTEX = /* glsl */ `
   attribute float layer;
   attribute float shadow;
+  attribute vec3 anchor;
+  attribute float plane;
+  uniform sampler2D uTorchDirection;
+  uniform vec2 uLightSize;
+  uniform vec3 uTorchPosition;
+  /** How far each light is from its resting place just now. */
+  uniform vec3 uTorchSway;
+  uniform vec3 uFlameSway;
   varying vec2 vUv;
   varying float vLayer;
   varying float vShadow;
-  ${WORLD_VERTEX}
+  varying vec3 vWorld;
+  varying vec3 vNormal;
   void main() {
     vUv = uv;
     vLayer = layer;
     vShadow = shadow;
-    passWorld();
+    vNormal = normal;
+    vec3 at = position;
+    bool hidden = false;
+    if (shadow > 0.5) {
+      vec3 light = uTorchPosition + uTorchSway;
+      if (shadow > ${f(COBWEB_SHADOW_TORCH - 0.5)}) {
+        vec2 offset = (textureLod(
+          uTorchDirection, anchor.xz / uLightSize, 0.0).rg * 2.0 - 1.0) *
+          ${f(TORCH_DIRECTION_RANGE)};
+        light = vec3(
+          anchor.x + offset.x, ${f(WALL_TORCH_FLAME_HEIGHT)},
+          anchor.z + offset.y) + uFlameSway;
+      }
+      // Distances in front of the wall.
+      float lightOut = dot(normal, light) - plane;
+      float pointOut = dot(normal, position) - plane;
+      if (lightOut > pointOut + 0.02) {
+        vec3 thrown =
+          light + (position - light) * (lightOut / (lightOut - pointOut));
+        vec3 foot = position - normal * pointOut;
+        vec3 shift = thrown - foot;
+        // A light almost level with the web would throw it a long way.
+        shift *= min(1.0, ${f(COBWEB_SHADOW_REACH)} / max(length(shift), 0.0001));
+        at = foot + shift + normal * ${f(COBWEB_SHADOW_GAP)};
+      } else {
+        // The light is behind the web: no shadow on this wall.
+        hidden = true;
+      }
+    }
+    vWorld = at;
+    gl_Position = projectionMatrix * viewMatrix * vec4(at, 1.0);
+    if (hidden) {
+      gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    }
   }
 `;
 
@@ -529,9 +604,20 @@ export const COBWEB_FRAGMENT = /* glsl */ `
   void main() {
     vec3 at = vec3(vUv, floor(vLayer + 0.5));
     if (vShadow > 0.5) {
-      // A blurred copy of the web, darkening the wall behind it.
+      // A blurred copy of the web that takes away its own light's share
+      // of the light on the wall: no light, no shadow.
       float cover = texture(uCobwebs, at, 1.6).r;
-      gl_FragColor = vec4(vec3(0.0), min(1.0, cover * 1.5) * ${f(COBWEB_SHADOW)});
+      vec3 normal = normalize(vNormal);
+      vec4 fixedLight = fixedLights(normal);
+      float torch = torchLight(normal);
+      float warm = fixedLight.r * uPulse.x *
+        (1.0 - ${f(WALL_TORCH_OVERLAP)} * torch);
+      float own = vShadow > ${f(COBWEB_SHADOW_TORCH - 0.5)} ? warm : torch;
+      float all = torch + warm + 0.5 * (fixedLight.g + fixedLight.b) +
+        fixedLight.a + 0.02;
+      gl_FragColor = vec4(
+        vec3(0.0),
+        min(1.0, cover * 1.5) * ${f(COBWEB_SHADOW)} * own / all);
       return;
     }
     float cover = texture(uCobwebs, at).r;

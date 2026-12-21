@@ -13,6 +13,8 @@ import { createGame } from './game';
 import { East, North, South, West, type Maze } from './maze';
 import {
   buildCobwebGeometry,
+  COBWEB_SHADOW_PLAYER,
+  COBWEB_SHADOW_TORCH,
   buildDoorGeometry,
   buildFlameGeometry,
   buildPortalGeometry,
@@ -20,10 +22,12 @@ import {
   buildTorchBodyGeometry,
   buildWallGeometry,
   HANDLE_TOP,
+  PORTAL_GLOW_NEAR,
   PORTAL_RECESS,
   WALL_HEIGHT,
 } from './mazegeometry';
 import { PALETTES } from './palette';
+import { RELIEF_DEPTH } from './textures';
 import { buildMaze, type Opening } from './testing';
 import { wallTorchAnchor, wallTorchPosition } from './walltorch';
 import {
@@ -205,6 +209,80 @@ describe('buildWallGeometry', () => {
   });
 });
 
+describe('wall edges', () => {
+  // Two cells side by side, and one more south of the west one, so that
+  // the walls of the sealed fourth cell meet at an outside corner.
+  const maze = buildMaze(
+    2,
+    2,
+    [
+      [0, 0, East],
+      [0, 0, South],
+    ],
+    { x: 0, y: 1 },
+    { x: 1, y: 0 },
+  );
+  const map = buildTileMap(maze);
+  const strips = (
+    decor = emptyDecor(maze),
+  ): { face: Face; fin: number[][] }[] => {
+    const geometry = buildWallGeometry(maze, map, decor);
+    expectOutwardWinding(geometry);
+    const fins = values(geometry, 'fin');
+    return faces(geometry)
+      .map((face, index) => ({
+        face,
+        fin: fins.slice(index * 4, index * 4 + 4),
+      }))
+      .filter(({ fin }) => fin.some(([, out]) => out >= 0));
+  };
+
+  it('add a strip as wide as the bricks are deep past every outside corner', () => {
+    const found = strips();
+    // The post in the middle has one outside corner, seen from the face
+    // on either side of it.
+    expect(found).toHaveLength(2);
+    for (const { face, fin } of found) {
+      const heights = face.corners.map((corner) => corner[1]).sort();
+      expect(heights).toEqual([0, 0, WALL_HEIGHT, WALL_HEIGHT]);
+      const alongX = Math.abs(face.normal[2]) > 0.5;
+      const along = face.corners.map((corner) => corner[alongX ? 0 : 2]);
+      const across = face.corners.map((corner) => corner[alongX ? 2 : 0]);
+      expect(Math.max(...along) - Math.min(...along)).toBeCloseTo(RELIEF_DEPTH);
+      // Flat, in the plane of the face it carries on from.
+      expect(Math.max(...across)).toBeCloseTo(Math.min(...across));
+      // From the corner (0) out to the full depth of a brick (1), with
+      // the place of the face around the corner the same all the way up.
+      expect(fin.map(([, out]) => out).sort()).toEqual([0, 0, 1, 1]);
+      for (const [plane] of fin) {
+        expect(plane).toBeCloseTo(across[0]);
+      }
+    }
+  });
+
+  it('leave the faces themselves whole, and corners inside a room alone', () => {
+    const geometry = buildWallGeometry(maze, map, emptyDecor(maze));
+    const fins = values(geometry, 'fin');
+    const whole = faces(geometry).filter((_, index) => fins[index * 4][1] < 0);
+    expect(whole.length).toBeGreaterThan(strips().length);
+    // The sealed cell (1, 1) has only inside corners: nothing sticks out
+    // into it.
+    for (const { face } of strips()) {
+      const inside =
+        Math.abs(face.center[0] - cellCenter(1)) < CELL_SIZE / 2 - 0.05 &&
+        Math.abs(face.center[2] - cellCenter(1)) < CELL_SIZE / 2 - 0.05;
+      expect(inside).toBe(false);
+    }
+  });
+
+  it('add no strip where a doorway stands in the opening', () => {
+    const decor = emptyDecor(maze);
+    decor.doors[decorIndex(maze, 0, 0, East)] = DOOR_STYLES[0];
+    decor.doors[decorIndex(maze, 1, 0, West)] = DOOR_STYLES[0];
+    expect(strips(decor).length).toBeLessThan(strips().length);
+  });
+});
+
 describe('buildSlabGeometry', () => {
   it('covers the maze, the floor facing up and the ceiling down', () => {
     const map = buildTileMap(corridor());
@@ -334,6 +412,27 @@ describe('buildDoorGeometry', () => {
     expect(checked).toBeGreaterThan(0);
   });
 
+  it('lights the inside of the exit frame from the portal, and no other', () => {
+    const decor = emptyDecor(maze);
+    decor.doors[decorIndex(maze, 0, 1, South)] = EXIT_DOOR_STYLE;
+    const geometry = buildDoorGeometry(maze, decor, PALETTES[0].wall);
+    const glows = values(geometry, 'glow');
+    const depths = values(geometry, 'frameDepth');
+    let lit = 0;
+    glows.forEach(([glow], index) => {
+      const [depth] = depths[index];
+      if (index >= exitCount || depth < 0) {
+        // Doorways in the maze, and the face of the wall around the exit.
+        expect(glow).toBe(0);
+        return;
+      }
+      lit++;
+      // Brightest at the portal, at the far end of the opening.
+      expect(glow).toBeCloseTo(depth === 1 ? 1 : PORTAL_GLOW_NEAR);
+    });
+    expect(lit).toBeGreaterThan(0);
+  });
+
   it('carries the frame through the wall inside the opening', () => {
     for (const style of DOOR_STYLES) {
       const decor = emptyDecor(maze);
@@ -407,6 +506,9 @@ describe('buildDoorGeometry', () => {
   });
 });
 
+/** Three triangles of web, and the same again for each of four shadows. */
+const WEB_VERTICES = 9 * 5;
+
 describe('buildCobwebGeometry', () => {
   it('builds nothing without cobwebs', () => {
     const maze = corridor();
@@ -414,7 +516,7 @@ describe('buildCobwebGeometry', () => {
     expect(geometry.getAttribute('position').count).toBe(0);
   });
 
-  it('strings each web across its corner, with a shadow on both walls', () => {
+  it('strings each web across its corner, clear of the walls in the middle', () => {
     const maze = corridor();
     const decor = emptyDecor(maze);
     // On the west wall of the dead end at the top, in its north corner.
@@ -426,16 +528,12 @@ describe('buildCobwebGeometry', () => {
     const geometry = buildCobwebGeometry(maze, decor);
     const positions = values(geometry, 'position');
     const shadows = values(geometry, 'shadow');
-    const layers = values(geometry, 'layer');
-    const uvs = values(geometry, 'uv');
-    // Three triangles of web meeting at its middle, and two of shadow.
-    expect(positions).toHaveLength(15);
-    expect(shadows.filter(([shadow]) => shadow === 0)).toHaveLength(9);
-    for (const [layer] of layers) {
+    expect(positions).toHaveLength(WEB_VERTICES);
+    for (const [layer] of values(geometry, 'layer')) {
       expect(layer).toBe(1);
       expect(layer).toBeLessThan(COBWEB_LAYERS);
     }
-    for (const [u, v] of uvs) {
+    for (const [u, v] of values(geometry, 'uv')) {
       expect(u).toBeGreaterThanOrEqual(0);
       expect(u).toBeLessThanOrEqual(1);
       expect(v).toBeGreaterThanOrEqual(0);
@@ -454,13 +552,11 @@ describe('buildCobwebGeometry', () => {
       expect(z).toBeLessThan(northWall + CELL_SIZE / 2);
       expect(y).toBeGreaterThan(WALL_HEIGHT / 2);
       expect(y).toBeLessThan(WALL_HEIGHT);
-      const nearWest = x - westWall < 0.01;
-      const nearNorth = z - northWall < 0.01;
-      if (shadows[index][0] === 1) {
-        // A shadow lies flat against one wall or the other.
-        expect(nearWest || nearNorth).toBe(true);
+      if (shadows[index][0] !== 0) {
         return;
       }
+      const nearWest = x - westWall < 0.01;
+      const nearNorth = z - northWall < 0.01;
       onWest += nearWest ? 1 : 0;
       onNorth += nearNorth ? 1 : 0;
       hanging += nearWest || nearNorth ? 0 : 1;
@@ -471,12 +567,56 @@ describe('buildCobwebGeometry', () => {
     expect(hanging).toBe(3);
   });
 
+  it('follows each web with a copy for its shadow on each wall, in each light', () => {
+    const maze = corridor();
+    const decor = emptyDecor(maze);
+    decor.walls[decorIndex(maze, 0, 0, West)] = patternsOf('cobweb')[0];
+    const geometry = buildCobwebGeometry(maze, decor);
+    const positions = values(geometry, 'position');
+    const normals = values(geometry, 'normal');
+    const shadows = values(geometry, 'shadow');
+    const planes = values(geometry, 'plane');
+    const anchors = values(geometry, 'anchor');
+    const web = positions.slice(0, 9);
+    const copies = new Set<string>();
+    for (let start = 9; start < positions.length; start += 9) {
+      // The same points as the web: the shader moves them onto the wall.
+      expect(positions.slice(start, start + 9)).toEqual(web);
+      const [source] = shadows[start];
+      const normal = normals[start];
+      expect([COBWEB_SHADOW_PLAYER, COBWEB_SHADOW_TORCH]).toContain(source);
+      for (let i = start; i < start + 9; i++) {
+        expect(shadows[i][0]).toBe(source);
+        expect(normals[i]).toEqual(normal);
+        expect(planes[i][0]).toBe(planes[start][0]);
+        // The middle of the web, where its light is looked up.
+        expect(anchors[i]).toEqual(web[2]);
+        // The wall is behind every point of the web.
+        const out = normal[0] * positions[i][0] + normal[2] * positions[i][2];
+        expect(out - planes[i][0]).toBeGreaterThanOrEqual(-1e-6);
+        expect(out - planes[i][0]).toBeLessThan(CELL_SIZE / 2);
+      }
+      copies.add(`${source}:${normal.join(',')}`);
+    }
+    // The west wall faces east and the north wall faces south.
+    expect([...copies].sort()).toEqual(
+      [
+        `${COBWEB_SHADOW_PLAYER}:0,0,1`,
+        `${COBWEB_SHADOW_PLAYER}:1,0,0`,
+        `${COBWEB_SHADOW_TORCH}:0,0,1`,
+        `${COBWEB_SHADOW_TORCH}:1,0,0`,
+      ].sort(),
+    );
+  });
+
   it('builds a web for every cobweb of a generated maze', () => {
     const { maze, decor } = createGame({ width: 16, height: 16, seed: 'web' });
     const webs = cobwebsOf(maze, decor);
     expect(webs.length).toBeGreaterThan(0);
     const geometry = buildCobwebGeometry(maze, decor);
-    expect(geometry.getAttribute('position').count).toBe(webs.length * 15);
+    expect(geometry.getAttribute('position').count).toBe(
+      webs.length * WEB_VERTICES,
+    );
   });
 });
 

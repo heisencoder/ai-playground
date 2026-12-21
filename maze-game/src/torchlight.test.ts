@@ -7,6 +7,8 @@ import {
   torchBrightness,
   torchFlicker,
   torchLightFor,
+  TORCH_SWAY,
+  torchSway,
   wallTorchFlicker,
 } from './torchlight';
 import { CELL_SIZE, PERIOD } from './world';
@@ -101,5 +103,35 @@ describe('flicker', () => {
   it('changes over time', () => {
     expect(wallTorchFlicker(0.1)).not.toBe(wallTorchFlicker(0.2));
     expect(torchFlicker(0.1)).not.toBe(torchFlicker(0.2));
+  });
+});
+
+describe('torchSway', () => {
+  it('moves the light a little, and never far', () => {
+    let widest = 0;
+    for (let time = 0; time < 20; time += 0.05) {
+      for (const offset of torchSway(time, 0)) {
+        expect(Math.abs(offset)).toBeLessThanOrEqual(TORCH_SWAY);
+        widest = Math.max(widest, Math.abs(offset));
+      }
+    }
+    expect(widest).toBeGreaterThan(TORCH_SWAY / 3);
+  });
+
+  it('changes smoothly from frame to frame', () => {
+    const frame = 1 / 60;
+    for (let time = 0; time < 5; time += frame) {
+      const before = torchSway(time, 0);
+      const after = torchSway(time + frame, 0);
+      for (let axis = 0; axis < 3; axis++) {
+        expect(Math.abs(after[axis] - before[axis])).toBeLessThan(
+          TORCH_SWAY / 2,
+        );
+      }
+    }
+  });
+
+  it('moves lights with different phases differently', () => {
+    expect(torchSway(1, 0)).not.toEqual(torchSway(1, 1.7));
   });
 });
