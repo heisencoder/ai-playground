@@ -339,6 +339,11 @@ export function buildSlabGeometry(
 
 /** How far the exit portal is set back into its door frame. */
 export const PORTAL_RECESS = 0.14;
+/**
+ * Share of the portal's light that reaches the outer edge of the inside of
+ * its door frame; at the portal itself it is 1.
+ */
+export const PORTAL_GLOW_NEAR = 0.45;
 /** Height of the portal: just above the top of the opening of its frame. */
 const PORTAL_HEIGHT = 0.9;
 
@@ -383,6 +388,7 @@ function plain(color: Rgb, shade: number): Record<string, CornerValues> {
     frameUv: same([0, 0]),
     frame: same([0]),
     frameDepth: same([-1]),
+    glow: same([0]),
   };
 }
 
@@ -392,6 +398,7 @@ function addDoorFrame(
   point: DoorPoint,
   passage: Vec3,
   wall: Rgb,
+  glowing = false,
 ): void {
   const timber = style === DOOR_TIMBER;
   const base: Rgb = timber
@@ -439,6 +446,7 @@ function addDoorFrame(
           ],
           frame,
           frameDepth: same([-1]),
+          glow: same([0]),
         },
       );
     }
@@ -483,6 +491,10 @@ function addDoorFrame(
       ],
       frame,
       frameDepth: [[0], [0], [1], [1]],
+      // The portal stands at the far end and lights the surface from there.
+      glow: glowing
+        ? [[PORTAL_GLOW_NEAR], [PORTAL_GLOW_NEAR], [1], [1]]
+        : same([0]),
     });
   };
 
@@ -509,7 +521,8 @@ function addDoorFrame(
  * together tell the shader where the frame is and where plain wall shows;
  * `color` of the frame; and `frameDepth`, which is -1 on the faces of the
  * wall and runs from 0 to 1 through the wall on the surfaces inside the
- * opening.
+ * opening; and `glow`, how much of the exit portal's light falls on the
+ * inside of its own frame (0 everywhere else).
  */
 export function buildDoorGeometry(
   maze: Maze,
@@ -530,6 +543,7 @@ export function buildDoorGeometry(
     ],
     [0, 0, -1],
     wall,
+    true,
   );
   for (let y = 0; y < maze.height; y++) {
     for (let x = 0; x < maze.width; x++) {

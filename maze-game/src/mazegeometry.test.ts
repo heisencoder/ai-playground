@@ -22,6 +22,7 @@ import {
   buildTorchBodyGeometry,
   buildWallGeometry,
   HANDLE_TOP,
+  PORTAL_GLOW_NEAR,
   PORTAL_RECESS,
   WALL_HEIGHT,
 } from './mazegeometry';
@@ -334,6 +335,27 @@ describe('buildDoorGeometry', () => {
       checked++;
     });
     expect(checked).toBeGreaterThan(0);
+  });
+
+  it('lights the inside of the exit frame from the portal, and no other', () => {
+    const decor = emptyDecor(maze);
+    decor.doors[decorIndex(maze, 0, 1, South)] = EXIT_DOOR_STYLE;
+    const geometry = buildDoorGeometry(maze, decor, PALETTES[0].wall);
+    const glows = values(geometry, 'glow');
+    const depths = values(geometry, 'frameDepth');
+    let lit = 0;
+    glows.forEach(([glow], index) => {
+      const [depth] = depths[index];
+      if (index >= exitCount || depth < 0) {
+        // Doorways in the maze, and the face of the wall around the exit.
+        expect(glow).toBe(0);
+        return;
+      }
+      lit++;
+      // Brightest at the portal, at the far end of the opening.
+      expect(glow).toBeCloseTo(depth === 1 ? 1 : PORTAL_GLOW_NEAR);
+    });
+    expect(lit).toBeGreaterThan(0);
   });
 
   it('carries the frame through the wall inside the opening', () => {

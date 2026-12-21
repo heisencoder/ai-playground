@@ -52,6 +52,8 @@ const SHADOW_REACH = 0.07;
 /** Share of the wall-torch light a brick's shadow takes away. */
 const SHADOW_STRENGTH = 0.8;
 /** Share of the light a cobweb's shadow takes away. */
+/** Brightness of the portal's light on the inside of its frame. */
+const PORTAL_GLOW = 0.9;
 const COBWEB_SHADOW = 0.6;
 /** Farthest a cobweb's shadow falls from the web, in world units. */
 const COBWEB_SHADOW_REACH = 0.22;
@@ -393,6 +395,7 @@ export const SOLID_VERTEX = /* glsl */ `
   attribute vec2 frameUv;
   attribute float frame;
   attribute float frameDepth;
+  attribute float glow;
   #ifdef NEAR_CLIP
     attribute vec3 pivot;
   #endif
@@ -401,6 +404,7 @@ export const SOLID_VERTEX = /* glsl */ `
   varying vec2 vFrameUv;
   varying float vFrame;
   varying float vFrameDepth;
+  varying float vGlow;
   ${WORLD_VERTEX}
   void main() {
     vColor = color;
@@ -408,6 +412,7 @@ export const SOLID_VERTEX = /* glsl */ `
     vFrameUv = frameUv;
     vFrame = frame;
     vFrameDepth = frameDepth;
+    vGlow = glow;
     passWorld();
     #ifdef NEAR_CLIP
       ${nearClip('pivot')}
@@ -433,6 +438,7 @@ export const SOLID_FRAGMENT = /* glsl */ `
   varying vec2 vFrameUv;
   varying float vFrame;
   varying float vFrameDepth;
+  varying float vGlow;
   ${LIGHTING_GLSL}
   ${BRICK_GLSL}
   ${NOISE_GLSL}
@@ -504,8 +510,11 @@ export const SOLID_FRAGMENT = /* glsl */ `
       }
     }
     vec3 lit = surfaceLight(fixedLight, torchLight(shadingNormal), relief);
-    gl_FragColor = vec4(
-      dithered(color * lit + EXIT_GLOW * level * fixedLight.a), 1.0);
+    // The inside of the exit's frame is lit by the portal standing in it,
+    // which the light image, made for the open floor, does not cover.
+    vec3 portal = EXIT_GLOW * max(fixedLight.a * level, vGlow * ${f(PORTAL_GLOW)});
+    gl_FragColor = vec4(dithered(color * lit + portal * mix(1.0, 
+      dot(color, vec3(0.8)), step(0.001, vGlow))), 1.0);
   }
 `;
 
