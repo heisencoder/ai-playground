@@ -252,17 +252,14 @@ const NOISE_GLSL = /* glsl */ `
 export const WALL_VERTEX = /* glsl */ `
   attribute vec2 decalUv;
   attribute float decal;
-  attribute vec2 fin;
   varying vec2 vUv;
   varying vec2 vDecalUv;
   varying float vDecal;
-  varying vec2 vFin;
   ${WORLD_VERTEX}
   void main() {
     vUv = uv;
     vDecalUv = decalUv;
     vDecal = decal;
-    vFin = fin;
     passWorld();
   }
 `;
@@ -286,20 +283,12 @@ export const WALL_FRAGMENT = /* glsl */ `
   varying vec2 vUv;
   varying vec2 vDecalUv;
   varying float vDecal;
-  varying vec2 vFin;
   ${LIGHTING_GLSL}
   ${BRICK_GLSL}
   ${NOISE_GLSL}
   void main() {
     vec3 normal = normalize(vNormal);
     vec4 texel = texture2D(uBrick, brickCoord(vUv));
-    // Past an outside corner the wall goes on only as far as the bricks
-    // of the face around the corner stand out, which gives the edge of the
-    // wall their outline.
-    float around = texture2D(uBrick, brickCoord(vec2(vFin.x, vUv.y))).g;
-    if (vFin.y >= 0.0 && around < vFin.y) {
-      discard;
-    }
     float level = texel.r;
     vec3 bumped = reliefNormal(texel, normal);
     vec3 color = uWallColor * level;

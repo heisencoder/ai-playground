@@ -27,7 +27,7 @@ import {
   WALL_HEIGHT,
 } from './mazegeometry';
 import { PALETTES } from './palette';
-import { RELIEF_DEPTH } from './textures';
+import { cornerStones } from './textures';
 import { buildMaze, type Opening } from './testing';
 import { wallTorchAnchor, wallTorchPosition } from './walltorch';
 import {
@@ -209,7 +209,7 @@ describe('buildWallGeometry', () => {
   });
 });
 
-describe('wall edges', () => {
+describe('corner stones', () => {
   // Two cells side by side, and one more south of the west one, so that
   // the walls of the sealed fourth cell meet at an outside corner.
   const maze = buildMaze(
@@ -223,51 +223,77 @@ describe('wall edges', () => {
     { x: 1, y: 0 },
   );
   const map = buildTileMap(maze);
-  const strips = (
-    decor = emptyDecor(maze),
-  ): { face: Face; fin: number[][] }[] => {
+  const stones = cornerStones();
+  /** The faces of the blocks at outside corners: all are short. */
+  const blocks = (decor = emptyDecor(maze)): Face[] => {
     const geometry = buildWallGeometry(maze, map, decor);
     expectOutwardWinding(geometry);
-    const fins = values(geometry, 'fin');
-    return faces(geometry)
-      .map((face, index) => ({
-        face,
-        fin: fins.slice(index * 4, index * 4 + 4),
-      }))
-      .filter(({ fin }) => fin.some(([, out]) => out >= 0));
+    return faces(geometry).filter((face) => {
+      const heights = face.corners.map((corner) => corner[1]);
+      return Math.max(...heights) - Math.min(...heights) < WALL_HEIGHT / 2;
+    });
   };
 
-  it('add a strip as wide as the bricks are deep past every outside corner', () => {
-    const found = strips();
-    // The post in the middle has one outside corner, seen from the face
-    // on either side of it.
-    expect(found).toHaveLength(2);
-    for (const { face, fin } of found) {
-      const heights = face.corners.map((corner) => corner[1]).sort();
-      expect(heights).toEqual([0, 0, WALL_HEIGHT, WALL_HEIGHT]);
-      const alongX = Math.abs(face.normal[2]) > 0.5;
-      const along = face.corners.map((corner) => corner[alongX ? 0 : 2]);
-      const across = face.corners.map((corner) => corner[alongX ? 2 : 0]);
-      expect(Math.max(...along) - Math.min(...along)).toBeCloseTo(RELIEF_DEPTH);
-      // Flat, in the plane of the face it carries on from.
-      expect(Math.max(...across)).toBeCloseTo(Math.min(...across));
-      // From the corner (0) out to the full depth of a brick (1), with
-      // the place of the face around the corner the same all the way up.
-      expect(fin.map(([, out]) => out).sort()).toEqual([0, 0, 1, 1]);
-      for (const [plane] of fin) {
-        expect(plane).toBeCloseTo(across[0]);
+  it('stand a block out past every outside corner for each course', () => {
+    const found = blocks();
+    // The post in the middle has one outside corner; each stone there is
+    // a block of eight faces.
+    expect(found).toHaveLength(stones.length * 8);
+    // It points north-west, into the cell the two openings lead from.
+    const corner = tileStart(2);
+    const deepest = Math.max(...stones.map((stone) => stone.depth));
+    for (const face of found) {
+      for (const [x, y, z] of face.corners) {
+        for (const along of [x, z]) {
+          expect(along).toBeLessThanOrEqual(corner + 1e-6);
+          expect(along).toBeGreaterThanOrEqual(corner - deepest - 1e-6);
+        }
+        expect(y).toBeGreaterThan(0);
+        expect(y).toBeLessThan(WALL_HEIGHT);
       }
     }
+    // Each block is as tall as its stone and as deep both ways.
+    stones.forEach((stone, row) => {
+      const faceOf = found.slice(row * 8, row * 8 + 8);
+      const all = faceOf.flatMap((face) => face.corners);
+      const span = (axis: number): number =>
+        Math.max(...all.map((c) => c[axis])) -
+        Math.min(...all.map((c) => c[axis]));
+      expect(span(0)).toBeCloseTo(stone.depth);
+      expect(span(2)).toBeCloseTo(stone.depth);
+      expect(span(1)).toBeCloseTo(stone.top - stone.bottom);
+      const normals = faceOf.map((face) => face.normal.join(','));
+      // Lit from the two ways the corner looks, from above and below.
+      expect(new Set(normals).size).toBe(4);
+    });
   });
 
-  it('leave the faces themselves whole, and corners inside a room alone', () => {
+  it('carry the brick texture of the wall on around the corner', () => {
     const geometry = buildWallGeometry(maze, map, emptyDecor(maze));
-    const fins = values(geometry, 'fin');
-    const whole = faces(geometry).filter((_, index) => fins[index * 4][1] < 0);
-    expect(whole.length).toBeGreaterThan(strips().length);
+    const uvs = values(geometry, 'uv');
+    const positions = values(geometry, 'position');
+    faces(geometry).forEach((face, index) => {
+      const outward = face.normal[0] < -0.5 || face.normal[2] < -0.5;
+      const short =
+        Math.abs(face.corners[2][1] - face.corners[0][1]) < WALL_HEIGHT / 2;
+      if (!short || !outward) {
+        return;
+      }
+      // Placed by world position, like the faces of the wall.
+      const alongX = face.normal[2] < -0.5;
+      for (let corner = 0; corner < 4; corner++) {
+        const [x, y, z] = positions[index * 4 + corner];
+        const [u, v] = uvs[index * 4 + corner];
+        expect(u).toBeCloseTo(alongX ? x : z);
+        expect(v).toBeCloseTo(1 - y);
+      }
+    });
+  });
+
+  it('leave corners inside a room alone', () => {
     // The sealed cell (1, 1) has only inside corners: nothing sticks out
-    // into it.
-    for (const { face } of strips()) {
+    // into it beyond its own corner nearest the post.
+    for (const face of blocks()) {
       const inside =
         Math.abs(face.center[0] - cellCenter(1)) < CELL_SIZE / 2 - 0.05 &&
         Math.abs(face.center[2] - cellCenter(1)) < CELL_SIZE / 2 - 0.05;
@@ -275,11 +301,11 @@ describe('wall edges', () => {
     }
   });
 
-  it('add no strip where a doorway stands in the opening', () => {
+  it('add no block where a doorway stands in the opening', () => {
     const decor = emptyDecor(maze);
     decor.doors[decorIndex(maze, 0, 0, East)] = DOOR_STYLES[0];
     decor.doors[decorIndex(maze, 1, 0, West)] = DOOR_STYLES[0];
-    expect(strips(decor).length).toBeLessThan(strips().length);
+    expect(blocks(decor)).toHaveLength(0);
   });
 });
 

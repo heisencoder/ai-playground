@@ -50,11 +50,13 @@ Features:
   close together near the start and thin out toward the exit, and no two
   lit areas overlap.
 - Brick walls with relief: every brick is a slightly different size and
-  stands out from the mortar by a slightly different amount, and in the
-  light of a wall torch the bricks cast shadows. Where a wall ends at
-  an outside corner its edge follows the outline of the bricks instead of
-  a straight line. The pattern is placed by
-  world position, so it runs unbroken from one cell's wall to the next.
+  stands out from the mortar by a slightly different amount, about as far
+  as the mortar is wide, and in the light of a wall torch the bricks cast
+  shadows. The pattern is placed by world position, so it runs unbroken
+  from one cell's wall to the next. Every corner has one stone per course
+  that turns it, so the two walls of a corner are joined by the same
+  stones, their ends staggered from course to course; at an outside corner
+  those stones stand out as blocks, with the mortar between them set back.
 - Details on the walls that vary from maze to maze: moss in several small
   and large shapes, more common toward the south, thicker on some bricks
   than others and darker in the mortar; rare glowing moss that lights its

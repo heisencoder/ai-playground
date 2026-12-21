@@ -26,7 +26,7 @@ import {
   type Maze,
 } from './maze';
 import type { Rgb } from './palette';
-import { RELIEF_DEPTH } from './textures';
+import { cornerStones, type CornerStone } from './textures';
 import {
   wallTorchAnchor,
   wallTorchPosition,
@@ -109,13 +109,15 @@ class MeshBuilder {
   private readonly sizes = new Map<string, number>();
 
   /**
-   * Adds a quad whose corners are given in order around its edge. It faces
-   * the way `normal` points.
+   * Adds a quad whose corners are given in order around its edge. It is
+   * lit as a surface with this `normal`, and is seen from the side that
+   * `toward` points to: the same way, unless given.
    */
   quad(
     corners: Corners,
     normal: Vec3,
     attributes: Readonly<Record<string, CornerValues>> = {},
+    toward: Vec3 = normal,
   ): void {
     const base = this.positions.length / 3;
     for (const corner of corners) {
@@ -137,7 +139,7 @@ class MeshBuilder {
       sub(corners[1], corners[0]),
       sub(corners[2], corners[0]),
     );
-    if (dot(facing, normal) >= 0) {
+    if (dot(facing, toward) >= 0) {
       this.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
     } else {
       this.indices.push(base, base + 2, base + 1, base, base + 3, base + 2);
@@ -258,12 +260,133 @@ function doorwayAt(
 }
 
 /**
+ * The parts of a post's corner stones that stand out past an outside corner
+ * at (x, z): on the flat faces of the wall the bricks are only drawn, but
+ * here they show against what is behind, so each is a small block. The
+ * corner points toward (signX, signZ).
+ */
+function addCornerStones(
+  builder: MeshBuilder,
+  stones: readonly CornerStone[],
+  x: number,
+  z: number,
+  signX: number,
+  signZ: number,
+): void {
+  const flat = { decalUv: same([0, 0]), decal: same([0]) };
+  for (const { bottom, top, depth } of stones) {
+    const farX = x + signX * depth;
+    const farZ = z + signZ * depth;
+    // Each face of the post carries on past the corner as far as the stone
+    // around the corner stands out, and again that far in front, where the
+    // face of the stone itself is. Both carry on the brick texture of the
+    // face; it is the same stone there.
+    for (const atZ of [z, farZ]) {
+      builder.quad(
+        [
+          [x, bottom, atZ],
+          [farX, bottom, atZ],
+          [farX, top, atZ],
+          [x, top, atZ],
+        ],
+        [0, 0, signZ],
+        {
+          uv: [
+            [x, 1 - bottom],
+            [farX, 1 - bottom],
+            [farX, 1 - top],
+            [x, 1 - top],
+          ],
+          ...flat,
+        },
+      );
+    }
+    for (const atX of [x, farX]) {
+      builder.quad(
+        [
+          [atX, bottom, z],
+          [atX, bottom, farZ],
+          [atX, top, farZ],
+          [atX, top, z],
+        ],
+        [signX, 0, 0],
+        {
+          uv: [
+            [z, 1 - bottom],
+            [farZ, 1 - bottom],
+            [farZ, 1 - top],
+            [z, 1 - top],
+          ],
+          ...flat,
+        },
+      );
+    }
+    // Seen from in front of one face of the post, the far side of the
+    // block is the stone of that face standing out, seen from its end; so
+    // it is lit as that face is.
+    builder.quad(
+      [
+        [farX, bottom, z],
+        [farX, bottom, farZ],
+        [farX, top, farZ],
+        [farX, top, z],
+      ],
+      [0, 0, signZ],
+      {
+        uv: [
+          [farX, 1 - bottom],
+          [farX, 1 - bottom],
+          [farX, 1 - top],
+          [farX, 1 - top],
+        ],
+        ...flat,
+      },
+      [-signX, 0, 0],
+    );
+    builder.quad(
+      [
+        [x, bottom, farZ],
+        [farX, bottom, farZ],
+        [farX, top, farZ],
+        [x, top, farZ],
+      ],
+      [signX, 0, 0],
+      {
+        uv: [
+          [farZ, 1 - bottom],
+          [farZ, 1 - bottom],
+          [farZ, 1 - top],
+          [farZ, 1 - top],
+        ],
+        ...flat,
+      },
+      [0, 0, -signZ],
+    );
+    // The top and bottom have the color of the middle of the stone.
+    const middle = same([x, 1 - (bottom + top) / 2]);
+    for (const [height, up] of [
+      [bottom, -1],
+      [top, 1],
+    ] as const) {
+      builder.quad(
+        [
+          [x, height, z],
+          [farX, height, z],
+          [farX, height, farZ],
+          [x, height, farZ],
+        ],
+        [0, up, 0],
+        { uv: middle, ...flat },
+      );
+    }
+  }
+}
+
+/**
  * The faces of every wall tile that border open floor. Attributes: `uv` for
  * the brick texture, `decalUv` across the face, and `decal`, the decal kind
- * on the face (0 for none). Each face is followed by a narrow strip past
- * any end of it that is an outside corner; on those `fin` holds where the
- * face around the corner is in the brick texture and how far out the point
- * is, from 0 at the corner to 1 (on the faces themselves it is negative).
+ * on the face (0 for none). At every outside corner of a post that has no
+ * doorway beside it, the corner stones stand out as small blocks.
  */
 export function buildWallGeometry(
   maze: Maze,
@@ -271,6 +394,7 @@ export function buildWallGeometry(
   decor: Decor,
 ): BufferGeometry {
   const builder = new MeshBuilder();
+  const stones = cornerStones();
   const isOpen = (x: number, y: number): boolean =>
     x >= 0 &&
     y >= 0 &&
@@ -336,57 +460,30 @@ export function buildWallGeometry(
               [u0, 0],
             ],
             decal: same([value & DECAL_KIND_MASK]),
-            fin: same([0, -1]),
           },
         );
-        // Past each end that is an outside corner, a narrow strip as wide
-        // as the bricks are deep. The shader keeps of it what the bricks
-        // of the face around the corner cover, so that the edge of the
-        // wall has their outline, not a straight line.
-        const plane = alongX ? from[1] : from[0];
-        const ends = [
-          { point: from, side: alongX ? West : North, sign: -1 },
-          { point: to, side: alongX ? East : South, sign: 1 },
-        ] as const;
-        for (const { point, side, sign } of ends) {
-          const sideX = tileX + DX[side];
-          const sideY = tileY + DY[side];
-          if (!isOpen(sideX, sideY) || doorwayAt(maze, decor, sideX, sideY)) {
-            continue;
+      }
+      if ((tileX & 1) === 0 && (tileY & 1) === 0) {
+        for (const signX of [-1, 1]) {
+          for (const signZ of [-1, 1]) {
+            const besideX = tileX + signX;
+            const besideY = tileY + signZ;
+            if (
+              isOpen(besideX, tileY) &&
+              isOpen(tileX, besideY) &&
+              !doorwayAt(maze, decor, besideX, tileY) &&
+              !doorwayAt(maze, decor, tileX, besideY)
+            ) {
+              addCornerStones(
+                builder,
+                stones,
+                signX > 0 ? x1 : x0,
+                signZ > 0 ? z1 : z0,
+                signX,
+                signZ,
+              );
+            }
           }
-          const edge = alongX ? point[0] : point[1];
-          const outer: readonly [number, number] = [
-            point[0] + DX[side] * RELIEF_DEPTH,
-            point[1] + DY[side] * RELIEF_DEPTH,
-          ];
-          const far = edge + sign * RELIEF_DEPTH;
-          builder.quad(
-            [
-              [point[0], 0, point[1]],
-              [outer[0], 0, outer[1]],
-              [outer[0], WALL_HEIGHT, outer[1]],
-              [point[0], WALL_HEIGHT, point[1]],
-            ],
-            [DX[facing], 0, DY[facing]],
-            {
-              uv: [
-                [edge, 1],
-                [far, 1],
-                [far, 0],
-                [edge, 0],
-              ],
-              decalUv: same([0, 0]),
-              decal: same([0]),
-              // Where the face around the corner is in the brick texture,
-              // and how far out from the corner each point is.
-              fin: [
-                [plane, 0],
-                [plane, 1],
-                [plane, 1],
-                [plane, 0],
-              ],
-            },
-          );
         }
       }
     }

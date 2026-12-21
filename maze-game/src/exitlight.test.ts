@@ -16,6 +16,18 @@ describe('exit light', () => {
     expect(glowAt([], 1, 0)).toBeGreaterThan(0.1);
   });
 
+  it('lights the floor of the doorway the portal stands in', () => {
+    const maze = buildMaze(3, 3, [], { x: 1, y: 2 }, { x: 1, y: 0 });
+    const light = buildExitLight(maze, buildTileMap(maze));
+    const inFront = sampleExitLight(light, cellCenter(1), WALL_THICKNESS + 0.1);
+    for (const z of [0.03, 0.1, 0.17]) {
+      const inside = sampleExitLight(light, cellCenter(1), z);
+      expect(inside).toBeGreaterThanOrEqual(inFront);
+    }
+    // The wall beside the doorway stays dark.
+    expect(sampleExitLight(light, cellCenter(0), 0.1)).toBe(0);
+  });
+
   it('does not pass through walls', () => {
     expect(glowAt([], 0, 0)).toBe(0);
     expect(glowAt([], 2, 0)).toBe(0);

@@ -1,3 +1,4 @@
+import { PERIOD, WALL_THICKNESS } from './world';
 import {
   clamp01,
   createRaster,
@@ -7,22 +8,37 @@ import {
 } from './raster';
 
 /** Texels per world unit in the wall textures. */
-export const TEXELS_PER_UNIT = 512;
+export const TEXELS_PER_UNIT = 480;
+/** How many cells of the maze the brick pattern covers before it repeats. */
+const SPAN_CELLS = 2;
 /**
  * World units the brick pattern covers before it repeats along a wall. It
  * is placed by world position, so it runs unbroken from one cell's wall to
- * the next.
+ * the next, and every corner post of the maze meets it at the same place.
  */
-export const BRICK_SPAN = 2;
-export const BRICK_TEXTURE_WIDTH = TEXELS_PER_UNIT * BRICK_SPAN;
+export const BRICK_SPAN = SPAN_CELLS * PERIOD;
+export const BRICK_TEXTURE_WIDTH = Math.round(TEXELS_PER_UNIT * BRICK_SPAN);
 export const BRICK_TEXTURE_HEIGHT = TEXELS_PER_UNIT;
 
 /** How far the bricks stand out from the mortar, in world units. */
-export const RELIEF_DEPTH = 0.012;
+export const RELIEF_DEPTH = 0.028;
 
-/** Brick courses up a wall and bricks along one world unit. */
+/** Brick courses up a wall. */
 const COURSES = 8;
-const BRICKS_PER_UNIT = 4;
+/**
+ * Bricks along one cell of the maze and its corner post. The last of them
+ * is the corner stone, which covers the whole width of the post.
+ */
+const BRICKS_PER_CELL = 4;
+/**
+ * How far a corner stone runs past its post, in world units: a little at
+ * one end and further at the other, swapping from one course to the next.
+ * The short end is still long enough that the face of the stone, clear of
+ * its rounded edge, turns the corner of the post.
+ */
+const STONE_SHORT = 0.05;
+const STONE_LONG = 0.13;
+const STONE_JITTER = 0.03;
 /** Width of the mortar between bricks, in texels. */
 const MORTAR = 6;
 /** Distance over which a brick's face rounds off toward the mortar. */
@@ -31,7 +47,7 @@ const BEVEL = 5;
 const COURSE_JITTER = 0.1;
 const BRICK_JITTER = 0.14;
 /** A brick stands out from the mortar by at least this share of the most. */
-const MIN_BRICK_DEPTH = 0.55;
+const MIN_BRICK_DEPTH = 0.65;
 const MORTAR_BRIGHTNESS = 0.35;
 const HASH_SCALE = 43758.5453;
 /** Height differences between neighboring texels are stored times this. */
@@ -80,30 +96,60 @@ export interface BrickLayout {
   readonly courses: readonly Course[];
 }
 
+/** Whether a brick of a course is a corner stone. */
+export function isCornerStone(index: number): boolean {
+  return index % BRICKS_PER_CELL === BRICKS_PER_CELL - 1;
+}
+
+/**
+ * What tells a brick apart from the others in its course. Every corner
+ * stone of a course has the same one, so that the two faces of a corner,
+ * which show different stones of the pattern, look like one stone.
+ */
+function brickKey(index: number): number {
+  return isCornerStone(index) ? -1 : index;
+}
+
 /**
  * Lays out bricks of slightly different sizes. The pattern wraps around
- * from its right edge to its left.
+ * from its right edge to its left. Each course has one stone over every
+ * corner post of the maze, long enough to turn the corner, and the ends of
+ * those stones are staggered from course to course.
  */
 export function createBrickLayout(
   width = BRICK_TEXTURE_WIDTH,
   height = BRICK_TEXTURE_HEIGHT,
 ): BrickLayout {
   const courseHeight = height / COURSES;
-  const bricks = BRICKS_PER_UNIT * BRICK_SPAN;
-  const brickWidth = width / bricks;
+  const scale = width / BRICK_SPAN;
   const courses: Course[] = [];
   const edge = (row: number): number =>
     row <= 0 || row >= COURSES
       ? row * courseHeight
       : (row + (hash2(row, 17) - 0.5) * COURSE_JITTER * 2) * courseHeight;
+  /** How far the stone of a post runs past it, before (-1) or after (1). */
+  const overhang = (row: number, cell: number, side: number): number => {
+    const long = (row & 1) === (side > 0 ? 0 : 1);
+    return (
+      (long ? STONE_LONG : STONE_SHORT) +
+      STONE_JITTER * hash2(cell * 2 + side, row + 3)
+    );
+  };
   for (let row = 0; row < COURSES; row++) {
     const joints: number[] = [];
-    for (let brick = 0; brick < bricks; brick++) {
-      const shift =
-        (row & 1) * 0.5 + (hash2(brick, row + 3) - 0.5) * BRICK_JITTER * 2;
-      joints.push(((((brick + shift) * brickWidth) % width) + width) % width);
+    for (let cell = 0; cell < SPAN_CELLS; cell++) {
+      // From the end of this post's stone to the start of the next one's.
+      const from = cell * PERIOD + WALL_THICKNESS + overhang(row, cell, 1);
+      const next = (cell + 1) % SPAN_CELLS;
+      const to = (cell + 1) * PERIOD - overhang(row, next, -1);
+      const between = BRICKS_PER_CELL - 1;
+      joints.push(from * scale);
+      for (let brick = 1; brick < between; brick++) {
+        const shift = (hash2(brick + cell * 7, row + 3) - 0.5) * BRICK_JITTER;
+        joints.push((from + ((brick + shift) / between) * (to - from)) * scale);
+      }
+      joints.push(to * scale);
     }
-    joints.sort((a, b) => a - b);
     courses.push({ top: edge(row), bottom: edge(row + 1), joints });
   }
   return { width, height, courses };
@@ -152,6 +198,36 @@ export function brickAt(
       };
 }
 
+/** How far a brick stands out from the mortar, as a share of the most. */
+function brickDepth(index: number, row: number): number {
+  return (
+    MIN_BRICK_DEPTH +
+    (1 - MIN_BRICK_DEPTH) * hash2(brickKey(index) + 31, row + 5)
+  );
+}
+
+/** The part of a corner stone that stands out past the corner of a post. */
+export interface CornerStone {
+  /** Heights of its bottom and top above the floor, in world units. */
+  readonly bottom: number;
+  readonly top: number;
+  /** How far it stands out from the mortar, in world units. */
+  readonly depth: number;
+}
+
+/** The corner stones of a post, one for each course, from the top down. */
+export function cornerStones(
+  layout: BrickLayout = createBrickLayout(),
+): CornerStone[] {
+  // Half-way up the rounded edge of the stone.
+  const inset = MORTAR / 2 + BEVEL / 2;
+  return layout.courses.map((course, row) => ({
+    bottom: 1 - (course.bottom - inset) / layout.height,
+    top: 1 - (course.top + inset) / layout.height,
+    depth: brickDepth(BRICKS_PER_CELL - 1, row) * RELIEF_DEPTH,
+  }));
+}
+
 /**
  * Builds the wall texture as RGBA bytes: brightness, height of the surface
  * above the mortar (0..1), and the slope of that height across and down
@@ -178,16 +254,14 @@ export function createBrickTexture(
         course.bottom - y - 0.5,
       );
       const face = smoothstep(MORTAR / 2, MORTAR / 2 + BEVEL, inset);
-      const depth =
-        MIN_BRICK_DEPTH +
-        (1 - MIN_BRICK_DEPTH) * hash2(brick.index + 31, row + 5);
+      const depth = brickDepth(brick.index, row);
       // Faces are slightly uneven; mortar is rough.
       const rough =
         0.06 * (noise2(x / 9, y / 9, 11) - 0.5) + 0.03 * (hash2(x, y) - 0.5);
       heights[y * width + x] = clamp01(
         face * depth * (1 + rough) + (1 - face) * 0.05 * hash2(x + 7, y),
       );
-      const shade = 0.7 + 0.3 * hash2(brick.index + row * 7, row);
+      const shade = 0.7 + 0.3 * hash2(brickKey(brick.index) + row * 7, row);
       const grain =
         0.86 + 0.09 * hash2(x, y) + 0.1 * (noise2(x / 14, y / 14, 23) - 0.5);
       // The color changes at the edge of the mortar; the bevel beyond it

@@ -8,15 +8,20 @@ import {
   CRACK_LAYERS,
   createBrickLayout,
   createBrickTexture,
+  cornerStones,
   createCrackLayers,
+  isCornerStone,
+  RELIEF_DEPTH,
   TEXELS_PER_UNIT,
 } from './textures';
+import { PERIOD, WALL_THICKNESS } from './world';
 
 const layout = createBrickLayout();
 const { width, height } = layout;
 
 describe('createBrickLayout', () => {
-  it('covers one wall height and a whole number of world units', () => {
+  it('covers one wall height and a whole number of maze cells', () => {
+    expect(BRICK_SPAN / PERIOD).toBe(Math.round(BRICK_SPAN / PERIOD));
     expect(height).toBe(TEXELS_PER_UNIT);
     expect(width).toBe(TEXELS_PER_UNIT * BRICK_SPAN);
     expect(width).toBe(BRICK_TEXTURE_WIDTH);
@@ -77,6 +82,78 @@ describe('createBrickLayout', () => {
         expect(next.right).toBeCloseTo(brick.right + width);
       }
     }
+  });
+});
+
+describe('corner stones', () => {
+  const texture = createBrickTexture(layout);
+  const scale = width / BRICK_SPAN;
+  const posts = Math.round(BRICK_SPAN / PERIOD);
+
+  it('cover every corner post in every course, with room to turn the corner', () => {
+    layout.courses.forEach((_, row) => {
+      for (let post = 0; post < posts; post++) {
+        const start = post * PERIOD * scale;
+        const end = (post * PERIOD + WALL_THICKNESS) * scale;
+        const stone = brickAt(layout, row, start + 1);
+        expect(isCornerStone(stone.index)).toBe(true);
+        expect(brickAt(layout, row, end - 1).index).toBe(stone.index);
+        // Its face runs past the post by more than it stands out.
+        const margin = RELIEF_DEPTH * scale + 8;
+        expect(start - stone.left).toBeGreaterThan(margin);
+        expect(stone.right - end).toBeGreaterThan(margin);
+      }
+    });
+  });
+
+  it('stagger their ends from one course to the next', () => {
+    for (let row = 1; row < layout.courses.length; row++) {
+      const here = brickAt(layout, row, 1);
+      const above = brickAt(layout, row - 1, 1);
+      expect(Math.abs(here.left - above.left)).toBeGreaterThan(0.04 * scale);
+      expect(Math.abs(here.right - above.right)).toBeGreaterThan(0.04 * scale);
+    }
+  });
+
+  it('look the same at every post, so that a corner is one stone', () => {
+    const texel = (x: number, y: number, channel: number): number =>
+      texture[(Math.floor(y) * width + Math.floor(x)) * 4 + channel];
+    layout.courses.forEach((course) => {
+      const y = (course.top + course.bottom) / 2;
+      const heights: number[] = [];
+      for (let post = 0; post < posts; post++) {
+        // At both corners of the post.
+        for (const edge of [0, WALL_THICKNESS]) {
+          const x = (post * PERIOD + edge) * scale;
+          heights.push(texel(x, y, 1));
+          expect(texel(x, y, 1)).toBeGreaterThan(120);
+          // Level there: clear of the rounded edges.
+          expect(Math.abs(texel(x, y, 2) - 128)).toBeLessThan(6);
+        }
+      }
+      // The same but for the unevenness of the face.
+      expect(Math.max(...heights) - Math.min(...heights)).toBeLessThan(24);
+    });
+  });
+
+  it('are listed with their heights up the wall and how far they stand out', () => {
+    const stones = cornerStones(layout);
+    expect(stones).toHaveLength(layout.courses.length);
+    stones.forEach((stone, row) => {
+      expect(stone.top).toBeGreaterThan(stone.bottom);
+      expect(stone.top).toBeLessThan(1);
+      expect(stone.bottom).toBeGreaterThan(0);
+      expect(stone.depth).toBeGreaterThan(RELIEF_DEPTH / 2);
+      expect(stone.depth).toBeLessThanOrEqual(RELIEF_DEPTH);
+      if (row > 0) {
+        expect(stone.top).toBeLessThan(stones[row - 1].bottom);
+      }
+      // As deep as the texture has the stone.
+      const y = (1 - (stone.top + stone.bottom) / 2) * height;
+      const stored =
+        (texture[(Math.floor(y) * width + 1) * 4 + 1] / 255) * RELIEF_DEPTH;
+      expect(Math.abs(stored - stone.depth)).toBeLessThan(RELIEF_DEPTH * 0.08);
+    });
   });
 });
 
