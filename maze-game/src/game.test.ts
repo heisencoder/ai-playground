@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  burnTorch,
   createGame,
+  createGameFromMaze,
   gemCountFor,
   gemsCollected,
   step,
@@ -18,6 +20,9 @@ import {
   type Direction,
   type Maze,
 } from './maze';
+
+import { buildMaze, type Opening } from './testing';
+import { TORCH_MAX, TORCH_MIN, TORCH_START } from './torch';
 
 const CONFIG = { width: 10, height: 10, seed: 'test' };
 
@@ -195,5 +200,103 @@ describe('step', () => {
     const state = createGame({ width: 1, height: 1, seed: 'tiny' });
     face(state, South);
     expect(step(state, 'backward')?.kind).toBe('escape');
+  });
+});
+
+describe('torch', () => {
+  const LENGTH = 9;
+
+  /** A straight corridor running north from the start, with one gem. */
+  function corridor(gemY: number): GameState {
+    const openings: Opening[] = [];
+    for (let y = 1; y < LENGTH; y++) {
+      openings.push([0, y, North]);
+    }
+    const maze = buildMaze(
+      1,
+      LENGTH,
+      openings,
+      { x: 0, y: LENGTH - 1 },
+      { x: 0, y: 0 },
+    );
+    return createGameFromMaze(
+      { width: 1, height: LENGTH, seed: 'unused' },
+      maze,
+      new Set([gemY]),
+    );
+  }
+
+  it('starts at the starting range', () => {
+    expect(corridor(0).torch).toBe(TORCH_START);
+  });
+
+  it('dims twice as much for a new cell as for a visited one', () => {
+    const state = corridor(0);
+    step(state, 'forward');
+    const newCell = TORCH_START - state.torch;
+    const before = state.torch;
+    step(state, 'backward');
+    const visitedCell = before - state.torch;
+    expect(visitedCell).toBeGreaterThan(0);
+    expect(newCell).toBeCloseTo(visitedCell * 2);
+  });
+
+  it('does not dim when turning or bumping into a wall', () => {
+    const state = corridor(0);
+    step(state, 'turnLeft');
+    step(state, 'forward');
+    step(state, 'turnRight');
+    step(state, 'backward');
+    expect(state.torch).toBe(TORCH_START);
+  });
+
+  it('dims with time, down to the minimum and no further', () => {
+    const state = corridor(0);
+    burnTorch(state, 1);
+    expect(state.torch).toBeCloseTo(TORCH_START - state.torchRates.perSecond);
+    burnTorch(state, 1e6);
+    expect(state.torch).toBe(TORCH_MIN);
+    step(state, 'forward');
+    expect(state.torch).toBe(TORCH_MIN);
+  });
+
+  it('brightens by one cell for a gem', () => {
+    const state = corridor(LENGTH - 2);
+    step(state, 'forward');
+    expect(state.torch).toBeCloseTo(
+      TORCH_START - state.torchRates.perNewCell + 1,
+    );
+  });
+
+  it('never exceeds the maximum range', () => {
+    const state = corridor(LENGTH - 2);
+    state.torch = TORCH_MAX - 0.5;
+    step(state, 'forward');
+    expect(state.torch).toBe(TORCH_MAX);
+  });
+
+  it('maps less of the corridor as it dims', () => {
+    // From the start, a full torch maps rows 8 down to 3.
+    const farthest = LENGTH - 1 - TORCH_START;
+    const bright = corridor(0);
+    step(bright, 'forward');
+    expect(bright.seen.cells[farthest - 1]).toBe(1);
+
+    const dim = corridor(0);
+    burnTorch(dim, 1e6);
+    step(dim, 'forward');
+    expect(dim.seen.cells[farthest]).toBe(1);
+    expect(dim.seen.cells[farthest - 1]).toBe(0);
+  });
+
+  it('stops burning once the player has escaped', () => {
+    const state = corridor(0);
+    for (let i = 0; i < LENGTH; i++) {
+      step(state, 'forward');
+    }
+    expect(state.status).toBe('escaped');
+    const final = state.torch;
+    burnTorch(state, 100);
+    expect(state.torch).toBe(final);
   });
 });

@@ -1,6 +1,6 @@
 import { cameraFocus, type CameraPose } from './camera';
 import type { GameState } from './game';
-import { cellIndex, DIRECTIONS, hasWall, North } from './maze';
+import { cellIndex, DIRECTIONS, DX, DY, hasWall, North } from './maze';
 import { drawArrow, drawDot, MAP_COLORS, strokeWall } from './mapdraw';
 import { isEdgeSeen } from './visibility';
 import { worldToCell } from './world';
@@ -9,10 +9,14 @@ const PADDING = 6;
 const FLOOR_SEEN = 'rgba(255, 255, 255, 0.1)';
 const FLOOR_VISITED = 'rgba(255, 255, 255, 0.22)';
 const GEM_RADIUS = 0.18;
+const TORCH_RADIUS = 0.14;
+/** How far from the cell center a wall torch is drawn, in cells. */
+const TORCH_OFFSET = 0.32;
 
 /**
  * Draws what the player has seen: floors of seen cells (brighter where they
- * have walked), walls whose faces have been in view, and gems in seen cells.
+ * have walked), walls whose faces have been in view, and gems and wall
+ * torches in seen cells.
  */
 export function drawMinimap(
   ctx: CanvasRenderingContext2D,
@@ -56,6 +60,18 @@ export function drawMinimap(
         ctx.fillStyle = MAP_COLORS.gem;
         drawDot(ctx, x + 0.5, y + 0.5, GEM_RADIUS, scale);
       }
+    }
+  }
+  ctx.fillStyle = MAP_COLORS.torch;
+  for (const torch of state.wallTorches) {
+    if (state.seen.cells[cellIndex(maze, torch.x, torch.y)] !== 0) {
+      drawDot(
+        ctx,
+        torch.x + 0.5 + DX[torch.dir] * TORCH_OFFSET,
+        torch.y + 0.5 + DY[torch.dir] * TORCH_OFFSET,
+        TORCH_RADIUS,
+        scale,
+      );
     }
   }
   const focus = cameraFocus(camera);

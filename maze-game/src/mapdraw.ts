@@ -8,6 +8,7 @@ export const MAP_COLORS = {
   exit: '#46ffaa',
   player: '#ffc45a',
   start: '#ff6b8b',
+  torch: '#ff9a3c',
 } as const;
 
 export const FULL_TURN = Math.PI * 2;

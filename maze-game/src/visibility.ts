@@ -11,9 +11,6 @@ import {
   type Maze,
 } from './maze';
 
-/** How many cells ahead the torch lights well enough to map. */
-export const TORCH_RANGE_CELLS = 5;
-
 /** What the player has seen so far; this is what the map draws. */
 export interface Knowledge {
   /** 1 for every cell whose floor has been seen. */
@@ -69,9 +66,10 @@ function lookSideways(
   y: number,
   side: Direction,
   forward: Direction,
+  peek: boolean,
 ): void {
   markEdge(maze, seen, x, y, side);
-  if (hasWall(maze, x, y, side)) {
+  if (!peek || hasWall(maze, x, y, side)) {
     return;
   }
   const sx = x + DX[side];
@@ -82,19 +80,26 @@ function lookSideways(
 
 /**
  * Updates what the player knows after standing at `pose`: the corridor
- * straight ahead as far as the torch reaches (or the first wall), the sides
- * of each corridor cell, and one cell into each visible side passage.
+ * straight ahead for `range` cells (or to the first wall), the sides of each
+ * corridor cell, and one cell into each visible side passage. With a range of
+ * 0 only the player's own cell is seen, with its sides and the side ahead.
  */
-export function reveal(maze: Maze, seen: Knowledge, pose: Pose): void {
+export function reveal(
+  maze: Maze,
+  seen: Knowledge,
+  pose: Pose,
+  range: number,
+): void {
   const forward = pose.dir;
   const left = rotate(forward, -1);
   const right = rotate(forward, 1);
   let { x, y } = pose;
-  for (let distance = 0; distance <= TORCH_RANGE_CELLS; distance++) {
+  const peek = range > 0;
+  for (let distance = 0; distance <= range; distance++) {
     seen.cells[cellIndex(maze, x, y)] = 1;
-    lookSideways(maze, seen, x, y, left, forward);
-    lookSideways(maze, seen, x, y, right, forward);
-    if (distance === TORCH_RANGE_CELLS) {
+    lookSideways(maze, seen, x, y, left, forward, peek);
+    lookSideways(maze, seen, x, y, right, forward, peek);
+    if (distance === range && range > 0) {
       // The far end of this cell is beyond the torch light.
       break;
     }

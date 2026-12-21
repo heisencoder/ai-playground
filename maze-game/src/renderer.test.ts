@@ -3,12 +3,14 @@ import { restingCamera } from './camera';
 import { createConfetti, updateConfetti } from './confetti';
 import { buildExitLight } from './exitlight';
 import { createGame } from './game';
-import { cellIndex, North, South } from './maze';
+import { cellIndex, North, South, West } from './maze';
 import { PALETTES, pickPalette } from './palette';
 import { createFrameBuffer, renderScene, type Scene } from './renderer';
 import { createRng } from './rng';
 import { buildMaze, type Opening } from './testing';
 import { createBrickTexture, TEXTURE_SIZE } from './textures';
+import { TORCH_START } from './torch';
+import { buildTorchLight } from './walltorch';
 import { buildTileMap } from './world';
 
 const WIDTH = 96;
@@ -24,6 +26,9 @@ function sceneFor(seed: string, overrides: Partial<Scene> = {}): Scene {
     camera: restingCamera(state.pose),
     gems: state.gems,
     visited: state.visited,
+    torchRange: TORCH_START,
+    wallTorches: state.wallTorches,
+    torchLight: buildTorchLight(map, state.wallTorches),
     palette: PALETTES[0],
     time: 1.5,
     ...overrides,
@@ -42,6 +47,37 @@ function countGlowing(pixels: Uint32Array): number {
     }
   }
   return count;
+}
+
+/**
+ * A long corridor up column 0, seen from its south end. The exit is off to
+ * the side in column 1 so its glow is not what the player is looking at.
+ */
+function corridorScene(): Scene {
+  const length = 12;
+  const openings: Opening[] = [];
+  for (let y = 1; y < length; y++) {
+    openings.push([0, y, North]);
+  }
+  const maze = buildMaze(
+    2,
+    length,
+    openings,
+    { x: 0, y: length - 1 },
+    { x: 1, y: 0 },
+  );
+  const map = buildTileMap(maze);
+  return {
+    ...sceneFor('unused'),
+    maze,
+    map,
+    exitLight: buildExitLight(maze, map),
+    camera: restingCamera({ ...maze.start, dir: North }),
+    gems: [],
+    visited: new Uint8Array(maze.width * maze.height),
+    wallTorches: [],
+    torchLight: buildTorchLight(map, []),
+  };
 }
 
 describe('renderScene', () => {
@@ -80,31 +116,9 @@ describe('renderScene', () => {
   });
 
   it('goes dark beyond the reach of the torch', () => {
-    // A long corridor up column 0; the exit is off to the side in column 1
-    // so its glow is not what the player is looking at.
-    const length = 12;
-    const openings: Opening[] = [];
-    for (let y = 1; y < length; y++) {
-      openings.push([0, y, North]);
-    }
-    const maze = buildMaze(
-      2,
-      length,
-      openings,
-      { x: 0, y: length - 1 },
-      { x: 1, y: 0 },
-    );
-    const map = buildTileMap(maze);
+    const scene = corridorScene();
     const fb = createFrameBuffer(WIDTH, HEIGHT);
-    renderScene(fb, {
-      ...sceneFor('unused'),
-      maze,
-      map,
-      exitLight: buildExitLight(maze, map),
-      camera: restingCamera({ ...maze.start, dir: North }),
-      gems: [],
-      visited: new Uint8Array(maze.width * maze.height),
-    });
+    renderScene(fb, scene);
     // Straight ahead is the far end of a long corridor: unlit wall.
     const center = fb.pixels[(HEIGHT / 2 - 1) * WIDTH + WIDTH / 2];
     expect(center & 0xffffff).toBe(0);
@@ -112,6 +126,39 @@ describe('renderScene', () => {
     expect(fb.pixels[(HEIGHT - 1) * WIDTH + WIDTH / 2] & 0xff).toBeGreaterThan(
       40,
     );
+  });
+
+  it('lights less of the corridor as the torch dims', () => {
+    const scene = corridorScene();
+    const lit = (torchRange: number): number => {
+      const fb = createFrameBuffer(WIDTH, HEIGHT);
+      renderScene(fb, { ...scene, torchRange });
+      return fb.pixels.filter((pixel) => (pixel & 0xffffff) !== 0).length;
+    };
+    const full = lit(TORCH_START);
+    const half = lit(2);
+    const out = lit(0);
+    expect(half).toBeLessThan(full);
+    expect(out).toBeLessThan(half);
+    // Even with no range, the floor at the player's feet is lit.
+    expect(out).toBeGreaterThan(0);
+  });
+
+  it('shows a wall torch and its light beyond the reach of the torch', () => {
+    const scene = corridorScene();
+    const wallTorches = [{ x: 0, y: 1, dir: West }] as const;
+    const fb = createFrameBuffer(WIDTH, HEIGHT);
+    renderScene(fb, {
+      ...scene,
+      wallTorches,
+      torchLight: buildTorchLight(scene.map, wallTorches),
+    });
+    // The far end of the corridor is now lit, in a warm color.
+    const center = fb.pixels[(HEIGHT / 2 - 1) * WIDTH + WIDTH / 2];
+    const red = center & 0xff;
+    const blue = (center >> 16) & 0xff;
+    expect(red).toBeGreaterThan(20);
+    expect(red).toBeGreaterThan(blue);
   });
 
   it('draws gems in front of the player', () => {

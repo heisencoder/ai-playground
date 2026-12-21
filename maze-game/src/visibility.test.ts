@@ -10,7 +10,8 @@ import {
   type Direction,
 } from './maze';
 import { buildMaze, type Opening } from './testing';
-import { isEdgeSeen, TORCH_RANGE_CELLS } from './visibility';
+import { TORCH_START } from './torch';
+import { createKnowledge, isEdgeSeen, reveal } from './visibility';
 
 const CONFIG = { width: 4, height: 4, seed: 'unused' };
 
@@ -116,7 +117,7 @@ describe('reveal', () => {
   });
 
   it('stops at the reach of the torch', () => {
-    const length = TORCH_RANGE_CELLS + 4;
+    const length = TORCH_START + 4;
     const openings: Opening[] = [];
     for (let y = 1; y < length; y++) {
       openings.push([0, y, North]);
@@ -134,11 +135,34 @@ describe('reveal', () => {
       new Set(),
     );
     const seen = [...state.seen.cells].filter((value) => value !== 0);
-    expect(seen).toHaveLength(TORCH_RANGE_CELLS + 1);
-    const farthest = length - 1 - TORCH_RANGE_CELLS;
+    expect(seen).toHaveLength(TORCH_START + 1);
+    const farthest = length - 1 - TORCH_START;
     expect(state.seen.cells[farthest]).toBe(1);
     expect(state.seen.cells[farthest - 1]).toBe(0);
     expect(isEdgeSeen(maze, state.seen, 0, farthest, North)).toBe(false);
     expect(isEdgeSeen(maze, state.seen, 0, farthest, East)).toBe(true);
+  });
+
+  it('maps only as far as the range it is given', () => {
+    const state = game();
+    const seen = createKnowledge(state.maze);
+    reveal(state.maze, seen, state.pose, 1);
+    expect(seen.cells[cellIndex(state.maze, 1, 2)]).toBe(1);
+    expect(seen.cells[cellIndex(state.maze, 1, 1)]).toBe(0);
+    // The side passage off the last cell in range is still looked into.
+    expect(seen.cells[cellIndex(state.maze, 2, 2)]).toBe(1);
+  });
+
+  it('maps just the current cell with a range of 0', () => {
+    const state = game();
+    step(state, 'forward');
+    const seen = createKnowledge(state.maze);
+    reveal(state.maze, seen, state.pose, 0);
+    expect([...seen.cells].filter((value) => value !== 0)).toHaveLength(1);
+    expect(seen.cells[cellIndex(state.maze, 1, 2)]).toBe(1);
+    const sides = DIRECTIONS.filter((dir) =>
+      isEdgeSeen(state.maze, seen, 1, 2, dir),
+    );
+    expect(sides).toEqual([North, East, West]);
   });
 });
