@@ -76,3 +76,20 @@ export function cellAtWorld(maze: Maze, wx: number, wy: number): number {
   }
   return cellIndex(maze, cx, cy);
 }
+
+/**
+ * Like cellAtWorld, but only for positions on a cell's own floor: -1 inside
+ * the wall slabs and in the gaps between neighboring cells.
+ */
+export function cellInteriorAtWorld(
+  maze: Maze,
+  wx: number,
+  wy: number,
+): number {
+  const cx = Math.floor(wx / PERIOD);
+  const cy = Math.floor(wy / PERIOD);
+  if (wx - cx * PERIOD < WALL_THICKNESS || wy - cy * PERIOD < WALL_THICKNESS) {
+    return -1;
+  }
+  return cellAtWorld(maze, wx, wy);
+}
