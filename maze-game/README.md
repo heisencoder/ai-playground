@@ -49,12 +49,14 @@ Features:
   clear line of sight. One hangs in the cell where you start; they stand
   close together near the start and thin out toward the exit, and no two
   lit areas overlap.
-- Brick walls with relief: every brick is a slightly different size and
-  stands out from the mortar by a slightly different amount, and in the
-  light of a wall torch the bricks cast shadows. Where a wall ends at
-  an outside corner its edge follows the outline of the bricks instead of
-  a straight line. The pattern is placed by
-  world position, so it runs unbroken from one cell's wall to the next.
+- Walls built of single bricks, each one its own small 3D shape with
+  slanted edges and a slightly different size, set in mortar that lies a
+  little behind their faces. A wall is half a brick thick, so each brick
+  runs right through it and shows on both sides. Courses are laid half a
+  brick along from one another. At a corner a brick of each wall runs
+  through in turn; a wall that ends finishes with a whole brick and half
+  a brick in turn; and a wall that meets another butts against it. Beside
+  a doorway the bricks are cut to clear its frame.
 - Details on the walls that vary from maze to maze: moss in several small
   and large shapes, more common toward the south, thicker on some bricks
   than others and darker in the mortar; rare glowing moss that lights its
@@ -124,8 +126,9 @@ Individual scripts: `format`, `format:check`, `lint`, `typecheck`, `test`,
 | `src/raycaster.ts`    | Ray/tile intersection, used for lines of sight        |
 | `src/torchlight.ts`   | Brightness and flicker of the player's torch          |
 | `src/lighttexture.ts` | Packs the fixed lights into one image for the shaders |
+| `src/bricks.ts`       | Lays every brick of the walls                         |
 | `src/mazegeometry.ts` | Meshes for walls, floor, doorways, torches, cobwebs   |
-| `src/textures.ts`     | Brick layout, its color and relief, and the cracks    |
+| `src/textures.ts`     | The plain bond of the bricks, and the cracks over it  |
 | `src/shaders.ts`      | GLSL for lighting, walls, floor, gems, flames, portal |
 | `src/view3d.ts`       | The three.js scene, camera and per-frame updates      |
 | `src/camera.ts`       | Animation between grid poses                          |

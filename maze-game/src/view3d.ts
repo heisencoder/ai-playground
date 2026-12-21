@@ -6,6 +6,7 @@ import {
   LinearMipmapLinearFilter,
   LinearSRGBColorSpace,
   Mesh,
+  Sphere,
   NearestFilter,
   OctahedronGeometry,
   PerspectiveCamera,
@@ -46,8 +47,10 @@ import {
 } from './lighttexture';
 import type { LightMap } from './lightmap';
 import type { Maze } from './maze';
+import { layBricks } from './bricks';
 import {
   buildCobwebGeometry,
+  buildBrickGeometries,
   buildDoorGeometry,
   buildFlameGeometry,
   buildPortalGeometry,
@@ -72,14 +75,13 @@ import {
   SLAB_VERTEX,
   SOLID_FRAGMENT,
   SOLID_VERTEX,
+  BRICK_VERTEX,
   WALL_FRAGMENT,
   WALL_VERTEX,
 } from './shaders';
 import {
   BRICK_TEXTURE_HEIGHT,
   BRICK_TEXTURE_WIDTH,
-  createBrickLayout,
-  createBrickTexture,
   createCrackLayers,
 } from './textures';
 import {
@@ -139,7 +141,11 @@ const FAR = 200;
 const MAX_PIXEL_RATIO = 2;
 const DEGREES_PER_RADIAN = 180 / Math.PI;
 const BYTE_MAX = 255;
-const MAX_ANISOTROPY = 8;
+/**
+ * Bricks nearer than this, in world units, are drawn with their slanted
+ * edges; the rest as plain boxes, which look the same from that far.
+ */
+const BRICK_DETAIL_RANGE = 4;
 /** World height the camera rises per unit of head bob. */
 const BOB_HEIGHT = 2;
 /** Texels along each side of a doorway frame image. */
@@ -205,7 +211,6 @@ export class MazeView {
   private readonly renderer: WebGLRenderer;
   private readonly scene = new Scene();
   private readonly camera = new PerspectiveCamera(60, 1, NEAR, FAR);
-  private readonly brick: DataTexture;
   private readonly decals: DataArrayTexture;
   private readonly cracks: DataArrayTexture;
   private readonly cobwebs: DataArrayTexture;
@@ -229,6 +234,8 @@ export class MazeView {
   private readonly torchSway = { value: new Vector3() };
   private readonly flameSway = { value: new Vector3() };
   private readonly gems = new Map<number, Mesh>();
+  /** The bricks, in blocks: each in full and as plain boxes. */
+  private brickBlocks: { detailed: Mesh; plain: Mesh; sphere: Sphere }[] = [];
   /** Geometries, materials and textures that belong to the current level. */
   private levelResources: { dispose: () => void }[] = [];
   private level: Level | null = null;
@@ -243,25 +250,6 @@ export class MazeView {
     this.renderer.outputColorSpace = LinearSRGBColorSpace;
     this.renderer.setClearColor(0x000000);
 
-    const layout = createBrickLayout();
-    this.brick = new DataTexture(
-      createBrickTexture(layout),
-      BRICK_TEXTURE_WIDTH,
-      BRICK_TEXTURE_HEIGHT,
-      RGBAFormat,
-      UnsignedByteType,
-    );
-    this.brick.wrapS = RepeatWrapping;
-    this.brick.wrapT = RepeatWrapping;
-    this.brick.magFilter = LinearFilter;
-    this.brick.minFilter = LinearMipmapLinearFilter;
-    this.brick.generateMipmaps = true;
-    this.brick.anisotropy = Math.min(
-      MAX_ANISOTROPY,
-      this.renderer.capabilities.getMaxAnisotropy(),
-    );
-    this.brick.needsUpdate = true;
-
     const decals = createDecals();
     this.decals = layeredTexture(
       decals.map((decal) => toBytes(decal.alpha)),
@@ -270,7 +258,7 @@ export class MazeView {
       RedFormat,
     );
     this.cracks = layeredTexture(
-      createCrackLayers(layout).map(toBytes),
+      createCrackLayers().map(toBytes),
       BRICK_TEXTURE_WIDTH,
       BRICK_TEXTURE_HEIGHT,
       RedFormat,
@@ -358,7 +346,6 @@ export class MazeView {
     directions.needsUpdate = true;
     this.own(directions);
     const brickUniforms = {
-      uBrick: { value: this.brick },
       uTorchDirection: { value: directions },
       uWallColor: { value: colorVector(palette.wall) },
     };
@@ -396,16 +383,26 @@ export class MazeView {
       return mesh;
     };
 
+    const work = layBricks(maze, map, decor);
+    const wallUniforms = {
+      ...brickUniforms,
+      uDecals: { value: this.decals },
+      uCracks: { value: this.cracks },
+      uDecalColor: { value: this.decalColors },
+      uDecalDraw: { value: this.decalDraw },
+    };
     add(
-      buildWallGeometry(maze, map, decor),
-      lit(WALL_VERTEX, WALL_FRAGMENT, {
-        ...brickUniforms,
-        uDecals: { value: this.decals },
-        uCracks: { value: this.cracks },
-        uDecalColor: { value: this.decalColors },
-        uDecalDraw: { value: this.decalDraw },
-      }),
+      buildWallGeometry(maze, map, decor, work),
+      lit(WALL_VERTEX, WALL_FRAGMENT, wallUniforms, { MORTAR: '' }),
     );
+    const brickMaterial = lit(BRICK_VERTEX, WALL_FRAGMENT, wallUniforms);
+    for (const block of buildBrickGeometries(map, work)) {
+      this.brickBlocks.push({
+        detailed: add(block.detailed, brickMaterial),
+        plain: add(block.plain, brickMaterial),
+        sphere: block.detailed.boundingSphere ?? new Sphere(),
+      });
+    }
     const slabUniforms = (color: Rgb): Record<string, IUniform> => ({
       uColor: { value: colorVector(color) },
       uTrailColor: { value: colorVector(palette.trail) },
@@ -511,6 +508,13 @@ export class MazeView {
     const torch = torchLightFor(frame.torchRange);
     const player = cameraFocus(pose);
     this.lighting.uEye.value.copy(this.camera.position);
+    for (const { detailed, plain, sphere } of this.brickBlocks) {
+      const near =
+        sphere.center.distanceTo(this.camera.position) - sphere.radius <
+        BRICK_DETAIL_RANGE;
+      detailed.visible = near;
+      plain.visible = !near;
+    }
     this.lighting.uTorchPosition.value.set(player.x, height, player.y);
     this.lighting.uTorchIntensity.value = torch.intensity * torchFlicker(time);
     this.lighting.uPulse.value.set(wallTorchFlicker(time), mossPulse(time));
@@ -574,6 +578,7 @@ export class MazeView {
   private clearLevel(): void {
     this.scene.clear();
     this.gems.clear();
+    this.brickBlocks = [];
     for (const resource of this.levelResources) {
       resource.dispose();
     }

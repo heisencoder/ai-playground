@@ -36,9 +36,11 @@ export function buildExitLight(maze: Maze, map: TileMap): ExitLight {
   const portalX = cellCenter(maze.exit.x);
   const portalY = WALL_THICKNESS;
   const originX = portalX - RADIUS;
-  const originY = portalY;
+  // From the outer edge of the maze, to take in the floor of the doorway
+  // the portal stands in.
+  const originY = 0;
   const columns = Math.ceil(RADIUS * 2 * LIGHT_RESOLUTION);
-  const rows = Math.ceil(RADIUS * LIGHT_RESOLUTION);
+  const rows = Math.ceil((portalY + RADIUS) * LIGHT_RESOLUTION);
   const data = new Float32Array(columns * rows);
   const hit = createRayHit();
   const intensity = intensityFor(RADIUS);
@@ -49,18 +51,22 @@ export function buildExitLight(maze: Maze, map: TileMap): ExitLight {
       const y = originY + (row + 0.5) / LIGHT_RESOLUTION;
       const tx = tileIndexAt(x);
       const ty = tileIndexAt(y);
-      if (
-        tx < 0 ||
-        tx >= map.width ||
-        ty >= map.height ||
-        map.tiles[ty * map.width + tx] !== TILE_OPEN
-      ) {
+      if (tx < 0 || tx >= map.width || ty >= map.height) {
+        continue;
+      }
+      const tile = map.tiles[ty * map.width + tx];
+      if (tile !== TILE_OPEN && tile !== TILE_EXIT) {
         continue;
       }
       const dx = x - portalX;
       const dy = y - portalY;
       const falloff = lightLevel(intensity, dx * dx + dy * dy);
       if (falloff <= 0) {
+        continue;
+      }
+      if (tile === TILE_EXIT) {
+        // Inside the doorway of the portal nothing stands in the way.
+        data[row * columns + column] = falloff * STRENGTH;
         continue;
       }
       let visible = 0;

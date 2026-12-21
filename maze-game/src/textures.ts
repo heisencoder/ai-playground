@@ -1,42 +1,30 @@
-import {
-  clamp01,
-  createRaster,
-  drawLine,
-  smoothstep,
-  type Raster,
-} from './raster';
+import { WALL_THICKNESS } from './world';
+import { createRaster, drawLine, type Raster } from './raster';
 
-/** Texels per world unit in the wall textures. */
+/** Texels per world unit in the images laid over the bricks. */
 export const TEXELS_PER_UNIT = 512;
 /**
- * World units the brick pattern covers before it repeats along a wall. It
- * is placed by world position, so it runs unbroken from one cell's wall to
- * the next.
+ * World units the brick pattern covers before it repeats along a wall: a
+ * whole number of bricks.
  */
 export const BRICK_SPAN = 2;
 export const BRICK_TEXTURE_WIDTH = TEXELS_PER_UNIT * BRICK_SPAN;
 export const BRICK_TEXTURE_HEIGHT = TEXELS_PER_UNIT;
 
-/** How far the bricks stand out from the mortar, in world units. */
-export const RELIEF_DEPTH = 0.012;
-
-/** Brick courses up a wall and bricks along one world unit. */
-const COURSES = 8;
-const BRICKS_PER_UNIT = 4;
-/** Width of the mortar between bricks, in texels. */
-const MORTAR = 6;
-/** Distance over which a brick's face rounds off toward the mortar. */
-const BEVEL = 5;
-/** How much course heights and brick lengths vary, as a share of the mean. */
-const COURSE_JITTER = 0.1;
-const BRICK_JITTER = 0.14;
-/** A brick stands out from the mortar by at least this share of the most. */
-const MIN_BRICK_DEPTH = 0.55;
-const MORTAR_BRIGHTNESS = 0.35;
+/** Brick courses up a wall. */
+export const COURSES = 8;
+/**
+ * Length of a brick with its share of the mortar. A wall is half a brick
+ * thick, so that the end of a brick is as wide as the wall it runs into.
+ */
+export const BRICK_LENGTH = 2 * WALL_THICKNESS;
+/** Width of the mortar between two bricks, in world units. */
+export const MORTAR_WIDTH = 0.012;
+/** How much the heights of the courses vary, in world units. */
+const COURSE_JITTER = 0.014;
+/** Width of the mortar in texels. */
+const MORTAR = MORTAR_WIDTH * TEXELS_PER_UNIT;
 const HASH_SCALE = 43758.5453;
-/** Height differences between neighboring texels are stored times this. */
-export const SLOPE_SCALE = 2;
-const BYTE_MAX = 255;
 
 /** Deterministic pseudo-random value in [0, 1) for a pair of integers. */
 export function hash2(x: number, y: number): number {
@@ -61,6 +49,21 @@ export function noise2(x: number, y: number, seed: number): number {
   return top + (bottom - top) * sy;
 }
 
+/**
+ * Heights above the floor of the mortar lines between courses, from the
+ * ceiling (1) down to the floor (0). The courses are slightly different
+ * heights, the same in every wall, so that they meet at corners.
+ */
+export function courseEdges(): number[] {
+  const edges: number[] = [];
+  for (let row = 0; row <= COURSES; row++) {
+    const jitter =
+      row === 0 || row === COURSES ? 0 : (hash2(row, 17) - 0.5) * COURSE_JITTER;
+    edges.push(1 - row / COURSES + jitter);
+  }
+  return edges;
+}
+
 /** One course of bricks: a horizontal band of the wall. */
 export interface Course {
   /** Texel rows of the middle of the mortar above and below the course. */
@@ -81,30 +84,28 @@ export interface BrickLayout {
 }
 
 /**
- * Lays out bricks of slightly different sizes. The pattern wraps around
- * from its right edge to its left.
+ * The bricks of a wall as they are laid in its middle, clear of corners:
+ * in every other course the joints are half a brick along. The pattern
+ * wraps around from its right edge to its left.
  */
 export function createBrickLayout(
   width = BRICK_TEXTURE_WIDTH,
   height = BRICK_TEXTURE_HEIGHT,
 ): BrickLayout {
-  const courseHeight = height / COURSES;
-  const bricks = BRICKS_PER_UNIT * BRICK_SPAN;
-  const brickWidth = width / bricks;
+  const edges = courseEdges();
+  const scale = width / BRICK_SPAN;
+  const bricks = Math.round(BRICK_SPAN / BRICK_LENGTH);
   const courses: Course[] = [];
-  const edge = (row: number): number =>
-    row <= 0 || row >= COURSES
-      ? row * courseHeight
-      : (row + (hash2(row, 17) - 0.5) * COURSE_JITTER * 2) * courseHeight;
   for (let row = 0; row < COURSES; row++) {
     const joints: number[] = [];
     for (let brick = 0; brick < bricks; brick++) {
-      const shift =
-        (row & 1) * 0.5 + (hash2(brick, row + 3) - 0.5) * BRICK_JITTER * 2;
-      joints.push(((((brick + shift) * brickWidth) % width) + width) % width);
+      joints.push((brick + (row & 1) * 0.5) * BRICK_LENGTH * scale);
     }
-    joints.sort((a, b) => a - b);
-    courses.push({ top: edge(row), bottom: edge(row + 1), joints });
+    courses.push({
+      top: (1 - edges[row]) * height,
+      bottom: (1 - edges[row + 1]) * height,
+      joints,
+    });
   }
   return { width, height, courses };
 }
@@ -150,75 +151,6 @@ export function brickAt(
         left: base + joints[last] - layout.width,
         right: base + joints[0],
       };
-}
-
-/**
- * Builds the wall texture as RGBA bytes: brightness, height of the surface
- * above the mortar (0..1), and the slope of that height across and down
- * the wall. Bricks stand out from the mortar by slightly different amounts.
- */
-export function createBrickTexture(
-  layout: BrickLayout = createBrickLayout(),
-): Uint8Array {
-  const { width, height } = layout;
-  const heights = new Float32Array(width * height);
-  const texture = new Uint8Array(width * height * 4);
-  for (let y = 0; y < height; y++) {
-    const row = courseAt(layout, y);
-    const course = layout.courses[row];
-    let brick = brickAt(layout, row, 0.5);
-    for (let x = 0; x < width; x++) {
-      if (x + 0.5 >= brick.right) {
-        brick = brickAt(layout, row, x + 0.5);
-      }
-      const inset = Math.min(
-        x + 0.5 - brick.left,
-        brick.right - x - 0.5,
-        y + 0.5 - course.top,
-        course.bottom - y - 0.5,
-      );
-      const face = smoothstep(MORTAR / 2, MORTAR / 2 + BEVEL, inset);
-      const depth =
-        MIN_BRICK_DEPTH +
-        (1 - MIN_BRICK_DEPTH) * hash2(brick.index + 31, row + 5);
-      // Faces are slightly uneven; mortar is rough.
-      const rough =
-        0.06 * (noise2(x / 9, y / 9, 11) - 0.5) + 0.03 * (hash2(x, y) - 0.5);
-      heights[y * width + x] = clamp01(
-        face * depth * (1 + rough) + (1 - face) * 0.05 * hash2(x + 7, y),
-      );
-      const shade = 0.7 + 0.3 * hash2(brick.index + row * 7, row);
-      const grain =
-        0.86 + 0.09 * hash2(x, y) + 0.1 * (noise2(x / 14, y / 14, 23) - 0.5);
-      // The color changes at the edge of the mortar; the bevel beyond it
-      // is brick, shaded by the light that falls on it.
-      const solid = smoothstep(MORTAR / 2 - 1, MORTAR / 2 + 1, inset);
-      const level =
-        (MORTAR_BRIGHTNESS + (shade - MORTAR_BRIGHTNESS) * solid) * grain;
-      texture[(y * width + x) * 4] = Math.round(clamp01(level) * BYTE_MAX);
-    }
-  }
-  const slope = (a: number, b: number): number =>
-    Math.round(clamp01(((a - b) / 2) * SLOPE_SCALE * 0.5 + 0.5) * BYTE_MAX);
-  for (let y = 0; y < height; y++) {
-    const above = Math.max(0, y - 1);
-    const below = Math.min(height - 1, y + 1);
-    for (let x = 0; x < width; x++) {
-      const index = (y * width + x) * 4;
-      const left = (x + width - 1) % width;
-      const right = (x + 1) % width;
-      texture[index + 1] = Math.round(heights[y * width + x] * BYTE_MAX);
-      texture[index + 2] = slope(
-        heights[y * width + right],
-        heights[y * width + left],
-      );
-      texture[index + 3] = slope(
-        heights[below * width + x],
-        heights[above * width + x],
-      );
-    }
-  }
-  return texture;
 }
 
 /** Number of different sets of cracks. */
