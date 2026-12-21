@@ -39,6 +39,7 @@ import {
   saveBest,
 } from './settings';
 import { buildTorchLight } from './walltorch';
+import { buildMossLight } from './decor';
 import { buildTileMap, type TileMap } from './world';
 
 const STEP_DURATION_MS = 100;
@@ -86,6 +87,7 @@ class App {
   private exitLight: ExitLight;
   private torchLight: LightMap;
   private gemLight: LightMap;
+  private mossLight: LightMap;
   private palette: Palette;
   private frameBuffer!: FrameBuffer;
   private image!: ImageData;
@@ -108,10 +110,11 @@ class App {
       height: query.size,
       seed: query.seed ?? randomSeed(),
     });
-    this.map = buildTileMap(this.state.maze);
+    this.map = buildTileMap(this.state.maze, this.state.decor.doors);
     this.exitLight = buildExitLight(this.state.maze, this.map);
     this.torchLight = buildTorchLight(this.map, this.state.wallTorches);
     this.gemLight = this.buildGemLight();
+    this.mossLight = buildMossLight(this.map, this.state.decor.glowMoss);
     this.palette = this.paletteFor(this.state);
     this.resize();
     this.bindEvents();
@@ -136,10 +139,11 @@ class App {
 
   private newGame(size: number, seed: string): void {
     this.state = createGame({ width: size, height: size, seed });
-    this.map = buildTileMap(this.state.maze);
+    this.map = buildTileMap(this.state.maze, this.state.decor.doors);
     this.exitLight = buildExitLight(this.state.maze, this.map);
     this.torchLight = buildTorchLight(this.map, this.state.wallTorches);
     this.gemLight = this.buildGemLight();
+    this.mossLight = buildMossLight(this.map, this.state.decor.glowMoss);
     this.palette = this.paletteFor(this.state);
     this.transition = null;
     this.particles = [];
@@ -448,6 +452,8 @@ class App {
       wallTorches: this.state.wallTorches,
       torchLight: this.torchLight,
       gemLight: this.gemLight,
+      mossLight: this.mossLight,
+      decor: this.state.decor,
       palette: this.palette,
       time: this.sceneTime,
     });

@@ -13,6 +13,7 @@ import {
   type Direction,
   type Maze,
 } from './maze';
+import { emptyDecor, placeDecor, type Decor } from './decor';
 import { createRng, shuffle, type Rng } from './rng';
 import {
   clampTorch,
@@ -67,6 +68,8 @@ export interface GameState {
   readonly torchRates: TorchRates;
   /** Fixed torches mounted on the maze walls. */
   readonly wallTorches: readonly WallTorch[];
+  /** Moss, cracks, doorways and other details on the walls. */
+  readonly decor: Decor;
 }
 
 /** What happened as a result of one input; drives animation and sound. */
@@ -124,6 +127,7 @@ export function createGameFromMaze(
   maze: Maze,
   gems: Set<number>,
   wallTorches: readonly WallTorch[] = [],
+  decor: Decor = emptyDecor(maze),
 ): GameState {
   const visited = new Uint8Array(maze.width * maze.height);
   visited[cellIndex(maze, maze.start.x, maze.start.y)] = 1;
@@ -144,6 +148,7 @@ export function createGameFromMaze(
     torch: TORCH_START,
     torchRates: torchRatesFor(maze.width, maze.height, gems.size),
     wallTorches,
+    decor,
   };
 }
 
@@ -153,12 +158,10 @@ export function createGame(config: GameConfig): GameState {
   const gems = placeGems(maze, rng, gemCountFor(config.width, config.height));
   // A separate generator, so torches do not change a seed's maze or gems.
   const torchRng = createRng(`${config.seed}:torches`);
-  return createGameFromMaze(
-    config,
-    maze,
-    gems,
-    placeWallTorches(maze, torchRng),
-  );
+  const wallTorches = placeWallTorches(maze, torchRng);
+  const decorRng = createRng(`${config.seed}:decor`);
+  const decor = placeDecor(maze, decorRng, wallTorches);
+  return createGameFromMaze(config, maze, gems, wallTorches, decor);
 }
 
 function turn(state: GameState, quarterTurns: number): StepEvent {

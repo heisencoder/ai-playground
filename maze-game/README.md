@@ -44,6 +44,14 @@ Features:
 - A few torches mounted on the walls by a stem, with a flickering flame,
   mostly in long hallways, each lighting two cells around it where there is
   a clear line of sight. They are spaced so that no two lit areas overlap.
+- Details on the walls that vary from maze to maze: moss in several small
+  and large patterns, more common toward the south; rare glowing moss that
+  lights its own cell a dim yellow, more common toward the north and never
+  near a wall torch; cracks, water stains, cobwebs and the odd set of tally
+  marks.
+- Doorways in some openings, in four styles: a round arch, a square lintel,
+  a pointed arch and a braced timber beam. They are overhead only, so they
+  do not block movement or light.
 - An automap that draws what you have seen: the corridor ahead as far as the
   torch reaches, the sides of each of those cells, and one cell into each
   side passage. Only walls whose faces have been in view are drawn. Cells
@@ -76,26 +84,28 @@ Individual scripts: `format`, `format:check`, `lint`, `typecheck`, `test`,
 
 ## Layout
 
-| File               | Purpose                                             |
-| ------------------ | --------------------------------------------------- |
-| `src/rng.ts`       | Seeded random number generator                      |
-| `src/maze.ts`      | Maze model and generation (depth-first backtracker) |
-| `src/game.ts`      | Game rules: movement, gems, torch, escaping         |
-| `src/torch.ts`     | Torch range limits and dimming rates                |
-| `src/walltorch.ts` | Wall torch placement and their light                |
-| `src/lightmap.ts`  | Occluded light maps for fixed lights, with blending |
-| `src/gemlight.ts`  | Light cast by the remaining gems                    |
-| `src/world.ts`     | Maps the cell grid to world-space tiles             |
-| `src/raycaster.ts` | Ray/tile intersection                               |
-| `src/renderer.ts`  | Draws walls, floor, ceiling, exit, gems and torches |
-| `src/camera.ts`    | Animation between grid poses                        |
-| `src/input.ts`     | Key mapping and input buffering                     |
-| `src/settings.ts`  | Size/seed parsing, best times, time formatting      |
-| `src/score.ts`     | Par time and star rating                            |
-| `src/minimap.ts`   | Map overlay                                         |
-| `src/audio.ts`     | Sound effects (Web Audio)                           |
-| `src/confetti.ts`  | Win celebration particles                           |
-| `src/main.ts`      | DOM wiring and the frame loop                       |
+| File               | Purpose                                              |
+| ------------------ | ---------------------------------------------------- |
+| `src/rng.ts`       | Seeded random number generator                       |
+| `src/maze.ts`      | Maze model and generation (depth-first backtracker)  |
+| `src/game.ts`      | Game rules: movement, gems, torch, escaping          |
+| `src/torch.ts`     | Torch range limits and dimming rates                 |
+| `src/walltorch.ts` | Wall torch placement and their light                 |
+| `src/lightmap.ts`  | Occluded light maps for fixed lights, with blending  |
+| `src/gemlight.ts`  | Light cast by the remaining gems                     |
+| `src/decor.ts`     | Placement of wall decals, glowing moss and doorways  |
+| `src/decals.ts`    | Procedural textures for moss, cracks and other marks |
+| `src/world.ts`     | Maps the cell grid to world-space tiles              |
+| `src/raycaster.ts` | Ray/tile intersection                                |
+| `src/renderer.ts`  | Draws walls, floor, ceiling, exit, gems and torches  |
+| `src/camera.ts`    | Animation between grid poses                         |
+| `src/input.ts`     | Key mapping and input buffering                      |
+| `src/settings.ts`  | Size/seed parsing, best times, time formatting       |
+| `src/score.ts`     | Par time and star rating                             |
+| `src/minimap.ts`   | Map overlay                                          |
+| `src/audio.ts`     | Sound effects (Web Audio)                            |
+| `src/confetti.ts`  | Win celebration particles                            |
+| `src/main.ts`      | DOM wiring and the frame loop                        |
 
 The logic modules are covered by Vitest unit tests (`src/*.test.ts`). The DOM
 wiring in `main.ts` and `replayview.ts`, the canvas map drawing, and audio are
