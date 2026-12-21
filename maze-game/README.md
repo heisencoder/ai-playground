@@ -51,7 +51,9 @@ Features:
   lit areas overlap.
 - Brick walls with relief: every brick is a slightly different size and
   stands out from the mortar by a slightly different amount, and in the
-  light of a wall torch the bricks cast shadows. The pattern is placed by
+  light of a wall torch the bricks cast shadows. Where a wall ends at
+  an outside corner its edge follows the outline of the bricks instead of
+  a straight line. The pattern is placed by
   world position, so it runs unbroken from one cell's wall to the next.
 - Details on the walls that vary from maze to maze: moss in several small
   and large shapes, more common toward the south, thicker on some bricks

@@ -26,6 +26,7 @@ import {
   type Maze,
 } from './maze';
 import type { Rgb } from './palette';
+import { RELIEF_DEPTH } from './textures';
 import {
   wallTorchAnchor,
   wallTorchPosition,
@@ -232,10 +233,37 @@ function faceDecal(
   return decor.walls[decorIndex(maze, cellX, cellY, side)];
 }
 
+/** Whether the open tile at (tileX, tileY) is an opening with a doorway. */
+function doorwayAt(
+  maze: Maze,
+  decor: Decor,
+  tileX: number,
+  tileY: number,
+): boolean {
+  if ((tileX & 1) === 0 && (tileY & 1) === 1) {
+    const x = tileX / 2 - 1;
+    const y = (tileY - 1) / 2;
+    return (
+      inBounds(maze, x, y) && decor.doors[decorIndex(maze, x, y, East)] !== 0
+    );
+  }
+  if ((tileX & 1) === 1 && (tileY & 1) === 0) {
+    const x = (tileX - 1) / 2;
+    const y = tileY / 2 - 1;
+    return (
+      inBounds(maze, x, y) && decor.doors[decorIndex(maze, x, y, South)] !== 0
+    );
+  }
+  return false;
+}
+
 /**
  * The faces of every wall tile that border open floor. Attributes: `uv` for
  * the brick texture, `decalUv` across the face, and `decal`, the decal kind
- * on the face (0 for none).
+ * on the face (0 for none). Each face is followed by a narrow strip past
+ * any end of it that is an outside corner; on those `fin` holds where the
+ * face around the corner is in the brick texture and how far out the point
+ * is, from 0 at the corner to 1 (on the faces themselves it is negative).
  */
 export function buildWallGeometry(
   maze: Maze,
@@ -308,8 +336,58 @@ export function buildWallGeometry(
               [u0, 0],
             ],
             decal: same([value & DECAL_KIND_MASK]),
+            fin: same([0, -1]),
           },
         );
+        // Past each end that is an outside corner, a narrow strip as wide
+        // as the bricks are deep. The shader keeps of it what the bricks
+        // of the face around the corner cover, so that the edge of the
+        // wall has their outline, not a straight line.
+        const plane = alongX ? from[1] : from[0];
+        const ends = [
+          { point: from, side: alongX ? West : North, sign: -1 },
+          { point: to, side: alongX ? East : South, sign: 1 },
+        ] as const;
+        for (const { point, side, sign } of ends) {
+          const sideX = tileX + DX[side];
+          const sideY = tileY + DY[side];
+          if (!isOpen(sideX, sideY) || doorwayAt(maze, decor, sideX, sideY)) {
+            continue;
+          }
+          const edge = alongX ? point[0] : point[1];
+          const outer: readonly [number, number] = [
+            point[0] + DX[side] * RELIEF_DEPTH,
+            point[1] + DY[side] * RELIEF_DEPTH,
+          ];
+          const far = edge + sign * RELIEF_DEPTH;
+          builder.quad(
+            [
+              [point[0], 0, point[1]],
+              [outer[0], 0, outer[1]],
+              [outer[0], WALL_HEIGHT, outer[1]],
+              [point[0], WALL_HEIGHT, point[1]],
+            ],
+            [DX[facing], 0, DY[facing]],
+            {
+              uv: [
+                [edge, 1],
+                [far, 1],
+                [far, 0],
+                [edge, 0],
+              ],
+              decalUv: same([0, 0]),
+              decal: same([0]),
+              // Where the face around the corner is in the brick texture,
+              // and how far out from the corner each point is.
+              fin: [
+                [plane, 0],
+                [plane, 1],
+                [plane, 1],
+                [plane, 0],
+              ],
+            },
+          );
+        }
       }
     }
   }

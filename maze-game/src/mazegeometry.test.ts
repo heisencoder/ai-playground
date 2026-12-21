@@ -27,6 +27,7 @@ import {
   WALL_HEIGHT,
 } from './mazegeometry';
 import { PALETTES } from './palette';
+import { RELIEF_DEPTH } from './textures';
 import { buildMaze, type Opening } from './testing';
 import { wallTorchAnchor, wallTorchPosition } from './walltorch';
 import {
@@ -205,6 +206,80 @@ describe('buildWallGeometry', () => {
     };
     expect(southEnd(west.index)).toBeCloseTo(1);
     expect(southEnd(east.index)).toBeCloseTo(0);
+  });
+});
+
+describe('wall edges', () => {
+  // Two cells side by side, and one more south of the west one, so that
+  // the walls of the sealed fourth cell meet at an outside corner.
+  const maze = buildMaze(
+    2,
+    2,
+    [
+      [0, 0, East],
+      [0, 0, South],
+    ],
+    { x: 0, y: 1 },
+    { x: 1, y: 0 },
+  );
+  const map = buildTileMap(maze);
+  const strips = (
+    decor = emptyDecor(maze),
+  ): { face: Face; fin: number[][] }[] => {
+    const geometry = buildWallGeometry(maze, map, decor);
+    expectOutwardWinding(geometry);
+    const fins = values(geometry, 'fin');
+    return faces(geometry)
+      .map((face, index) => ({
+        face,
+        fin: fins.slice(index * 4, index * 4 + 4),
+      }))
+      .filter(({ fin }) => fin.some(([, out]) => out >= 0));
+  };
+
+  it('add a strip as wide as the bricks are deep past every outside corner', () => {
+    const found = strips();
+    // The post in the middle has one outside corner, seen from the face
+    // on either side of it.
+    expect(found).toHaveLength(2);
+    for (const { face, fin } of found) {
+      const heights = face.corners.map((corner) => corner[1]).sort();
+      expect(heights).toEqual([0, 0, WALL_HEIGHT, WALL_HEIGHT]);
+      const alongX = Math.abs(face.normal[2]) > 0.5;
+      const along = face.corners.map((corner) => corner[alongX ? 0 : 2]);
+      const across = face.corners.map((corner) => corner[alongX ? 2 : 0]);
+      expect(Math.max(...along) - Math.min(...along)).toBeCloseTo(RELIEF_DEPTH);
+      // Flat, in the plane of the face it carries on from.
+      expect(Math.max(...across)).toBeCloseTo(Math.min(...across));
+      // From the corner (0) out to the full depth of a brick (1), with
+      // the place of the face around the corner the same all the way up.
+      expect(fin.map(([, out]) => out).sort()).toEqual([0, 0, 1, 1]);
+      for (const [plane] of fin) {
+        expect(plane).toBeCloseTo(across[0]);
+      }
+    }
+  });
+
+  it('leave the faces themselves whole, and corners inside a room alone', () => {
+    const geometry = buildWallGeometry(maze, map, emptyDecor(maze));
+    const fins = values(geometry, 'fin');
+    const whole = faces(geometry).filter((_, index) => fins[index * 4][1] < 0);
+    expect(whole.length).toBeGreaterThan(strips().length);
+    // The sealed cell (1, 1) has only inside corners: nothing sticks out
+    // into it.
+    for (const { face } of strips()) {
+      const inside =
+        Math.abs(face.center[0] - cellCenter(1)) < CELL_SIZE / 2 - 0.05 &&
+        Math.abs(face.center[2] - cellCenter(1)) < CELL_SIZE / 2 - 0.05;
+      expect(inside).toBe(false);
+    }
+  });
+
+  it('add no strip where a doorway stands in the opening', () => {
+    const decor = emptyDecor(maze);
+    decor.doors[decorIndex(maze, 0, 0, East)] = DOOR_STYLES[0];
+    decor.doors[decorIndex(maze, 1, 0, West)] = DOOR_STYLES[0];
+    expect(strips(decor).length).toBeLessThan(strips().length);
   });
 });
 
