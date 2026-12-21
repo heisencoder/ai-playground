@@ -1,12 +1,5 @@
-import {
-  DECAL_COBWEB,
-  DECAL_CRACK_LONG,
-  DECAL_CRACK_SHORT,
-  DECAL_GLOW_MOSS,
-  DECAL_STAIN,
-  DECAL_TALLY,
-  MOSS_DECALS,
-} from './decals';
+import { categoryOf, patternsOf, type DecalCategory } from './decals';
+import { DOOR_STYLES } from './doorframe';
 import { buildLightMap, type LightMap } from './lightmap';
 import {
   cellIndex,
@@ -15,33 +8,22 @@ import {
   DY,
   East,
   hasWall,
+  inBounds,
   North,
   opposite,
+  rotate,
   South,
   West,
   type Direction,
   type Maze,
 } from './maze';
-import { randomInt, type Rng } from './rng';
-import { WALL_TORCH_RANGE_CELLS, type WallTorch } from './walltorch';
+import type { Rng } from './rng';
+import {
+  hallwayLength,
+  WALL_TORCH_RANGE_CELLS,
+  type WallTorch,
+} from './walltorch';
 import { CELL_SIZE, cellCenter, type TileMap } from './world';
-
-/** Doorway styles. 0 means a plain opening. */
-export const DOOR_NONE = 0;
-/** A round stone arch. */
-export const DOOR_ARCH = 1;
-/** A flat stone lintel resting on square corner blocks. */
-export const DOOR_SQUARE = 2;
-/** A pointed stone arch. */
-export const DOOR_POINTED = 3;
-/** A wooden beam with diagonal braces. */
-export const DOOR_TIMBER = 4;
-export const DOOR_STYLES: readonly number[] = [
-  DOOR_ARCH,
-  DOOR_SQUARE,
-  DOOR_POINTED,
-  DOOR_TIMBER,
-];
 
 /** Set on a wall's decal value when the decal is mirrored left to right. */
 export const DECAL_FLIP = 0x80;
@@ -59,8 +41,9 @@ export interface WallSpot {
 /** Fixed details that give a maze its character; they do not affect play. */
 export interface Decor {
   /**
-   * Decal on each wall face, indexed by `cell * 4 + direction`: a decal kind,
-   * optionally combined with DECAL_FLIP. 0 for a bare wall.
+   * Decal on each wall face, indexed by `cell * 4 + direction`: the number
+   * of a decal pattern, optionally combined with DECAL_FLIP. 0 for a bare
+   * wall.
    */
   readonly walls: Uint8Array;
   /**
@@ -68,8 +51,13 @@ export interface Decor {
    * both cells that share the opening. 0 for a plain opening.
    */
   readonly doors: Uint8Array;
-  /** Wall faces with glowing moss, which lights the cell it is in. */
+  /** Wall faces with glowing moss, which lights the cells around it. */
   readonly glowMoss: readonly WallSpot[];
+  /**
+   * Details that were left out because every pattern of their kind was
+   * already in use in the same or a neighboring cell.
+   */
+  readonly unplaced: number;
 }
 
 export function decorIndex(
@@ -88,6 +76,7 @@ export function emptyDecor(maze: Maze): Decor {
     walls: new Uint8Array(size),
     doors: new Uint8Array(size),
     glowMoss: [],
+    unplaced: 0,
   };
 }
 
@@ -101,11 +90,17 @@ const CRACK_CHANCE = 0.07;
 const STAIN_CHANCE = 0.05;
 const COBWEB_CHANCE = 0.04;
 const TALLY_CHANCE = 0.008;
-const DOOR_CHANCE = 0.14;
+/** Chance of a doorway in an opening where one may stand. */
+const DOOR_CHANCE = 0.6;
+/** Cells in a straight run for it to count as a long hallway. */
+export const LONG_HALLWAY = 4;
 /** Closest two patches of glowing moss may be, in cells along either axis. */
 const GLOW_SPACING = 3;
-/** Radius of the light from glowing moss: its own cell and a little more. */
-const GLOW_LIGHT_RADIUS = 0.9;
+/**
+ * Distance from the middle of its cell at which the light of glowing moss
+ * is gone: it spills well into the cells next to it.
+ */
+const GLOW_LIGHT_RADIUS = 1.8;
 /** How far in front of its wall the glow is taken to come from. */
 const GLOW_OFFSET = 0.06;
 
@@ -114,11 +109,12 @@ function apart(ax: number, ay: number, bx: number, by: number): number {
 }
 
 /**
- * A cobweb is spun across the top corner at the low end of its wall face
- * (the west end of a north or south wall, the north end of an east or west
- * wall), or at the other end when flipped. Returns the flip that puts it
- * where the wall meets another wall of the same cell, preferring the one
- * asked for, or null if the wall has no such corner.
+ * A cobweb is spun across a top corner of its cell: where its wall face
+ * meets the wall at its low end (the west end of a north or south wall,
+ * the north end of an east or west wall), or at the other end when
+ * flipped. Returns the flip that puts it in a corner between two walls of
+ * the cell, preferring the one asked for, or null if the wall has no such
+ * corner.
  */
 export function cobwebFlip(
   maze: Maze,
@@ -139,10 +135,144 @@ export function cobwebFlip(
   return highEnd ? DECAL_FLIP : null;
 }
 
+/** The other wall of the corner a cobweb on `dir` is spun across. */
+export function cobwebCorner(dir: Direction, flipped: boolean): Direction {
+  const alongX = dir === North || dir === South;
+  if (alongX) {
+    return flipped ? East : West;
+  }
+  return flipped ? South : North;
+}
+
+function openings(maze: Maze, x: number, y: number): number {
+  return DIRECTIONS.filter((dir) => !hasWall(maze, x, y, dir)).length;
+}
+
+/**
+ * Whether the opening on the `dir` side of (x, y) leads sideways off a long
+ * hallway that runs straight through (x, y).
+ */
+function leavesHallway(
+  maze: Maze,
+  x: number,
+  y: number,
+  dir: Direction,
+): boolean {
+  const along = rotate(dir, 1);
+  return (
+    !hasWall(maze, x, y, along) &&
+    !hasWall(maze, x, y, opposite(along)) &&
+    hallwayLength(maze, x, y, along) >= LONG_HALLWAY
+  );
+}
+
+/**
+ * Whether a doorway may stand in the opening on the `dir` side of (x, y):
+ * at the mouth of a corridor that leads off a long hallway, or at the
+ * entrance of a dead end.
+ */
+export function doorwayFits(
+  maze: Maze,
+  x: number,
+  y: number,
+  dir: Direction,
+): boolean {
+  if (hasWall(maze, x, y, dir)) {
+    return false;
+  }
+  const nx = x + DX[dir];
+  const ny = y + DY[dir];
+  return (
+    openings(maze, x, y) === 1 ||
+    openings(maze, nx, ny) === 1 ||
+    leavesHallway(maze, x, y, dir) ||
+    leavesHallway(maze, nx, ny, opposite(dir))
+  );
+}
+
+/** Calls `visit` for a cell and the eight around it that are on the board. */
+function forNeighborhood(
+  maze: Maze,
+  x: number,
+  y: number,
+  visit: (cell: number) => void,
+): void {
+  for (let ny = y - 1; ny <= y + 1; ny++) {
+    for (let nx = x - 1; nx <= x + 1; nx++) {
+      if (inBounds(maze, nx, ny)) {
+        visit(cellIndex(maze, nx, ny));
+      }
+    }
+  }
+}
+
+/**
+ * Picks at random one of `options` that is not among the values that
+ * `taken` holds for the sides of the given cells; null if all are in use.
+ */
+function pickUnused(
+  rng: Rng,
+  options: readonly number[],
+  taken: Uint8Array,
+  cells: readonly number[],
+): number | null {
+  const used = new Set<number>();
+  for (const cell of cells) {
+    for (let side = 0; side < SIDES; side++) {
+      used.add(taken[cell * SIDES + side] & DECAL_KIND_MASK);
+    }
+  }
+  const free = options.filter((option) => !used.has(option));
+  // The draw is made either way, so that one failure does not change
+  // everything placed after it.
+  const roll = rng();
+  return free.length === 0 ? null : free[Math.floor(roll * free.length)];
+}
+
+function placeDoors(maze: Maze, rng: Rng, doors: Uint8Array): number {
+  let unplaced = 0;
+  for (let y = 0; y < maze.height; y++) {
+    for (let x = 0; x < maze.width; x++) {
+      for (const dir of [East, South] as const) {
+        if (!doorwayFits(maze, x, y, dir) || rng() >= DOOR_CHANCE) {
+          continue;
+        }
+        const nx = x + DX[dir];
+        const ny = y + DY[dir];
+        // No two doorways of one style in the same or neighboring cells,
+        // counted from both cells the doorway joins.
+        const cells: number[] = [];
+        forNeighborhood(maze, x, y, (cell) => cells.push(cell));
+        forNeighborhood(maze, nx, ny, (cell) => cells.push(cell));
+        const style = pickUnused(rng, DOOR_STYLES, doors, cells);
+        if (style === null) {
+          unplaced++;
+          continue;
+        }
+        doors[decorIndex(maze, x, y, dir)] = style;
+        doors[decorIndex(maze, nx, ny, opposite(dir))] = style;
+      }
+    }
+  }
+  return unplaced;
+}
+
+const PATTERNS: Readonly<Record<DecalCategory, readonly number[]>> = {
+  moss: patternsOf('moss'),
+  glowMoss: patternsOf('glowMoss'),
+  crack: patternsOf('crack'),
+  stain: patternsOf('stain'),
+  cobweb: patternsOf('cobweb'),
+  tally: patternsOf('tally'),
+};
+
 /**
  * Decorates a maze. Ordinary moss grows more often toward the south (the
  * damp end, where the player starts), glowing moss more often toward the
- * north and never within reach of a wall torch's light.
+ * north and never within reach of a wall torch's light. Doorways stand
+ * where a corridor leaves a long hallway and at the entrances of dead
+ * ends. No pattern or doorway style is used twice in the same cell or in
+ * cells next to each other, diagonally included.
  */
 export function placeDecor(
   maze: Maze,
@@ -151,11 +281,11 @@ export function placeDecor(
 ): Decor {
   const decor = emptyDecor(maze);
   const glowMoss: WallSpot[] = [];
+  let unplaced = placeDoors(maze, rng, decor.doors);
   const glowAllowed = (x: number, y: number): boolean =>
     wallTorches.every(
       (torch) => apart(torch.x, torch.y, x, y) > WALL_TORCH_RANGE_CELLS,
     ) && glowMoss.every((spot) => apart(spot.x, spot.y, x, y) >= GLOW_SPACING);
-
   for (let y = 0; y < maze.height; y++) {
     // 0 at the north edge of the board, 1 at the south edge.
     const south = maze.height > 1 ? y / (maze.height - 1) : 0;
@@ -164,20 +294,10 @@ export function placeDecor(
     const mossChance =
       MOSS_CHANCE_NORTH + (MOSS_CHANCE_SOUTH - MOSS_CHANCE_NORTH) * south;
     for (let x = 0; x < maze.width; x++) {
+      const cells: number[] = [];
+      forNeighborhood(maze, x, y, (cell) => cells.push(cell));
       for (const dir of DIRECTIONS) {
-        const index = decorIndex(maze, x, y, dir);
         if (!hasWall(maze, x, y, dir)) {
-          if ((dir === East || dir === South) && rng() < DOOR_CHANCE) {
-            const style = DOOR_STYLES[randomInt(rng, DOOR_STYLES.length)];
-            decor.doors[index] = style;
-            const other = decorIndex(
-              maze,
-              x + DX[dir],
-              y + DY[dir],
-              opposite(dir),
-            );
-            decor.doors[other] = style;
-          }
           continue;
         }
         const isExit = dir === North && x === maze.exit.x && y === maze.exit.y;
@@ -187,37 +307,71 @@ export function placeDecor(
         if (isExit || hasTorch) {
           continue;
         }
-        const flip = rng() < 0.5 ? DECAL_FLIP : 0;
+        let flip = rng() < 0.5 ? DECAL_FLIP : 0;
         let roll = rng();
         const chosen = (chance: number): boolean => {
           roll -= chance;
           return roll < 0;
         };
+        let category: DecalCategory | null = null;
         if (chosen(glowChance)) {
-          if (glowAllowed(x, y)) {
-            decor.walls[index] = DECAL_GLOW_MOSS | flip;
-            glowMoss.push({ x, y, dir });
-          }
+          category = glowAllowed(x, y) ? 'glowMoss' : null;
         } else if (chosen(mossChance)) {
-          decor.walls[index] =
-            MOSS_DECALS[randomInt(rng, MOSS_DECALS.length)] | flip;
+          category = 'moss';
         } else if (chosen(CRACK_CHANCE)) {
-          decor.walls[index] =
-            (rng() < 0.5 ? DECAL_CRACK_LONG : DECAL_CRACK_SHORT) | flip;
+          category = 'crack';
         } else if (chosen(STAIN_CHANCE)) {
-          decor.walls[index] = DECAL_STAIN | flip;
+          category = 'stain';
         } else if (chosen(COBWEB_CHANCE)) {
           const corner = cobwebFlip(maze, x, y, dir, flip);
           if (corner !== null) {
-            decor.walls[index] = DECAL_COBWEB | corner;
+            category = 'cobweb';
+            flip = corner;
           }
         } else if (chosen(TALLY_CHANCE)) {
-          decor.walls[index] = DECAL_TALLY;
+          category = 'tally';
+        }
+        if (category === null) {
+          continue;
+        }
+        const kind = pickUnused(rng, PATTERNS[category], decor.walls, cells);
+        if (kind === null) {
+          unplaced++;
+          continue;
+        }
+        decor.walls[decorIndex(maze, x, y, dir)] = kind | flip;
+        if (category === 'glowMoss') {
+          glowMoss.push({ x, y, dir });
         }
       }
     }
   }
-  return { ...decor, glowMoss };
+  return { ...decor, glowMoss, unplaced };
+}
+
+/** The cobwebs of a maze: the wall each is recorded on and its corner. */
+export function cobwebsOf(
+  maze: Maze,
+  decor: Decor,
+): { spot: WallSpot; corner: Direction; variant: number }[] {
+  const webs: { spot: WallSpot; corner: Direction; variant: number }[] = [];
+  const kinds = PATTERNS.cobweb;
+  for (let y = 0; y < maze.height; y++) {
+    for (let x = 0; x < maze.width; x++) {
+      for (const dir of DIRECTIONS) {
+        const value = decor.walls[decorIndex(maze, x, y, dir)];
+        const kind = value & DECAL_KIND_MASK;
+        if (categoryOf(kind) === 'cobweb') {
+          webs.push({
+            spot: { x, y, dir },
+            corner: cobwebCorner(dir, (value & DECAL_FLIP) !== 0),
+            variant: kinds.indexOf(kind),
+          });
+        }
+      }
+    }
+  }
+  return webs;
 }
 
 /** Light cast by the glowing moss; blocked by walls, not by doorways. */
@@ -236,108 +390,4 @@ export function buildMossLight(
       radius: GLOW_LIGHT_RADIUS,
     })),
   );
-}
-
-/**
- * Width of the post on each side of a doorway, as a share of the opening.
- * The posts stand on the floor and carry the top of the frame.
- */
-export const DOOR_JAMB = 0.08;
-/** Width of the frame around the opening, in the same units. */
-export const DOOR_FRAME_WIDTH = DOOR_JAMB;
-
-const DOOR_BEAM = 0.76;
-
-/**
- * Height above the floor (0..1) of the underside of a doorway's frame at
- * position `u` (0..1) across the gap between its posts. Everything above it
- * is solid. It is always above eye level.
- */
-export function doorClearance(style: number, u: number): number {
-  const off = Math.min(1, Math.abs(u * 2 - 1));
-  switch (style) {
-    case DOOR_ARCH:
-      return 0.56 + 0.32 * Math.sqrt(1 - off * off);
-    case DOOR_SQUARE:
-      return off > 0.78 ? 0.62 : DOOR_BEAM;
-    case DOOR_POINTED:
-      return 0.54 + 0.4 * (1 - off) ** 0.6;
-    case DOOR_TIMBER:
-      return off > 0.55 ? DOOR_BEAM - ((off - 0.55) / 0.45) * 0.2 : DOOR_BEAM;
-    default:
-      return 1;
-  }
-}
-
-/**
- * Height of the open part of a doorway at position `u` (0..1) across the
- * whole opening in the wall: 0 where a post stands.
- */
-export function doorOpening(style: number, u: number): number {
-  if (u < DOOR_JAMB || u > 1 - DOOR_JAMB) {
-    return 0;
-  }
-  return doorClearance(style, (u - DOOR_JAMB) / (1 - 2 * DOOR_JAMB));
-}
-
-/** Points along the top of the gap that the outline of a doorway follows. */
-const OUTLINE_STEPS = 64;
-
-/** The edge of the open part of a doorway, as (u, height) points. */
-function doorOutline(style: number): [number, number][] {
-  const points: [number, number][] = [[DOOR_JAMB, 0]];
-  for (let i = 0; i <= OUTLINE_STEPS; i++) {
-    const across = i / OUTLINE_STEPS;
-    points.push([
-      DOOR_JAMB + across * (1 - 2 * DOOR_JAMB),
-      doorClearance(style, across),
-    ]);
-  }
-  points.push([1 - DOOR_JAMB, 0]);
-  return points;
-}
-
-/**
- * For each doorway style, a square image of the wall around the doorway
- * (row 0 at the floor): at each point, the distance to the open part as a
- * share of `DOOR_FRAME_WIDTH`, capped at 1. The frame is drawn where it is
- * below 1. Index 0 is an unused placeholder.
- */
-export function createDoorFrames(size: number): Float32Array[] {
-  const frames = [new Float32Array(size * size).fill(1)];
-  for (const style of DOOR_STYLES) {
-    const outline = doorOutline(style);
-    const frame = new Float32Array(size * size);
-    for (let row = 0; row < size; row++) {
-      const h = (row + 0.5) / size;
-      for (let column = 0; column < size; column++) {
-        const u = (column + 0.5) / size;
-        let nearest = Infinity;
-        if (h < doorOpening(style, u)) {
-          nearest = 0;
-        }
-        for (let i = 0; i + 1 < outline.length && nearest > 0; i++) {
-          const [ax, ay] = outline[i];
-          const [bx, by] = outline[i + 1];
-          const dx = bx - ax;
-          const dy = by - ay;
-          const length = dx * dx + dy * dy;
-          const t =
-            length === 0
-              ? 0
-              : Math.min(
-                  1,
-                  Math.max(0, ((u - ax) * dx + (h - ay) * dy) / length),
-                );
-          nearest = Math.min(
-            nearest,
-            Math.hypot(u - ax - dx * t, h - ay - dy * t),
-          );
-        }
-        frame[row * size + column] = Math.min(1, nearest / DOOR_FRAME_WIDTH);
-      }
-    }
-    frames[style] = frame;
-  }
-  return frames;
 }

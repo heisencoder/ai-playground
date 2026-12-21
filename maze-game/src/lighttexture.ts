@@ -41,8 +41,8 @@ export function createLightImage(map: TileMap): LightImage {
  *
  * Light maps are dark inside walls. The shaders blend between neighboring
  * samples, which would darken every surface where it meets a wall, so each
- * sample inside a wall takes the brightest value next to it. A wall is two
- * samples thick, so light never crosses to its far side.
+ * sample inside a wall takes the brightest value next to it. A wall is
+ * several samples thick, so light never crosses to its far side.
  */
 export function writeLightChannel(
   image: LightImage,

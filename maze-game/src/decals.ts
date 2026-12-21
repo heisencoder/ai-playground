@@ -1,34 +1,95 @@
 import type { Rgb } from './palette';
-import { hash2 } from './textures';
+import { clamp01, createRaster, drawLine, smoothstep } from './raster';
+import { CRACK_LAYERS, hash2, noise2 } from './textures';
 
-/** Kinds of marks that can be on a wall face. 0 means a bare wall. */
-export const DECAL_NONE = 0;
-export const DECAL_MOSS_PATCH = 1;
-export const DECAL_MOSS_TUFT = 2;
-export const DECAL_MOSS_CREEPING = 3;
-export const DECAL_MOSS_HANGING = 4;
-export const DECAL_GLOW_MOSS = 5;
-export const DECAL_CRACK_LONG = 6;
-export const DECAL_CRACK_SHORT = 7;
-export const DECAL_STAIN = 8;
-export const DECAL_COBWEB = 9;
-export const DECAL_TALLY = 10;
-export const DECAL_COUNT = 11;
+/** The kinds of detail a wall face can carry. */
+export type DecalCategory =
+  'moss' | 'glowMoss' | 'crack' | 'stain' | 'cobweb' | 'tally';
 
-export const MOSS_DECALS: readonly number[] = [
-  DECAL_MOSS_PATCH,
-  DECAL_MOSS_TUFT,
-  DECAL_MOSS_CREEPING,
-  DECAL_MOSS_HANGING,
+/** The shapes moss grows in: two small and two large. */
+export type MossShape = 'patch' | 'tuft' | 'creeping' | 'hanging';
+
+/**
+ * One pattern a wall face can carry. Patterns are numbered from 1; a wall
+ * stores the number of its pattern, and 0 for a bare wall.
+ */
+export interface DecalPattern {
+  readonly category: DecalCategory;
+  /** Which of the category's patterns this is, from 0. */
+  readonly variant: number;
+  readonly shape?: MossShape;
+}
+
+const MOSS_SHAPES: readonly MossShape[] = [
+  'patch',
+  'tuft',
+  'creeping',
+  'hanging',
 ];
+const MOSS_PER_SHAPE = 5;
+const GLOW_MOSS_PATTERNS = 4;
+const STAIN_PATTERNS = 5;
+const COBWEB_PATTERNS = 4;
+const TALLY_PATTERNS = 4;
+
+function buildPatterns(): DecalPattern[] {
+  // Index 0 stands for a bare wall.
+  const patterns: DecalPattern[] = [{ category: 'moss', variant: -1 }];
+  const add = (
+    category: DecalCategory,
+    count: number,
+    shape?: (variant: number) => MossShape,
+  ): void => {
+    for (let variant = 0; variant < count; variant++) {
+      patterns.push({ category, variant, shape: shape?.(variant) });
+    }
+  };
+  add(
+    'moss',
+    MOSS_SHAPES.length * MOSS_PER_SHAPE,
+    (variant) => MOSS_SHAPES[variant % MOSS_SHAPES.length],
+  );
+  add('glowMoss', GLOW_MOSS_PATTERNS);
+  add('crack', CRACK_LAYERS);
+  add('stain', STAIN_PATTERNS);
+  add('cobweb', COBWEB_PATTERNS);
+  add('tally', TALLY_PATTERNS);
+  return patterns;
+}
+
+/** Every pattern, indexed by its number. Index 0 is a placeholder. */
+export const DECAL_PATTERNS: readonly DecalPattern[] = buildPatterns();
+export const DECAL_COUNT = DECAL_PATTERNS.length;
+export const DECAL_NONE = 0;
+
+/** The numbers of the patterns in a category. */
+export function patternsOf(category: DecalCategory): number[] {
+  const kinds: number[] = [];
+  for (let kind = 1; kind < DECAL_COUNT; kind++) {
+    if (DECAL_PATTERNS[kind].category === category) {
+      kinds.push(kind);
+    }
+  }
+  return kinds;
+}
+
+export function categoryOf(kind: number): DecalCategory | null {
+  return kind > 0 && kind < DECAL_COUNT ? DECAL_PATTERNS[kind].category : null;
+}
 
 export interface Decal {
-  /** Coverage 0..1 per texel, row-major, DECAL_SIZE square. */
+  /**
+   * Coverage 0..1 per texel, row-major, DECAL_SIZE square. Empty for
+   * cracks, which are drawn from the crack layers that follow the bricks,
+   * and for cobwebs, which are meshes of their own.
+   */
   readonly alpha: Float32Array;
   /** Color the wall is blended toward where the decal covers it. */
   readonly color: Rgb;
   /** Light the decal gives off by itself, 0 for none. */
   readonly emissive: number;
+  /** For cracks, which crack layer to draw; -1 otherwise. */
+  readonly crackLayer: number;
 }
 
 const MOSS_COLOR: Rgb = [58, 104, 44];
@@ -38,31 +99,8 @@ const STAIN_COLOR: Rgb = [30, 26, 22];
 const COBWEB_COLOR: Rgb = [204, 204, 210];
 const TALLY_COLOR: Rgb = [206, 196, 180];
 /** Texels along each side of a decal; one side is a wall high. */
-export const DECAL_SIZE = 128;
+export const DECAL_SIZE = 256;
 const SIZE = DECAL_SIZE;
-/** Line art is laid out on a grid this fine and scaled up to the decal. */
-const DRAWING_SIZE = 64;
-const DRAWING_SCALE = SIZE / DRAWING_SIZE;
-
-function clamp01(value: number): number {
-  return Math.min(1, Math.max(0, value));
-}
-
-/** Smooth value noise in 0..1; `seed` selects an independent pattern. */
-function noise(x: number, y: number, seed: number): number {
-  const x0 = Math.floor(x);
-  const y0 = Math.floor(y);
-  const tx = x - x0;
-  const ty = y - y0;
-  const sx = tx * tx * (3 - 2 * tx);
-  const sy = ty * ty * (3 - 2 * ty);
-  const corner = (cx: number, cy: number): number =>
-    hash2(cx + seed * 57, cy + seed * 131);
-  const top = corner(x0, y0) + (corner(x0 + 1, y0) - corner(x0, y0)) * sx;
-  const bottom =
-    corner(x0, y0 + 1) + (corner(x0 + 1, y0 + 1) - corner(x0, y0 + 1)) * sx;
-  return top + (bottom - top) * sy;
-}
 
 /** Fills a texture from a function of (u, v), both 0..1 with v downward. */
 function fill(alphaAt: (u: number, v: number) => number): Float32Array {
@@ -77,198 +115,153 @@ function fill(alphaAt: (u: number, v: number) => number): Float32Array {
   return alpha;
 }
 
+/** Below this, `growth` gives nothing at all: (0.42 - 0.15) / 1.5. */
+const GROWTH_FLOOR = 0.18;
+
 /** Turns a soft mask (0..1) into ragged, patchy growth. */
 function growth(mask: number, u: number, v: number, seed: number): number {
-  const clumps = noise(u * 7, v * 7, seed);
+  if (mask < GROWTH_FLOOR) {
+    // Nothing grows here whatever the noise, so there is no need for it.
+    return 0;
+  }
+  const clumps =
+    0.7 * noise2(u * 7, v * 7, seed) + 0.3 * noise2(u * 19, v * 19, seed + 50);
   const specks = hash2(Math.floor(u * SIZE) + seed, Math.floor(v * SIZE));
   return (mask * (0.3 + 1.2 * clumps) - 0.42 + (specks - 0.5) * 0.3) / 0.25;
 }
 
 function blob(u: number, v: number, cx: number, cy: number, r: number): number {
-  return clamp01(1 - Math.hypot(u - cx, v - cy) / r);
+  const du = u - cx;
+  const dv = v - cy;
+  return clamp01(1 - Math.sqrt(du * du + dv * dv) / r);
 }
 
-function mossPatch(): Float32Array {
-  return fill((u, v) => growth(blob(u, v, 0.34, 0.72, 0.3) * 1.5, u, v, 1));
+/** A value in [low, high) that depends only on the seed and `salt`. */
+function pick(seed: number, salt: number, low: number, high: number): number {
+  return low + (high - low) * hash2(seed * 13 + salt, salt * 7 + 3);
 }
 
-function mossTuft(): Float32Array {
-  return fill((u, v) => {
-    const mask = blob(u, v, 0.7, 0.36, 0.2) + blob(u, v, 0.56, 0.5, 0.13);
-    return growth(mask * 1.6, u, v, 2);
-  });
-}
-
-/** Moss that has spread up from the floor across the whole face. */
-function mossCreeping(): Float32Array {
-  return fill((u, v) => {
-    const line = 0.42 + 0.3 * noise(u * 4, 0, 3);
-    return growth(clamp01((v - line) / 0.22) * 1.3, u, v, 3);
-  });
-}
-
-/** Moss hanging down from the top of the wall. */
-function mossHanging(): Float32Array {
-  return fill((u, v) => {
-    const line = 0.2 + 0.3 * noise(u * 5, 0, 4);
-    return growth(clamp01((line - v) / 0.18) * 1.3, u, v, 4);
-  });
-}
-
-function glowMoss(): Float32Array {
-  return fill((u, v) => {
-    const mask = blob(u, v, 0.5, 0.56, 0.3) + blob(u, v, 0.3, 0.4, 0.14);
-    return growth(mask * 1.5, u, v, 5);
-  });
-}
-
-/**
- * Draws a line segment into a texture, keeping the larger coverage. The
- * coordinates are on the drawing grid.
- */
-function stroke(
-  alpha: Float32Array,
-  x0: number,
-  y0: number,
-  x1: number,
-  y1: number,
-  strength: number,
-): void {
-  const steps = Math.ceil(
-    Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)) * 2 * DRAWING_SCALE,
-  );
-  for (let i = 0; i <= steps; i++) {
-    const t = steps === 0 ? 0 : i / steps;
-    const left = Math.round((x0 + (x1 - x0) * t) * DRAWING_SCALE);
-    const top = Math.round((y0 + (y1 - y0) * t) * DRAWING_SCALE);
-    for (let y = top; y < top + DRAWING_SCALE; y++) {
-      for (let x = left; x < left + DRAWING_SCALE; x++) {
-        if (x >= 0 && y >= 0 && x < SIZE && y < SIZE) {
-          alpha[y * SIZE + x] = Math.max(alpha[y * SIZE + x], strength);
-        }
-      }
+function moss(shape: MossShape, seed: number): Float32Array {
+  switch (shape) {
+    case 'patch': {
+      // A patch low on the wall.
+      const cx = pick(seed, 1, 0.3, 0.7);
+      const cy = pick(seed, 2, 0.62, 0.8);
+      const r = pick(seed, 3, 0.24, 0.32);
+      return fill((u, v) => growth(blob(u, v, cx, cy, r) * 1.5, u, v, seed));
+    }
+    case 'tuft': {
+      // A small tuft higher up, with a smaller one beside it.
+      const cx = pick(seed, 1, 0.3, 0.7);
+      const cy = pick(seed, 2, 0.28, 0.5);
+      const side = pick(seed, 3, -0.16, 0.16);
+      return fill((u, v) => {
+        const mask =
+          blob(u, v, cx, cy, 0.2) + blob(u, v, cx + side, cy + 0.14, 0.13);
+        return growth(mask * 1.6, u, v, seed);
+      });
+    }
+    case 'creeping': {
+      // Moss that has spread up from the floor across the whole face.
+      const base = pick(seed, 1, 0.36, 0.52);
+      const wave = pick(seed, 2, 3, 5.5);
+      return fill((u, v) => {
+        const line = base + 0.3 * noise2(u * wave, 0, seed);
+        return growth(clamp01((v - line) / 0.22) * 1.3, u, v, seed);
+      });
+    }
+    case 'hanging': {
+      // Moss hanging down from the top of the wall.
+      const base = pick(seed, 1, 0.14, 0.26);
+      const wave = pick(seed, 2, 4, 6.5);
+      return fill((u, v) => {
+        const line = base + 0.3 * noise2(u * wave, 0, seed);
+        return growth(clamp01((line - v) / 0.18) * 1.3, u, v, seed);
+      });
     }
   }
 }
 
-/**
- * A jagged crack: a wandering line from (x, y) heading `angle` radians, with
- * shorter branches splitting off it.
- */
-function crack(
-  alpha: Float32Array,
-  x: number,
-  y: number,
-  angle: number,
-  length: number,
-  seed: number,
-): void {
-  let heading = angle;
-  for (let i = 0; i < length; i++) {
-    heading += (hash2(i, seed) - 0.5) * 1.3;
-    // Pull back toward the overall direction so the crack keeps going.
-    heading += (angle - heading) * 0.35;
-    const step = 2 + hash2(seed, i) * 3;
-    const nx = x + Math.cos(heading) * step;
-    const ny = y + Math.sin(heading) * step;
-    stroke(alpha, x, y, nx, ny, 0.9);
-    if (length > 5 && hash2(i + 11, seed) < 0.22) {
-      const side = hash2(i, seed + 5) < 0.5 ? -0.9 : 0.9;
-      crack(
-        alpha,
-        nx,
-        ny,
-        heading + side,
-        Math.floor(length / 3),
-        seed + i + 1,
-      );
-    }
-    x = nx;
-    y = ny;
-  }
+function glowMoss(seed: number): Float32Array {
+  const cx = pick(seed, 1, 0.38, 0.62);
+  const cy = pick(seed, 2, 0.45, 0.62);
+  const side = pick(seed, 3, -0.24, 0.24);
+  return fill((u, v) => {
+    const mask =
+      blob(u, v, cx, cy, 0.3) + blob(u, v, cx + side, cy - 0.16, 0.14);
+    return growth(mask * 1.5, u, v, seed);
+  });
 }
 
-function crackLong(): Float32Array {
-  const alpha = new Float32Array(SIZE * SIZE);
-  crack(alpha, DRAWING_SIZE * 0.42, 0, Math.PI * 0.52, 20, 7);
-  return alpha;
-}
-
-function crackShort(): Float32Array {
-  const alpha = new Float32Array(SIZE * SIZE);
-  crack(alpha, DRAWING_SIZE * 0.92, DRAWING_SIZE * 0.3, Math.PI * 0.82, 9, 23);
-  return alpha;
-}
+/** A streak is too faint to see this many widths from its middle. */
+const STREAK_REACH = 3;
 
 /** Dark streaks where water has run down from the top of the wall. */
-function stain(): Float32Array {
-  const streaks = [
-    { u: 0.22, width: 0.035, length: 0.55 },
-    { u: 0.31, width: 0.02, length: 0.3 },
-    { u: 0.58, width: 0.05, length: 0.8 },
-    { u: 0.66, width: 0.02, length: 0.45 },
-    { u: 0.83, width: 0.03, length: 0.35 },
-  ];
+function stain(seed: number): Float32Array {
+  const streaks: { u: number; width: number; length: number }[] = [];
+  const count = 3 + Math.floor(pick(seed, 1, 0, 3));
+  for (let i = 0; i < count; i++) {
+    streaks.push({
+      u: pick(seed, 10 + i, 0.16, 0.84),
+      width: pick(seed, 20 + i, 0.018, 0.05),
+      length: pick(seed, 30 + i, 0.28, 0.85),
+    });
+  }
   return fill((u, v) => {
     let total = 0;
     for (const { u: center, width, length } of streaks) {
+      if (v >= length || Math.abs(u - center) > STREAK_REACH * width + 0.015) {
+        continue;
+      }
       const across =
-        (u - center + (noise(v * 6, center * 9, 6) - 0.5) * 0.03) / width;
+        (u - center + (noise2(v * 6, center * 9, seed) - 0.5) * 0.03) / width;
       total += Math.exp(-across * across) * clamp01(1 - v / length);
     }
     return total * 0.5;
   });
 }
 
-/**
- * A web spun across the top corner at the low end of the wall face. It is
- * only placed where another wall meets the face there (see cobwebFlip).
- */
-function cobweb(): Float32Array {
-  const alpha = new Float32Array(SIZE * SIZE);
-  const reach = DRAWING_SIZE * 0.46;
-  const spokes = 6;
-  const ends: [number, number][] = [];
-  for (let i = 0; i < spokes; i++) {
-    const angle = (i / (spokes - 1)) * (Math.PI / 2);
-    const length = reach * (0.75 + 0.25 * hash2(i, 31));
-    const end: [number, number] = [
-      Math.cos(angle) * length,
-      Math.sin(angle) * length,
-    ];
-    ends.push(end);
-    stroke(alpha, 0, 0, end[0], end[1], 0.55);
-  }
-  for (const ring of [0.35, 0.62, 0.88]) {
-    for (let i = 0; i + 1 < spokes; i++) {
-      // Threads sag toward the corner between spokes.
-      const [ax, ay] = ends[i];
-      const [bx, by] = ends[i + 1];
-      const midX = ((ax + bx) / 2) * ring * 0.86;
-      const midY = ((ay + by) / 2) * ring * 0.86;
-      stroke(alpha, ax * ring, ay * ring, midX, midY, 0.4);
-      stroke(alpha, midX, midY, bx * ring, by * ring, 0.4);
+/** Scratched tally marks: upright strokes, every fifth one struck across. */
+function tally(seed: number): Float32Array {
+  const raster = createRaster(SIZE, SIZE);
+  const strokes = 3 + seed * 2 + Math.floor(pick(seed, 1, 0, 2));
+  const gap = SIZE * 0.045;
+  const left = SIZE * pick(seed, 2, 0.22, 0.5);
+  const top = SIZE * pick(seed, 3, 0.4, 0.55);
+  const tall = SIZE * 0.13;
+  let x = left;
+  for (let i = 0; i < strokes; i++) {
+    if (i % 5 === 4) {
+      // Struck across the four before it.
+      drawLine(
+        raster,
+        x - gap * 4.6,
+        top + tall * 0.75,
+        x - gap * 0.4,
+        top + tall * 0.2,
+        2.4,
+        0.7,
+      );
+      x += gap * 0.6;
+      continue;
     }
+    const lean = (hash2(i, seed + 41) - 0.5) * gap * 0.5;
+    drawLine(
+      raster,
+      x,
+      top + hash2(i, seed + 43) * 6,
+      x + lean,
+      top + tall,
+      2.4,
+      0.7,
+    );
+    x += gap;
   }
-  return alpha;
-}
-
-/** Scratched tally marks: four strokes and one across. */
-function tally(): Float32Array {
-  const alpha = new Float32Array(SIZE * SIZE);
-  const left = DRAWING_SIZE * 0.4;
-  const top = DRAWING_SIZE * 0.5;
-  const tall = DRAWING_SIZE * 0.13;
-  for (let i = 0; i < 4; i++) {
-    const x = left + i * 3;
-    stroke(alpha, x, top + hash2(i, 41) * 2, x + 1, top + tall, 0.7);
-  }
-  stroke(alpha, left - 2, top + tall * 0.75, left + 11, top + tall * 0.2, 0.7);
-  return alpha;
+  return raster.data;
 }
 
 /** Share of a wall face, at each end, over which a decal fades out. */
-const EDGE_FADE = 0.1;
+export const EDGE_FADE = 0.1;
 
 /**
  * Fades a decal out toward both ends of its wall face, so that it does not
@@ -277,8 +270,7 @@ const EDGE_FADE = 0.1;
 function fadeEnds(alpha: Float32Array): Float32Array {
   for (let x = 0; x < SIZE; x++) {
     const u = (x + 0.5) / SIZE;
-    const t = clamp01(Math.min(u, 1 - u) / EDGE_FADE);
-    const keep = t * t * (3 - 2 * t);
+    const keep = smoothstep(0, EDGE_FADE, Math.min(u, 1 - u));
     for (let y = 0; y < SIZE; y++) {
       alpha[y * SIZE + x] *= keep;
     }
@@ -286,24 +278,132 @@ function fadeEnds(alpha: Float32Array): Float32Array {
   return alpha;
 }
 
-/** Builds every decal, indexed by kind. Index 0 is an empty placeholder. */
+/** Builds every decal, indexed by pattern number. Index 0 is empty. */
 export function createDecals(): readonly Decal[] {
-  const make = (alpha: Float32Array, color: Rgb, emissive = 0): Decal => ({
-    alpha,
-    color,
-    emissive,
+  const empty = (): Float32Array => new Float32Array(SIZE * SIZE);
+  return DECAL_PATTERNS.map((pattern, kind): Decal => {
+    const { category, variant } = pattern;
+    const seed = kind * 3 + 1;
+    const make = (
+      alpha: Float32Array,
+      color: Rgb,
+      emissive = 0,
+      crackLayer = -1,
+    ): Decal => ({ alpha, color, emissive, crackLayer });
+    if (kind === DECAL_NONE) {
+      return make(empty(), [0, 0, 0]);
+    }
+    switch (category) {
+      case 'moss':
+        return make(fadeEnds(moss(pattern.shape ?? 'patch', seed)), MOSS_COLOR);
+      case 'glowMoss':
+        return make(fadeEnds(glowMoss(seed)), GLOW_MOSS_COLOR, 0.35);
+      case 'crack':
+        return make(empty(), CRACK_COLOR, 0, variant);
+      case 'stain':
+        return make(fadeEnds(stain(seed)), STAIN_COLOR);
+      case 'cobweb':
+        return make(empty(), COBWEB_COLOR);
+      case 'tally':
+        return make(fadeEnds(tally(variant)), TALLY_COLOR);
+    }
   });
-  const decals: Decal[] = [];
-  decals[DECAL_NONE] = make(new Float32Array(SIZE * SIZE), [0, 0, 0]);
-  decals[DECAL_MOSS_PATCH] = make(fadeEnds(mossPatch()), MOSS_COLOR);
-  decals[DECAL_MOSS_TUFT] = make(fadeEnds(mossTuft()), MOSS_COLOR);
-  decals[DECAL_MOSS_CREEPING] = make(fadeEnds(mossCreeping()), MOSS_COLOR);
-  decals[DECAL_MOSS_HANGING] = make(fadeEnds(mossHanging()), MOSS_COLOR);
-  decals[DECAL_GLOW_MOSS] = make(fadeEnds(glowMoss()), GLOW_MOSS_COLOR, 0.35);
-  decals[DECAL_CRACK_LONG] = make(fadeEnds(crackLong()), CRACK_COLOR);
-  decals[DECAL_CRACK_SHORT] = make(fadeEnds(crackShort()), CRACK_COLOR);
-  decals[DECAL_STAIN] = make(fadeEnds(stain()), STAIN_COLOR);
-  decals[DECAL_COBWEB] = make(cobweb(), COBWEB_COLOR);
-  decals[DECAL_TALLY] = make(fadeEnds(tally()), TALLY_COLOR);
-  return decals;
+}
+
+/** Texels along each side of a cobweb image. */
+export const COBWEB_SIZE = 256;
+export const COBWEB_LAYERS = COBWEB_PATTERNS;
+/**
+ * The corners of the triangle a web is drawn in, as (u, v) in its image:
+ * the two on the walls at the ceiling, and the one down the corner. The
+ * web itself is fixed along the edges between them.
+ */
+export const COBWEB_ANCHORS: readonly (readonly [number, number])[] = [
+  [0.03, 0.04],
+  [0.97, 0.04],
+  [0.5, 0.97],
+];
+/** Where the middle of the web is in its image. */
+export const COBWEB_HUB: readonly [number, number] = [0.5, 0.36];
+
+/** Where the threads of one web are fixed, in texels of its image. */
+function cobwebAnchors(seed: number, size: number): [number, number][] {
+  const [a, b, c] = COBWEB_ANCHORS;
+  const anchors: [number, number][] = [];
+  [
+    [a, b],
+    [b, c],
+    [c, a],
+  ].forEach(([from, to], edge) => {
+    // The stretch of this edge the web is fixed along: it stops well short
+    // of the corners, and how far short differs from web to web.
+    const low = 0.1 + 0.28 * hash2(seed + edge, 61);
+    const high = 0.9 - 0.28 * hash2(seed + edge, 67);
+    const count = 2 + Math.floor(hash2(seed + edge, 71) * 2);
+    for (let i = 0; i < count; i++) {
+      const within = (i + 0.15 + 0.7 * hash2(seed + edge * 7 + i, 73)) / count;
+      const t = low + (high - low) * within;
+      anchors.push([
+        (from[0] + (to[0] - from[0]) * t) * size,
+        (from[1] + (to[1] - from[1]) * t) * size,
+      ]);
+    }
+  });
+  return anchors;
+}
+
+/**
+ * Draws cobwebs. Each is fixed at a few uneven places along the edges of a
+ * triangle (the ceiling and the two walls of a corner), short of the
+ * triangle's corners. Threads run from those places to a hub, and rings of
+ * thread sag between them, some of them torn.
+ */
+export function createCobwebs(): Float32Array[] {
+  const webs: Float32Array[] = [];
+  const size = COBWEB_SIZE;
+  for (let variant = 0; variant < COBWEB_LAYERS; variant++) {
+    const raster = createRaster(size, size);
+    const seed = variant * 19 + 3;
+    const hubX = (COBWEB_HUB[0] + (hash2(seed, 1) - 0.5) * 0.16) * size;
+    const hubY = (COBWEB_HUB[1] + (hash2(seed, 2) - 0.5) * 0.14) * size;
+    const ends = cobwebAnchors(seed, size).sort(
+      (p, q) =>
+        Math.atan2(p[1] - hubY, p[0] - hubX) -
+        Math.atan2(q[1] - hubY, q[0] - hubX),
+    );
+    for (const [x, y] of ends) {
+      drawLine(raster, hubX, hubY, x, y, 1.6, 0.8);
+    }
+    const rings = 5 + (variant % 3);
+    for (let ring = 1; ring <= rings; ring++) {
+      const base = (ring / (rings + 0.4)) ** 0.85;
+      // How far out along a spoke this ring crosses it: never quite even.
+      const reach = (spoke: number): number =>
+        Math.min(
+          0.96,
+          base * (1 + (hash2(seed + spoke, ring + 80) - 0.5) * 0.16),
+        );
+      for (let i = 0; i < ends.length; i++) {
+        // A torn web is missing stretches of its rings, more so far out.
+        if (hash2(seed + i * 5, ring + 20) < 0.08 + 0.2 * base) {
+          continue;
+        }
+        const next = (i + 1) % ends.length;
+        const [x0, y0] = ends[i];
+        const [x1, y1] = ends[next];
+        const ax = hubX + (x0 - hubX) * reach(i);
+        const ay = hubY + (y0 - hubY) * reach(i);
+        const bx = hubX + (x1 - hubX) * reach(next);
+        const by = hubY + (y1 - hubY) * reach(next);
+        // Each thread sags toward the hub between its spokes.
+        const sag = 0.8 + 0.12 * hash2(seed + i, ring + 50);
+        const midX = hubX + ((ax + bx) / 2 - hubX) * sag;
+        const midY = hubY + ((ay + by) / 2 - hubY) * sag;
+        drawLine(raster, ax, ay, midX, midY, 1.2, 0.6);
+        drawLine(raster, midX, midY, bx, by, 1.2, 0.6);
+      }
+    }
+    webs.push(raster.data);
+  }
+  return webs;
 }

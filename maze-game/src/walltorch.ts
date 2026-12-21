@@ -3,13 +3,14 @@ import {
   DX,
   DY,
   hasWall,
+  isExitMove,
   North,
   opposite,
   rotate,
   type Direction,
   type Maze,
 } from './maze';
-import { buildLightMap, type LightMap } from './lightmap';
+import { buildLightMap, LIGHT_MAP_RESOLUTION, type LightMap } from './lightmap';
 import { type Rng } from './rng';
 import { CELL_SIZE, cellCenter, PERIOD, type TileMap } from './world';
 
@@ -24,18 +25,39 @@ export interface WallTorch {
 export const WALL_TORCH_RANGE_CELLS = 2;
 /**
  * Closest two torches may be, in cells along either axis. At this spacing
- * the lit areas of two torches cannot overlap.
+ * the lit areas of two torches cannot overlap. Torches stand this close
+ * together near the start.
  */
 export const WALL_TORCH_SPACING = WALL_TORCH_RANGE_CELLS * 2 + 1;
-const CELLS_PER_TORCH = 40;
-const MAX_TORCHES = 12;
+/** How much farther apart torches stand by the time the exit is reached. */
+export const WALL_TORCH_SPACING_GROWTH = 5;
 /** Random amount added to a hallway's length when ranking candidates. */
 const RANK_JITTER = 1.5;
 /** How far the torch stands off the wall it is mounted on. */
 const MOUNT_OFFSET = 0.12;
+/** Height of a torch's flame above the floor. */
+export const WALL_TORCH_FLAME_HEIGHT = 0.7;
 
-export function wallTorchCountFor(width: number, height: number): number {
-  return Math.min(MAX_TORCHES, Math.round((width * height) / CELLS_PER_TORCH));
+/**
+ * How far a cell is along the way from the start (0) to the exit (1), by
+ * straight-line distance to each.
+ */
+export function progressToExit(maze: Maze, x: number, y: number): number {
+  const fromStart = Math.hypot(x - maze.start.x, y - maze.start.y);
+  const toExit = Math.hypot(x - maze.exit.x, y - maze.exit.y);
+  return fromStart + toExit === 0 ? 0 : fromStart / (fromStart + toExit);
+}
+
+/**
+ * Closest another torch may be to one in the given cell, in cells along
+ * either axis: torches are dense near the start and thin out toward the
+ * exit.
+ */
+export function wallTorchSpacingAt(maze: Maze, x: number, y: number): number {
+  return (
+    WALL_TORCH_SPACING +
+    Math.round(WALL_TORCH_SPACING_GROWTH * progressToExit(maze, x, y))
+  );
 }
 
 /** Number of cells in the straight run through (x, y) along `dir`'s axis. */
@@ -63,22 +85,39 @@ interface Candidate extends WallTorch {
 }
 
 /**
- * Chooses where the wall torches go. Every wall is a candidate, ranked by
- * the length of the hallway it runs along (plus a little randomness), and
- * candidates are taken in order as long as they keep their distance from
- * the torches already placed.
+ * The torch in the cell where the player starts: on the wall ahead if
+ * there is one, otherwise beside the player, and only as a last resort on
+ * the wall behind, where its light is seen but the torch is not.
  */
-export function placeWallTorches(
-  maze: Maze,
-  rng: Rng,
-  count = wallTorchCountFor(maze.width, maze.height),
-): WallTorch[] {
+function startTorch(maze: Maze): WallTorch | null {
+  const { x, y } = maze.start;
+  const sides: Direction[] = [
+    North,
+    rotate(North, -1),
+    rotate(North, 1),
+    rotate(North, 2),
+  ];
+  for (const dir of sides) {
+    if (hasWall(maze, x, y, dir) && !isExitMove(maze, x, y, dir)) {
+      return { x, y, dir };
+    }
+  }
+  return null;
+}
+
+/**
+ * Chooses where the wall torches go. The start cell gets one. Every other
+ * wall is a candidate, ranked by the length of the hallway it runs along
+ * (plus a little randomness), and candidates are taken in order as long as
+ * they keep their distance from the torches already placed. That distance
+ * grows from the start toward the exit, so the torches thin out.
+ */
+export function placeWallTorches(maze: Maze, rng: Rng): WallTorch[] {
   const candidates: Candidate[] = [];
   for (let y = 0; y < maze.height; y++) {
     for (let x = 0; x < maze.width; x++) {
       for (const dir of DIRECTIONS) {
-        const isExit = dir === North && x === maze.exit.x && y === maze.exit.y;
-        if (isExit || !hasWall(maze, x, y, dir)) {
+        if (isExitMove(maze, x, y, dir) || !hasWall(maze, x, y, dir)) {
           continue;
         }
         const along = rotate(dir, 1);
@@ -89,14 +128,17 @@ export function placeWallTorches(
   }
   candidates.sort((a, b) => b.rank - a.rank);
   const torches: WallTorch[] = [];
+  const first = startTorch(maze);
+  if (first !== null) {
+    torches.push(first);
+  }
   for (const { x, y, dir } of candidates) {
-    if (torches.length >= count) {
-      break;
-    }
+    // A torch near the exit keeps a wide berth of every torch before it;
+    // one near the start may stand as close as their light allows.
+    const spacing = wallTorchSpacingAt(maze, x, y);
     const clear = torches.every(
       (torch) =>
-        Math.max(Math.abs(torch.x - x), Math.abs(torch.y - y)) >=
-        WALL_TORCH_SPACING,
+        Math.max(Math.abs(torch.x - x), Math.abs(torch.y - y)) >= spacing,
     );
     if (clear) {
       torches.push({ x, y, dir });
@@ -124,6 +166,9 @@ export function wallTorchAnchor(torch: WallTorch): { x: number; y: number } {
   return offWall(torch, 0);
 }
 
+/** Largest offset to a flame that the direction image can hold. */
+export const TORCH_DIRECTION_RANGE = 4;
+
 /** Light fades to nothing at the far edge of the last cell in range. */
 const LIGHT_RADIUS = (WALL_TORCH_RANGE_CELLS + 1 / 2) * PERIOD;
 
@@ -141,4 +186,52 @@ export function buildTorchLight(
       radius: LIGHT_RADIUS,
     })),
   );
+}
+
+/**
+ * For the shaders: which way the light of the wall torches comes from. An
+ * RGBA image the size of a light map; at each sample red and green hold the
+ * offset to the flame of the torch that lights it, along x and y, as a
+ * share of `TORCH_DIRECTION_RANGE` mapped from -1..1 to 0..255. Samples
+ * that no torch reaches point nowhere in particular.
+ */
+export function buildTorchDirections(
+  light: LightMap,
+  torches: readonly WallTorch[],
+): Uint8Array {
+  const { columns, rows } = light;
+  const data = new Uint8Array(columns * rows * 4).fill(128);
+  const encode = (offset: number): number =>
+    Math.round(
+      (Math.min(1, Math.max(-1, offset / TORCH_DIRECTION_RANGE)) * 0.5 + 0.5) *
+        255,
+    );
+  for (const torch of torches) {
+    const flame = wallTorchPosition(torch);
+    const centerX = cellCenter(torch.x);
+    const centerY = cellCenter(torch.y);
+    const toSample = (coord: number): number =>
+      Math.floor(coord * LIGHT_MAP_RESOLUTION);
+    const rowEnd = Math.min(rows - 1, toSample(centerY + LIGHT_RADIUS) + 1);
+    const columnEnd = Math.min(
+      columns - 1,
+      toSample(centerX + LIGHT_RADIUS) + 1,
+    );
+    for (
+      let row = Math.max(0, toSample(centerY - LIGHT_RADIUS) - 1);
+      row <= rowEnd;
+      row++
+    ) {
+      for (
+        let column = Math.max(0, toSample(centerX - LIGHT_RADIUS) - 1);
+        column <= columnEnd;
+        column++
+      ) {
+        const index = (row * columns + column) * 4;
+        data[index] = encode(flame.x - (column + 0.5) / LIGHT_MAP_RESOLUTION);
+        data[index + 1] = encode(flame.y - (row + 0.5) / LIGHT_MAP_RESOLUTION);
+      }
+    }
+  }
+  return data;
 }

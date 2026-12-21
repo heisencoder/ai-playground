@@ -25,7 +25,7 @@ export interface ExitLight {
 }
 
 /** Light-map samples per world unit. */
-export const LIGHT_RESOLUTION = 10;
+export const LIGHT_RESOLUTION = 20;
 const RADIUS = 2.5;
 const STRENGTH = 0.35;
 /** Offsets along the portal face that are tested for visibility. */

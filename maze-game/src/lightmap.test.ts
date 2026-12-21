@@ -40,17 +40,20 @@ describe('buildGemLight', () => {
   const centerX = cellCenter(1);
   const centerY = cellCenter(0);
 
-  it('is brightest at the gem and dimmer at the walls of its cell', () => {
+  it('fills the cell of the gem', () => {
     expect(at(centerX, centerY)).toBeGreaterThan(0.95);
-    const nearWall = at(centerX, centerY - 0.42);
-    expect(nearWall).toBeGreaterThan(0.3);
-    expect(nearWall).toBeLessThan(at(centerX, centerY));
+    expect(at(centerX, centerY - 0.42)).toBeGreaterThan(0.5);
   });
 
-  it('spills a little through an opening and is gone a cell away', () => {
-    expect(at(centerX + PERIOD / 2, centerY)).toBeGreaterThan(0);
-    expect(at(cellCenter(2), centerY)).toBe(0);
-    expect(at(cellCenter(0), centerY)).toBe(0);
+  it('bleeds into the cells next to it, growing dimmer with distance', () => {
+    const doorway = at(centerX + PERIOD / 2, centerY);
+    const next = at(cellCenter(2), centerY);
+    const far = at(cellCenter(2) + 0.4, centerY);
+    expect(doorway).toBeLessThan(at(centerX, centerY));
+    expect(next).toBeGreaterThan(0.1);
+    expect(next).toBeLessThan(doorway);
+    expect(far).toBeLessThan(next);
+    expect(at(cellCenter(0), centerY)).toBeCloseTo(next, 5);
   });
 
   it('does not pass through walls', () => {

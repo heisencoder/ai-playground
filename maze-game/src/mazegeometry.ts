@@ -1,13 +1,18 @@
 import { BufferAttribute, BufferGeometry } from 'three';
+import { COBWEB_ANCHORS, COBWEB_HUB } from './decals';
 import {
+  cobwebsOf,
   DECAL_FLIP,
   DECAL_KIND_MASK,
   decorIndex,
-  DOOR_JAMB,
-  DOOR_TIMBER,
-  doorClearance,
   type Decor,
 } from './decor';
+import {
+  DOOR_JAMB,
+  DOOR_TIMBER,
+  doorOutline,
+  EXIT_DOOR_STYLE,
+} from './doorframe';
 import {
   DX,
   DY,
@@ -28,6 +33,7 @@ import {
 } from './walltorch';
 import {
   CELL_SIZE,
+  cellCenter,
   tileEnd,
   tileStart,
   TILE_OPEN,
@@ -63,11 +69,6 @@ const FRAME_TIMBER: Rgb = [124, 86, 52];
 /** Brightness of the surfaces inside a doorway relative to its face. */
 const FRAME_SOFFIT_SHADE = 0.6;
 const FRAME_JAMB_SHADE = 0.75;
-/** How much of the brick pattern shows in stone and in timber frames. */
-const STONE_GRAIN = 0.25;
-const TIMBER_GRAIN = 0.22;
-/** Straight pieces the curve of a door frame is cut into. */
-const FRAME_SEGMENTS = 48;
 
 function sub(a: Vec3, b: Vec3): Vec3 {
   return [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -139,6 +140,39 @@ class MeshBuilder {
       this.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
     } else {
       this.indices.push(base, base + 2, base + 1, base, base + 3, base + 2);
+    }
+  }
+
+  /** Adds a triangle that faces the way `normal` points. */
+  triangle(
+    corners: readonly [Vec3, Vec3, Vec3],
+    normal: Vec3,
+    attributes: Readonly<Record<string, readonly (readonly number[])[]>> = {},
+  ): void {
+    const base = this.positions.length / 3;
+    for (const corner of corners) {
+      this.positions.push(...corner);
+      this.normals.push(...normal);
+    }
+    for (const [name, values] of Object.entries(attributes)) {
+      let target = this.extras.get(name);
+      if (target === undefined) {
+        target = [];
+        this.extras.set(name, target);
+        this.sizes.set(name, values[0].length);
+      }
+      for (const value of values) {
+        target.push(...value);
+      }
+    }
+    const facing = cross(
+      sub(corners[1], corners[0]),
+      sub(corners[2], corners[0]),
+    );
+    if (dot(facing, normal) >= 0) {
+      this.indices.push(base, base + 1, base + 2);
+    } else {
+      this.indices.push(base, base + 2, base + 1);
     }
   }
 
@@ -303,18 +337,27 @@ export function buildSlabGeometry(
   return builder.build();
 }
 
-/** The face of the exit portal, with `uv` running from its top left. */
+/** How far the exit portal is set back into its door frame. */
+export const PORTAL_RECESS = 0.14;
+/** Height of the portal: just above the top of the opening of its frame. */
+const PORTAL_HEIGHT = 0.9;
+
+/**
+ * The face of the exit portal, set back inside its door frame, with `uv`
+ * running from its top left.
+ */
 export function buildPortalGeometry(maze: Maze): BufferGeometry {
   const builder = new MeshBuilder();
-  const x0 = tileStart(maze.exit.x * 2 + 1);
-  const x1 = x0 + CELL_SIZE;
-  const z = WALL_THICKNESS;
+  const left = tileStart(maze.exit.x * 2 + 1);
+  const x0 = left + DOOR_JAMB * CELL_SIZE;
+  const x1 = left + (1 - DOOR_JAMB) * CELL_SIZE;
+  const z = WALL_THICKNESS - PORTAL_RECESS;
   builder.quad(
     [
       [x0, 0, z],
       [x1, 0, z],
-      [x1, WALL_HEIGHT, z],
-      [x0, WALL_HEIGHT, z],
+      [x1, PORTAL_HEIGHT, z],
+      [x0, PORTAL_HEIGHT, z],
     ],
     [0, 0, 1],
     {
@@ -337,9 +380,9 @@ function plain(color: Rgb, shade: number): Record<string, CornerValues> {
   return {
     color: same(unit(color, shade)),
     uv: same([0, 0]),
-    grain: same([0]),
     frameUv: same([0, 0]),
     frame: same([0]),
+    frameDepth: same([-1]),
   };
 }
 
@@ -359,7 +402,6 @@ function addDoorFrame(
         wall[2] + (FRAME_STONE[2] - wall[2]) * FRAME_STONE_MIX,
       ];
   const color = same(unit(base));
-  const grain = same([timber ? TIMBER_GRAIN : STONE_GRAIN]);
   const frame = same([style]);
   // The brick texture carries on from the walls on either side: it is
   // placed by world position, as it is on them.
@@ -389,7 +431,6 @@ function addDoorFrame(
             brick(u1, WALL_HEIGHT),
             brick(u0, WALL_HEIGHT),
           ],
-          grain,
           frameUv: [
             [u0, low0],
             [u1, low1],
@@ -397,6 +438,7 @@ function addDoorFrame(
             [u0, WALL_HEIGHT],
           ],
           frame,
+          frameDepth: same([-1]),
         },
       );
     }
@@ -427,40 +469,47 @@ function addDoorFrame(
     ];
     const normal: Vec3 =
       dot(tilt, outward) < 0 ? [-tilt[0], -tilt[1], -tilt[2]] : tilt;
-    builder.quad(corners, normal, plain(base, shade));
+    // The frame's material carries on around the edge of the opening:
+    // each end of the surface is a point on the outline of the opening,
+    // and `frameDepth` runs through the wall.
+    builder.quad(corners, normal, {
+      color: same(unit(base, shade)),
+      uv: same([0, 0]),
+      frameUv: [
+        [u0, low0],
+        [u1, low1],
+        [u1, low1],
+        [u0, low0],
+      ],
+      frame,
+      frameDepth: [[0], [0], [1], [1]],
+    });
   };
 
-  const gap = 1 - 2 * DOOR_JAMB;
   // The posts: solid from the floor to the ceiling.
   face(0, DOOR_JAMB, 0, 0);
   face(1 - DOOR_JAMB, 1, 0, 0);
-  lining(DOOR_JAMB, 0, DOOR_JAMB, doorClearance(style, 0), FRAME_JAMB_SHADE);
-  lining(
-    1 - DOOR_JAMB,
-    0,
-    1 - DOOR_JAMB,
-    doorClearance(style, 1),
-    FRAME_JAMB_SHADE,
-  );
-  for (let i = 0; i < FRAME_SEGMENTS; i++) {
-    const across0 = i / FRAME_SEGMENTS;
-    const across1 = (i + 1) / FRAME_SEGMENTS;
-    const u0 = DOOR_JAMB + across0 * gap;
-    const u1 = DOOR_JAMB + across1 * gap;
-    const clear0 = doorClearance(style, across0);
-    const clear1 = doorClearance(style, across1);
+  const { points } = doorOutline(style);
+  const last = points.length - 1;
+  lining(...points[0], ...points[1], FRAME_JAMB_SHADE);
+  lining(...points[last - 1], ...points[last], FRAME_JAMB_SHADE);
+  for (let i = 1; i + 2 <= last; i++) {
+    const [u0, clear0] = points[i];
+    const [u1, clear1] = points[i + 1];
     face(u0, u1, clear0, clear1);
     lining(u0, clear0, u1, clear1, FRAME_SOFFIT_SHADE);
   }
 }
 
 /**
- * The doorways: the wall around the open part of each one, as thick as the
- * wall, with a post down each side to the floor. Attributes: `uv` for the
- * brick texture; `frame`, the doorway style, and `frameUv`, the position on
- * the wall face, which together tell the shader where the frame is and
- * where plain wall shows; `color` and `grain` of the frame. Surfaces inside
- * the passage have `frame` 0 and are drawn in their `color` alone.
+ * The doorways, and the frame around the exit portal: the wall around the
+ * open part of each one, as thick as the wall, with a post down each side
+ * to the floor. Attributes: `uv` for the brick texture; `frame`, the
+ * doorway style, and `frameUv`, the position on the wall face, which
+ * together tell the shader where the frame is and where plain wall shows;
+ * `color` of the frame; and `frameDepth`, which is -1 on the faces of the
+ * wall and runs from 0 to 1 through the wall on the surfaces inside the
+ * opening.
  */
 export function buildDoorGeometry(
   maze: Maze,
@@ -468,6 +517,20 @@ export function buildDoorGeometry(
   wall: Rgb,
 ): BufferGeometry {
   const builder = new MeshBuilder();
+  // The exit: only the side facing the maze is ever seen, and the portal
+  // stands a little way inside it.
+  const exitX = tileStart(maze.exit.x * 2 + 1);
+  addDoorFrame(
+    builder,
+    EXIT_DOOR_STYLE,
+    (across, height, along) => [
+      exitX + across * CELL_SIZE,
+      height,
+      WALL_THICKNESS - along * PORTAL_RECESS,
+    ],
+    [0, 0, -1],
+    wall,
+  );
   for (let y = 0; y < maze.height; y++) {
     for (let x = 0; x < maze.width; x++) {
       for (const dir of [East, South] as const) {
@@ -627,5 +690,92 @@ export function buildFlameGeometry(
       phase: same([index * 1.7]),
     });
   });
+  return builder.build();
+}
+
+/** How far along each wall, and down the corner, a cobweb reaches. */
+const COBWEB_REACH = 0.34;
+const COBWEB_DROP = 0.4;
+/** How far the middle of a web hangs in toward its corner. */
+const COBWEB_SAG = 0.3;
+/** Gap between a web or its shadow and the walls, to keep them apart. */
+const COBWEB_GAP = 0.004;
+/** How far a web's shadow falls from the web, along the wall and down. */
+const COBWEB_SHADOW_SHIFT = 0.025;
+
+/**
+ * The cobwebs: each is strung across a top corner of its cell, from one
+ * wall to the other and down the corner, with its middle hanging in toward
+ * the corner. On each of the two walls behind it lies its shadow.
+ * Attributes: `uv` into the web's image, `layer`, which image, and
+ * `shadow`, 1 for the shadows and 0 for the web itself.
+ */
+export function buildCobwebGeometry(maze: Maze, decor: Decor): BufferGeometry {
+  const builder = new MeshBuilder();
+  const [uvA, uvB, uvC] = COBWEB_ANCHORS.map((uv) => [...uv]);
+  const hubUv = [...COBWEB_HUB];
+  // Where the hub is between the anchors, to place it on the mesh.
+  const weightC = (hubUv[1] - uvA[1]) / (uvC[1] - uvA[1]);
+  const weightB =
+    (hubUv[0] - uvA[0] - weightC * (uvC[0] - uvA[0])) / (uvB[0] - uvA[0]);
+  const weightA = 1 - weightB - weightC;
+  for (const { spot, corner, variant } of cobwebsOf(maze, decor)) {
+    const { x, y, dir } = spot;
+    const half = CELL_SIZE / 2 - COBWEB_GAP;
+    const px = cellCenter(x) + (DX[dir] + DX[corner]) * half;
+    const pz = cellCenter(y) + (DY[dir] + DY[corner]) * half;
+    const top = WALL_HEIGHT - COBWEB_GAP;
+    // Along the wall the web is recorded on, and along the other wall.
+    const a: Vec3 = [-DX[corner], 0, -DY[corner]];
+    const b: Vec3 = [-DX[dir], 0, -DY[dir]];
+    const peak: Vec3 = [px, top, pz];
+    const onA: Vec3 = [px + a[0] * COBWEB_REACH, top, pz + a[2] * COBWEB_REACH];
+    const onB: Vec3 = [px + b[0] * COBWEB_REACH, top, pz + b[2] * COBWEB_REACH];
+    const down: Vec3 = [px, top - COBWEB_DROP, pz];
+    const flat: Vec3 = [
+      weightA * onA[0] + weightB * onB[0] + weightC * down[0],
+      weightA * onA[1] + weightB * onB[1] + weightC * down[1],
+      weightA * onA[2] + weightB * onB[2] + weightC * down[2],
+    ];
+    const hub: Vec3 = [
+      flat[0] + (peak[0] - flat[0]) * COBWEB_SAG,
+      flat[1] + (peak[1] - flat[1]) * COBWEB_SAG,
+      flat[2] + (peak[2] - flat[2]) * COBWEB_SAG,
+    ];
+    // Out of the corner, toward the middle of the cell.
+    const outward = normalize([a[0] + b[0], -1, a[2] + b[2]]);
+    const web = {
+      layer: [[variant], [variant], [variant]],
+      shadow: [[0], [0], [0]],
+    };
+    builder.triangle([onA, onB, hub], outward, {
+      uv: [uvA, uvB, hubUv],
+      ...web,
+    });
+    builder.triangle([onB, down, hub], outward, {
+      uv: [uvB, uvC, hubUv],
+      ...web,
+    });
+    builder.triangle([down, onA, hub], outward, {
+      uv: [uvC, uvA, hubUv],
+      ...web,
+    });
+    // The shadows: the web seen flat against each wall, moved a little
+    // along the wall and down.
+    const shade = { layer: web.layer, shadow: [[1], [1], [1]] };
+    const moved = (point: Vec3, along: Vec3): Vec3 => [
+      point[0] + along[0] * COBWEB_SHADOW_SHIFT,
+      point[1] - COBWEB_SHADOW_SHIFT,
+      point[2] + along[2] * COBWEB_SHADOW_SHIFT,
+    ];
+    builder.triangle([moved(peak, a), moved(onA, a), moved(down, a)], b, {
+      uv: [uvB, uvA, uvC],
+      ...shade,
+    });
+    builder.triangle([moved(peak, b), moved(onB, b), moved(down, b)], a, {
+      uv: [uvA, uvB, uvC],
+      ...shade,
+    });
+  }
   return builder.build();
 }

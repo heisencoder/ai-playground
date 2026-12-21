@@ -1,16 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import { createGame } from './game';
-import { East, hasWall, North, South, type Maze } from './maze';
-import { sampleLight } from './lightmap';
+import { East, hasWall, North, South, West, type Maze } from './maze';
+import { LIGHT_MAP_RESOLUTION, sampleLight } from './lightmap';
 import { createRng } from './rng';
 import { buildMaze, type Opening } from './testing';
 import {
+  buildTorchDirections,
   buildTorchLight,
   hallwayLength,
   placeWallTorches,
+  progressToExit,
+  TORCH_DIRECTION_RANGE,
   WALL_TORCH_SPACING,
-  wallTorchCountFor,
+  WALL_TORCH_SPACING_GROWTH,
   wallTorchPosition,
+  wallTorchSpacingAt,
 } from './walltorch';
 import { buildTileMap, cellCenter } from './world';
 
@@ -38,18 +42,79 @@ describe('hallwayLength', () => {
 });
 
 describe('placeWallTorches', () => {
-  it('scales the torch count with the board', () => {
-    expect(wallTorchCountFor(2, 2)).toBe(0);
-    expect(wallTorchCountFor(10, 10)).toBe(3);
-    expect(wallTorchCountFor(40, 40)).toBe(12);
+  it('puts a torch where the player starts, on a wall that can be seen', () => {
+    for (let seed = 0; seed < 30; seed++) {
+      const { maze, wallTorches } = createGame({
+        width: 12,
+        height: 12,
+        seed: `start${seed}`,
+      });
+      const [first] = wallTorches;
+      expect(first.x).toBe(maze.start.x);
+      expect(first.y).toBe(maze.start.y);
+      // The player starts facing north: the wall behind is the last choice.
+      const walls = ([North, East, West] as const).filter((dir) =>
+        hasWall(maze, first.x, first.y, dir),
+      );
+      expect(first.dir === South).toBe(walls.length === 0);
+      expect(hasWall(maze, first.x, first.y, first.dir)).toBe(true);
+    }
   });
 
   it('prefers the longest hallway', () => {
+    // A hallway long enough to hold a torch well away from the start's.
+    const length = 12;
+    const openings: Opening[] = [
+      ...Array.from({ length: length - 1 }, (_, x): Opening => [x, 0, East]),
+      [0, 0, South],
+    ];
     for (let seed = 0; seed < 20; seed++) {
-      const [torch] = placeWallTorches(hallMaze(), createRng(`s${seed}`), 1);
-      expect(torch.y).toBe(0);
-      expect([North, South]).toContain(torch.dir);
+      const maze = buildMaze(
+        length,
+        3,
+        openings,
+        { x: 0, y: 1 },
+        { x: length - 1, y: 0 },
+      );
+      const torches = placeWallTorches(maze, createRng(`s${seed}`));
+      // After the one at the start comes one in the hallway.
+      expect(torches[0]).toMatchObject({ x: 0, y: 1 });
+      expect(torches[1].y).toBe(0);
+      expect([North, South]).toContain(torches[1].dir);
     }
+  });
+
+  it('lets torches stand closer together near the start than near the exit', () => {
+    const maze = createGame({ width: 20, height: 20, seed: 'gap' }).maze;
+    expect(progressToExit(maze, maze.start.x, maze.start.y)).toBe(0);
+    expect(progressToExit(maze, maze.exit.x, maze.exit.y)).toBe(1);
+    expect(wallTorchSpacingAt(maze, maze.start.x, maze.start.y)).toBe(
+      WALL_TORCH_SPACING,
+    );
+    expect(wallTorchSpacingAt(maze, maze.exit.x, maze.exit.y)).toBe(
+      WALL_TORCH_SPACING + WALL_TORCH_SPACING_GROWTH,
+    );
+  });
+
+  it('places more torches in the half of the maze nearer the start', () => {
+    let near = 0;
+    let far = 0;
+    for (let seed = 0; seed < 30; seed++) {
+      const { maze, wallTorches } = createGame({
+        width: 24,
+        height: 24,
+        seed: `dense${seed}`,
+      });
+      for (const torch of wallTorches) {
+        if (progressToExit(maze, torch.x, torch.y) < 0.5) {
+          near++;
+        } else {
+          far++;
+        }
+      }
+    }
+    expect(far).toBeGreaterThan(0);
+    expect(near).toBeGreaterThan(far * 1.5);
   });
 
   it('mounts torches on walls, never on the exit', () => {
@@ -141,5 +206,46 @@ describe('buildTorchLight', () => {
     expect(flame.x).toBe(cellCenter(3));
     expect(flame.y).toBeLessThan(cellCenter(0));
     expect(flame.y).toBeGreaterThan(cellCenter(0) - 0.5);
+  });
+});
+
+describe('buildTorchDirections', () => {
+  const maze = hallMaze();
+  const map = buildTileMap(maze);
+  const torch = { x: 3, y: 0, dir: North } as const;
+  const light = buildTorchLight(map, [torch]);
+  const directions = buildTorchDirections(light, [torch]);
+  const flame = wallTorchPosition(torch);
+  /** The offset to the flame recorded at a world position. */
+  const at = (x: number, y: number): { x: number; y: number } => {
+    const column = Math.floor(x * LIGHT_MAP_RESOLUTION);
+    const row = Math.floor(y * LIGHT_MAP_RESOLUTION);
+    const index = (row * light.columns + column) * 4;
+    const decode = (byte: number): number =>
+      ((byte / 255) * 2 - 1) * TORCH_DIRECTION_RANGE;
+    return { x: decode(directions[index]), y: decode(directions[index + 1]) };
+  };
+
+  it('has a value for every sample of the light map', () => {
+    expect(directions).toHaveLength(light.columns * light.rows * 4);
+  });
+
+  it('points from every lit place to the flame', () => {
+    for (const [x, y] of [
+      [cellCenter(1), cellCenter(0)],
+      [cellCenter(3), cellCenter(0) + 0.3],
+      [cellCenter(5) + 0.2, cellCenter(0) - 0.3],
+    ]) {
+      const offset = at(x, y);
+      // To within a light-map sample and the rounding of the image.
+      expect(Math.abs(x + offset.x - flame.x)).toBeLessThan(0.06);
+      expect(Math.abs(y + offset.y - flame.y)).toBeLessThan(0.06);
+    }
+  });
+
+  it('points nowhere where no torch reaches', () => {
+    const offset = at(cellCenter(6) + 0.3, cellCenter(2));
+    expect(Math.abs(offset.x)).toBeLessThan(0.02);
+    expect(Math.abs(offset.y)).toBeLessThan(0.02);
   });
 });

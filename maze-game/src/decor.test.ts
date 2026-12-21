@@ -1,32 +1,31 @@
 import { describe, expect, it } from 'vitest';
 import {
+  categoryOf,
+  COBWEB_ANCHORS,
+  COBWEB_LAYERS,
+  COBWEB_SIZE,
+  createCobwebs,
   createDecals,
-  DECAL_COBWEB,
   DECAL_COUNT,
-  DECAL_CRACK_LONG,
+  DECAL_PATTERNS,
   DECAL_SIZE,
-  DECAL_GLOW_MOSS,
-  DECAL_MOSS_CREEPING,
-  DECAL_MOSS_PATCH,
-  DECAL_MOSS_TUFT,
-  MOSS_DECALS,
+  patternsOf,
+  type DecalCategory,
 } from './decals';
 import {
   buildMossLight,
+  cobwebCorner,
   cobwebFlip,
-  createDoorFrames,
+  cobwebsOf,
   DECAL_FLIP,
-  DOOR_JAMB,
-  doorOpening,
   DECAL_KIND_MASK,
   decorIndex,
-  DOOR_ARCH,
-  DOOR_SQUARE,
-  DOOR_STYLES,
-  doorClearance,
+  doorwayFits,
+  LONG_HALLWAY,
   placeDecor,
   type Decor,
 } from './decor';
+import { DOOR_STYLES } from './doorframe';
 import { createGame } from './game';
 import { sampleLight } from './lightmap';
 import {
@@ -36,6 +35,7 @@ import {
   East,
   generateMaze,
   hasWall,
+  inBounds,
   North,
   opposite,
   South,
@@ -44,7 +44,7 @@ import {
 } from './maze';
 import { createRng } from './rng';
 import { buildMaze, type Opening } from './testing';
-import { WALL_TORCH_RANGE_CELLS } from './walltorch';
+import { hallwayLength, WALL_TORCH_RANGE_CELLS } from './walltorch';
 import { buildTileMap, cellCenter } from './world';
 
 const SIZE = 24;
@@ -57,8 +57,8 @@ function samples(count: number): { maze: Maze; decor: Decor }[] {
   });
 }
 
-/** Counts decals of the given kinds in the north and south halves. */
-function countByHalf(kinds: readonly number[]): {
+/** Counts decals of a category in the north and south halves. */
+function countByHalf(category: DecalCategory): {
   north: number;
   south: number;
 } {
@@ -69,7 +69,7 @@ function countByHalf(kinds: readonly number[]): {
         for (const dir of DIRECTIONS) {
           const kind =
             decor.walls[decorIndex(maze, x, y, dir)] & DECAL_KIND_MASK;
-          if (kinds.includes(kind)) {
+          if (kind !== 0 && categoryOf(kind) === category) {
             total[y < SIZE / 2 ? 'north' : 'south']++;
           }
         }
@@ -84,20 +84,47 @@ describe('decals', () => {
   const coverage = (kind: number): number =>
     decals[kind].alpha.filter((value) => value > 0.5).length /
     (DECAL_SIZE * DECAL_SIZE);
+  const mossOf = (shape: string): number[] =>
+    patternsOf('moss').filter((kind) => DECAL_PATTERNS[kind].shape === shape);
 
-  it('builds a texture with some coverage for every kind', () => {
+  it('builds an image for every pattern, with coverage where it is painted', () => {
     expect(decals).toHaveLength(DECAL_COUNT);
     for (let kind = 1; kind < DECAL_COUNT; kind++) {
+      const category = categoryOf(kind);
       expect(decals[kind].alpha).toHaveLength(DECAL_SIZE * DECAL_SIZE);
-      expect(decals[kind].alpha.some((value) => value > 0.3)).toBe(true);
-      for (const value of decals[kind].alpha) {
-        expect(value).toBeGreaterThanOrEqual(0);
-        expect(value).toBeLessThanOrEqual(1);
-      }
+      // Cracks and cobwebs are drawn from images of their own.
+      const painted = category !== 'crack' && category !== 'cobweb';
+      expect(decals[kind].alpha.some((value) => value > 0.3)).toBe(painted);
+      expect(decals[kind].crackLayer >= 0).toBe(category === 'crack');
+      expect(Math.min(...decals[kind].alpha)).toBeGreaterThanOrEqual(0);
+      expect(Math.max(...decals[kind].alpha)).toBeLessThanOrEqual(1);
     }
   });
 
-  it('fades every decal but the cobweb out before the ends of its wall', () => {
+  it('has several patterns of every category, all different', () => {
+    const categories: DecalCategory[] = [
+      'moss',
+      'glowMoss',
+      'crack',
+      'stain',
+      'cobweb',
+      'tally',
+    ];
+    for (const category of categories) {
+      expect(patternsOf(category).length).toBeGreaterThanOrEqual(4);
+    }
+    // Ordinary moss is the most common decal, so it has the most patterns.
+    expect(patternsOf('moss').length).toBeGreaterThanOrEqual(16);
+    const painted = decals.filter((decal) =>
+      decal.alpha.some((value) => value > 0.3),
+    );
+    const seen = new Set(painted.map((decal) => decal.alpha.join(',')));
+    expect(seen.size).toBe(painted.length);
+    const layers = patternsOf('crack').map((kind) => decals[kind].crackLayer);
+    expect(new Set(layers).size).toBe(layers.length);
+  });
+
+  it('fades every painted decal out before the ends of its wall', () => {
     for (let kind = 1; kind < DECAL_COUNT; kind++) {
       let atEnds = 0;
       for (let y = 0; y < DECAL_SIZE; y++) {
@@ -107,31 +134,92 @@ describe('decals', () => {
           decals[kind].alpha[y * DECAL_SIZE + DECAL_SIZE - 1],
         );
       }
-      if (kind === DECAL_COBWEB) {
-        // A cobweb is anchored in the corner at the end of its wall.
-        expect(atEnds).toBeGreaterThan(0.3);
-      } else {
-        expect(atEnds).toBeLessThan(0.05);
-      }
+      expect(atEnds).toBeLessThan(0.05);
     }
   });
 
   it('has small and large moss patterns', () => {
-    expect(coverage(DECAL_MOSS_TUFT)).toBeLessThan(0.1);
-    expect(coverage(DECAL_MOSS_PATCH)).toBeLessThan(0.15);
-    expect(coverage(DECAL_MOSS_CREEPING)).toBeGreaterThan(
-      coverage(DECAL_MOSS_PATCH) * 2,
-    );
-  });
-
-  it('draws cracks as thin lines', () => {
-    expect(coverage(DECAL_CRACK_LONG)).toBeGreaterThan(0.005);
-    expect(coverage(DECAL_CRACK_LONG)).toBeLessThan(0.06);
+    const mean = (kinds: number[]): number =>
+      kinds.reduce((sum, kind) => sum + coverage(kind), 0) / kinds.length;
+    expect(mean(mossOf('tuft'))).toBeLessThan(0.1);
+    expect(mean(mossOf('patch'))).toBeLessThan(0.15);
+    expect(mean(mossOf('creeping'))).toBeGreaterThan(mean(mossOf('patch')) * 2);
   });
 
   it('makes only glowing moss give off light', () => {
     for (let kind = 1; kind < DECAL_COUNT; kind++) {
-      expect(decals[kind].emissive > 0).toBe(kind === DECAL_GLOW_MOSS);
+      expect(decals[kind].emissive > 0).toBe(categoryOf(kind) === 'glowMoss');
+    }
+  });
+});
+
+describe('cobweb images', () => {
+  const webs = createCobwebs();
+
+  it('draws a different web of thin threads for every pattern', () => {
+    expect(webs).toHaveLength(COBWEB_LAYERS);
+    expect(patternsOf('cobweb')).toHaveLength(COBWEB_LAYERS);
+    expect(new Set(webs.map((web) => web.join(','))).size).toBe(webs.length);
+    for (const web of webs) {
+      const covered = web.filter((value) => value > 0.3).length / web.length;
+      expect(covered).toBeGreaterThan(0.02);
+      expect(covered).toBeLessThan(0.3);
+    }
+  });
+
+  it('is fixed along all three edges of its triangle, short of the corners', () => {
+    const [a, b, c] = COBWEB_ANCHORS;
+    /** Strongest thread within a few texels of a point given as (u, v). */
+    const near = (web: Float32Array, u: number, v: number): number => {
+      const column = Math.floor(u * COBWEB_SIZE);
+      const row = Math.floor(v * COBWEB_SIZE);
+      let strongest = 0;
+      for (let y = row - 5; y <= row + 5; y++) {
+        for (let x = column - 5; x <= column + 5; x++) {
+          if (x >= 0 && y >= 0 && x < COBWEB_SIZE && y < COBWEB_SIZE) {
+            strongest = Math.max(strongest, web[y * COBWEB_SIZE + x]);
+          }
+        }
+      }
+      return strongest;
+    };
+    for (const web of webs) {
+      for (const [u, v] of COBWEB_ANCHORS) {
+        expect(near(web, u, v)).toBe(0);
+      }
+      for (const [from, to] of [
+        [a, b],
+        [b, c],
+        [c, a],
+      ]) {
+        let fixed = 0;
+        for (let t = 0.1; t <= 0.9; t += 0.01) {
+          const u = from[0] + (to[0] - from[0]) * t;
+          const v = from[1] + (to[1] - from[1]) * t;
+          fixed += near(web, u, v) > 0.3 ? 1 : 0;
+        }
+        // Fixed in a few places, with gaps between them.
+        expect(fixed).toBeGreaterThan(3);
+        expect(fixed).toBeLessThan(60);
+      }
+    }
+  });
+
+  it('has an outline of its own for every pattern', () => {
+    // The lowest thread of each web is at a different height.
+    const lowest = webs.map((web) => {
+      for (let row = COBWEB_SIZE - 1; row >= 0; row--) {
+        for (let x = 0; x < COBWEB_SIZE; x++) {
+          if (web[row * COBWEB_SIZE + x] > 0.3) {
+            return row;
+          }
+        }
+      }
+      return -1;
+    });
+    expect(new Set(lowest).size).toBe(webs.length);
+    for (const row of lowest) {
+      expect(row).toBeLessThan(COBWEB_ANCHORS[2][1] * COBWEB_SIZE - 6);
     }
   });
 });
@@ -180,30 +268,130 @@ describe('placeDecor', () => {
     }
   });
 
-  it('uses every doorway style and every moss pattern', () => {
+  it('uses every doorway style and every pattern', () => {
     const doors = new Set<number>();
-    const moss = new Set<number>();
-    for (const { decor } of samples(5)) {
+    const kinds = new Set<number>();
+    for (const { decor } of samples(20)) {
       decor.doors.forEach((style) => doors.add(style));
-      decor.walls.forEach((value) => moss.add(value & DECAL_KIND_MASK));
+      decor.walls.forEach((value) => kinds.add(value & DECAL_KIND_MASK));
     }
     for (const style of DOOR_STYLES) {
       expect(doors).toContain(style);
     }
-    for (const kind of MOSS_DECALS) {
-      expect(moss).toContain(kind);
+    for (let kind = 1; kind < DECAL_COUNT; kind++) {
+      expect(kinds).toContain(kind);
     }
   });
 
+  it('never repeats a pattern in the same cell or in cells that touch', () => {
+    for (const { maze, decor } of samples(20)) {
+      const kindsAt = (x: number, y: number): number[] =>
+        DIRECTIONS.map(
+          (dir) => decor.walls[decorIndex(maze, x, y, dir)] & DECAL_KIND_MASK,
+        ).filter((kind) => kind !== 0);
+      for (let y = 0; y < SIZE; y++) {
+        for (let x = 0; x < SIZE; x++) {
+          const own = kindsAt(x, y);
+          expect(new Set(own).size).toBe(own.length);
+          for (let ny = y - 1; ny <= y + 1; ny++) {
+            for (let nx = x - 1; nx <= x + 1; nx++) {
+              if ((nx === x && ny === y) || !inBounds(maze, nx, ny)) {
+                continue;
+              }
+              for (const kind of kindsAt(nx, ny)) {
+                expect(own).not.toContain(kind);
+              }
+            }
+          }
+        }
+      }
+    }
+  });
+
+  it('never repeats a doorway style in the same cell or in cells that touch', () => {
+    for (const { maze, decor } of samples(20)) {
+      const stylesAt = (x: number, y: number): number[] =>
+        DIRECTIONS.map((dir) => decor.doors[decorIndex(maze, x, y, dir)]);
+      for (let y = 0; y < SIZE; y++) {
+        for (let x = 0; x < SIZE; x++) {
+          for (const dir of [East, South] as const) {
+            const style = decor.doors[decorIndex(maze, x, y, dir)];
+            if (style === 0) {
+              continue;
+            }
+            // Around either cell the doorway joins, its style is used once:
+            // by the doorway itself, which both of its cells record.
+            let uses = 0;
+            for (let ny = y - 1; ny <= y + 1 + DY[dir]; ny++) {
+              for (let nx = x - 1; nx <= x + 1 + DX[dir]; nx++) {
+                if (inBounds(maze, nx, ny)) {
+                  uses += stylesAt(nx, ny).filter((s) => s === style).length;
+                }
+              }
+            }
+            expect(uses).toBe(2);
+          }
+        }
+      }
+    }
+  });
+
+  it('rarely has to leave a decoration out for want of a pattern', () => {
+    let unplaced = 0;
+    let placed = 0;
+    for (const { decor } of samples(20)) {
+      unplaced += decor.unplaced;
+      placed += decor.walls.filter((value) => value !== 0).length;
+      placed += decor.doors.filter((value) => value !== 0).length / 2;
+    }
+    expect(placed).toBeGreaterThan(1000);
+    expect(unplaced).toBeLessThan(placed / 100);
+  });
+
+  it('stands doorways only off long hallways and before dead ends', () => {
+    const openings = (maze: Maze, x: number, y: number): number =>
+      DIRECTIONS.filter((dir) => !hasWall(maze, x, y, dir)).length;
+    let found = 0;
+    for (const { maze, decor } of samples(20)) {
+      for (let y = 0; y < SIZE; y++) {
+        for (let x = 0; x < SIZE; x++) {
+          for (const dir of [East, South] as const) {
+            if (decor.doors[decorIndex(maze, x, y, dir)] === 0) {
+              continue;
+            }
+            found++;
+            expect(doorwayFits(maze, x, y, dir)).toBe(true);
+            const nx = x + DX[dir];
+            const ny = y + DY[dir];
+            const across = dir === East ? South : East;
+            const deadEnd =
+              openings(maze, x, y) === 1 || openings(maze, nx, ny) === 1;
+            const offHallway = [
+              [x, y],
+              [nx, ny],
+            ].some(
+              ([cx, cy]) =>
+                !hasWall(maze, cx, cy, across) &&
+                !hasWall(maze, cx, cy, opposite(across)) &&
+                hallwayLength(maze, cx, cy, across) >= LONG_HALLWAY,
+            );
+            expect(deadEnd || offHallway).toBe(true);
+          }
+        }
+      }
+    }
+    expect(found).toBeGreaterThan(100);
+  });
+
   it('grows more moss toward the south', () => {
-    const { north, south } = countByHalf(MOSS_DECALS);
+    const { north, south } = countByHalf('moss');
     expect(north).toBeGreaterThan(0);
     expect(south).toBeGreaterThan(north * 1.8);
   });
 
   it('grows glowing moss rarely, and more toward the north', () => {
-    const glow = countByHalf([DECAL_GLOW_MOSS]);
-    const moss = countByHalf(MOSS_DECALS);
+    const glow = countByHalf('glowMoss');
+    const moss = countByHalf('moss');
     expect(glow.south).toBeGreaterThan(0);
     expect(glow.north).toBeGreaterThan(glow.south * 1.8);
     expect(glow.north + glow.south).toBeLessThan((moss.north + moss.south) / 5);
@@ -238,7 +426,7 @@ describe('placeDecor', () => {
         .sort((a, b) => a - b);
       const marked: number[] = [];
       decor.walls.forEach((value, index) => {
-        if ((value & DECAL_KIND_MASK) === DECAL_GLOW_MOSS) {
+        if (categoryOf(value & DECAL_KIND_MASK) === 'glowMoss') {
           marked.push(index);
         }
       });
@@ -248,29 +436,18 @@ describe('placeDecor', () => {
 });
 
 describe('cobwebs', () => {
-  it('are only spun where their end of the wall meets another wall', () => {
+  it('are only spun in a corner between two walls of their cell', () => {
     let found = 0;
     for (const { maze, decor } of samples(20)) {
-      for (let y = 0; y < maze.height; y++) {
-        for (let x = 0; x < maze.width; x++) {
-          for (const dir of DIRECTIONS) {
-            const value = decor.walls[decorIndex(maze, x, y, dir)];
-            if ((value & DECAL_KIND_MASK) !== DECAL_COBWEB) {
-              continue;
-            }
-            found++;
-            const alongX = dir === North || dir === South;
-            const flipped = (value & DECAL_FLIP) !== 0;
-            const corner = alongX
-              ? flipped
-                ? East
-                : West
-              : flipped
-                ? South
-                : North;
-            expect(hasWall(maze, x, y, corner)).toBe(true);
-          }
-        }
+      for (const { spot, corner, variant } of cobwebsOf(maze, decor)) {
+        found++;
+        expect(hasWall(maze, spot.x, spot.y, spot.dir)).toBe(true);
+        expect(hasWall(maze, spot.x, spot.y, corner)).toBe(true);
+        expect(corner % 2).not.toBe(spot.dir % 2);
+        expect(variant).toBeGreaterThanOrEqual(0);
+        expect(variant).toBeLessThan(COBWEB_LAYERS);
+        const value = decor.walls[decorIndex(maze, spot.x, spot.y, spot.dir)];
+        expect(cobwebCorner(spot.dir, (value & DECAL_FLIP) !== 0)).toBe(corner);
       }
     }
     expect(found).toBeGreaterThan(20);
@@ -313,58 +490,6 @@ describe('cobwebs', () => {
   });
 });
 
-describe('doorways', () => {
-  it('are open between their posts and closed where a post stands', () => {
-    for (const style of DOOR_STYLES) {
-      expect(doorOpening(style, DOOR_JAMB / 2)).toBe(0);
-      expect(doorOpening(style, 1 - DOOR_JAMB / 2)).toBe(0);
-      expect(doorOpening(style, 0.5)).toBe(doorClearance(style, 0.5));
-    }
-  });
-
-  it('have a frame image marking the opening and the band around it', () => {
-    const SIZE = 64;
-    const frames = createDoorFrames(SIZE);
-    const at = (style: number, u: number, h: number): number =>
-      frames[style][Math.floor(h * SIZE) * SIZE + Math.floor(u * SIZE)];
-    for (const style of DOOR_STYLES) {
-      expect(frames[style]).toHaveLength(SIZE * SIZE);
-      // Inside the opening.
-      expect(at(style, 0.5, 0.2)).toBe(0);
-      // On a post, and just above the top of the opening.
-      expect(at(style, DOOR_JAMB / 2, 0.3)).toBeLessThan(1);
-      expect(at(style, 0.5, doorClearance(style, 0.5) + 0.03)).toBeLessThan(1);
-      // Well above the frame, at the top corners, plain wall shows.
-      expect(at(style, 0.5, 0.99)).toBeGreaterThan(0.5);
-    }
-    // Plain wall shows above the square doorway's lintel.
-    expect(at(DOOR_SQUARE, 0.5, 0.95)).toBe(1);
-  });
-});
-
-describe('doorClearance', () => {
-  it('stays above eye level and below the ceiling for every style', () => {
-    for (const style of DOOR_STYLES) {
-      for (let u = 0; u <= 1; u += 0.05) {
-        expect(doorClearance(style, u)).toBeGreaterThan(0.5);
-        expect(doorClearance(style, u)).toBeLessThan(1);
-      }
-    }
-  });
-
-  it('gives an arch a curved top and a square doorway a flat one', () => {
-    expect(doorClearance(DOOR_ARCH, 0.5)).toBeGreaterThan(
-      doorClearance(DOOR_ARCH, 0.25),
-    );
-    expect(doorClearance(DOOR_ARCH, 0.25)).toBeGreaterThan(
-      doorClearance(DOOR_ARCH, 0.05),
-    );
-    expect(doorClearance(DOOR_SQUARE, 0.3)).toBe(
-      doorClearance(DOOR_SQUARE, 0.5),
-    );
-  });
-});
-
 /** A corridor of four cells running north from the start. */
 const LENGTH = 4;
 const CORRIDOR: Opening[] = [
@@ -375,6 +500,17 @@ const CORRIDOR: Opening[] = [
 
 describe('glowing moss', () => {
   const maze = buildMaze(2, LENGTH, CORRIDOR, { x: 0, y: 3 }, { x: 1, y: 0 });
+
+  it('spills into the next cells along the corridor, growing dimmer', () => {
+    const light = buildMossLight(buildTileMap(maze), [
+      { x: 0, y: 1, dir: West },
+    ]);
+    const at = (y: number): number =>
+      sampleLight(light, cellCenter(0), cellCenter(y));
+    expect(at(2)).toBeGreaterThan(0.05);
+    expect(at(2)).toBeLessThan(at(1) / 2);
+    expect(at(0)).toBeGreaterThan(0.05);
+  });
 
   it('lights the cell it is in and nothing beyond a wall', () => {
     const light = buildMossLight(buildTileMap(maze), [

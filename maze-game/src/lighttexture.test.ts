@@ -66,7 +66,7 @@ describe('writeLightChannel', () => {
   it('spreads light one sample into a wall, so its lit face is not dimmed', () => {
     const lit = at(image, CHANNEL_WALL_TORCH, wallX - 0.05, y);
     expect(lit).toBeGreaterThan(200);
-    expect(at(image, CHANNEL_WALL_TORCH, wallX + 0.05, y)).toBe(lit);
+    expect(at(image, CHANNEL_WALL_TORCH, wallX + 0.02, y)).toBe(lit);
   });
 
   it('keeps light from crossing a wall', () => {
