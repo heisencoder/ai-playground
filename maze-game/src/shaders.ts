@@ -1,6 +1,6 @@
 import { DECAL_COUNT } from './decals';
-import { AMBIENT, LIGHT_FALLOFF, LIGHT_POWER } from './torchlight';
-import { PERIOD } from './world';
+import { FOG_END, FOG_START } from './falloff';
+import { CELL_SIZE, PERIOD, WALL_THICKNESS } from './world';
 
 /** GLSL float literal. */
 function f(value: number): string {
@@ -32,6 +32,9 @@ const CHECKER_SHADE = 0.78;
 /** Floor tiles per maze cell along each axis. */
 const FLOOR_TILES = 2;
 const TRAIL_MIX = 0.3;
+/** Brightness of a doorway frame at its inner lip and at its outer edge. */
+const FRAME_LIP_SHADE = 0.6;
+const FRAME_EDGE_SHADE = 0.7;
 /** Flame size in world units; the quad around it leaves room for the glow. */
 const FLAME_HEIGHT = 0.15;
 const FLAME_HALF_WIDTH = 0.042;
@@ -60,8 +63,9 @@ const LIGHTING_GLSL = /* glsl */ `
   uniform sampler2D uLight;
   uniform vec2 uLightSize;
   uniform vec3 uEye;
-  /** Reach, fade distance, power and flicker of the player's torch. */
-  uniform vec4 uTorch;
+  /** Where the player holds the torch, and how strong it is. */
+  uniform vec3 uTorchPosition;
+  uniform float uTorchIntensity;
   /** Flicker of the wall torches and pulse of the glowing moss. */
   uniform vec2 uPulse;
   varying vec3 vWorld;
@@ -69,15 +73,16 @@ const LIGHTING_GLSL = /* glsl */ `
 
   const vec3 EXIT_GLOW = ${vec3(EXIT_GLOW)};
 
+  /**
+   * Light from the player's torch: inverse-square with distance, swallowed
+   * by fog as it gets weak. Matches lightLevel in falloff.ts.
+   */
   float torchLight(vec3 normal) {
-    vec3 toEye = uEye - vWorld;
-    float away = length(toEye.xz);
-    float fade = clamp((uTorch.x - away) / uTorch.y, 0.0, 1.0);
-    float light = ${f(LIGHT_POWER)} * uTorch.w /
-      (1.0 + away * away * ${f(LIGHT_FALLOFF)});
-    float facing = max(0.0, dot(normal, normalize(toEye)));
-    return clamp(light, ${f(AMBIENT)}, 1.0) * fade * uTorch.z *
-      mix(${f(GRAZING_LIGHT)}, 1.0, facing);
+    vec3 toTorch = uTorchPosition - vWorld;
+    float raw = min(1.0, uTorchIntensity / max(dot(toTorch, toTorch), 0.0001));
+    float clear = smoothstep(${f(FOG_END)}, ${f(FOG_START)}, raw);
+    float facing = max(0.0, dot(normal, normalize(toTorch)));
+    return raw * clear * mix(${f(GRAZING_LIGHT)}, 1.0, facing);
   }
 
   /** Fixed lights at this pixel: wall torches, gems, moss and the exit. */
@@ -172,7 +177,10 @@ export const SLAB_FRAGMENT = /* glsl */ `
       color = mix(color, uTrailColor, ${f(TRAIL_MIX)} * visited);
       // A checkerboard whose edges are softened over one pixel, so that it
       // does not shimmer in the distance.
-      vec2 tile = vWorld.xz * ${f(FLOOR_TILES / PERIOD)};
+      // Measured from the middle of a cell, so that one tile sits exactly
+      // in the middle of every cell and one under every wall.
+      vec2 tile = (vWorld.xz - ${f(WALL_THICKNESS + CELL_SIZE / 2)}) *
+        ${f(FLOOR_TILES / PERIOD)} + 0.5;
       vec2 wave = 2.0 * abs(fract(tile * 0.5 - 0.25) - 0.5);
       vec2 width = max(fwidth(tile), 0.0001);
       vec2 even = smoothstep(0.5 - width, 0.5 + width, wave);
@@ -186,35 +194,88 @@ export const SLAB_FRAGMENT = /* glsl */ `
   }
 `;
 
-/** Door frames and torch bodies: a color per vertex with optional grain. */
+/**
+ * Hides a whole wall torch that is nearer the camera than this. The camera
+ * sits behind the player, almost against the wall at the player's back, so
+ * a torch on that wall would otherwise be drawn in front of the view.
+ */
+const TORCH_NEAR_CLIP = 0.15;
+
+/** GLSL that moves the vertex off screen when `at` is too near the camera. */
+function nearClip(at: string): string {
+  return /* glsl */ `
+    if (-(viewMatrix * vec4(${at}, 1.0)).z < ${f(TORCH_NEAR_CLIP)}) {
+      gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    }
+  `;
+}
+
+/**
+ * Doorways and torch bodies. Define NEAR_CLIP for torches, which have a
+ * `pivot` attribute.
+ */
 export const SOLID_VERTEX = /* glsl */ `
   attribute vec3 color;
   attribute float grain;
+  attribute vec2 frameUv;
+  attribute float frame;
+  #ifdef NEAR_CLIP
+    attribute vec3 pivot;
+  #endif
   varying vec3 vColor;
   varying vec2 vUv;
   varying float vGrain;
+  varying vec2 vFrameUv;
+  varying float vFrame;
   ${WORLD_VERTEX}
   void main() {
     vColor = color;
     vUv = uv;
     vGrain = grain;
+    vFrameUv = frameUv;
+    vFrame = frame;
     passWorld();
+    #ifdef NEAR_CLIP
+      ${nearClip('pivot')}
+    #endif
   }
 `;
 
+/**
+ * Where `frame` is set, the surface is wall with a doorway frame on it: the
+ * frame image gives the distance to the open part, the frame is drawn
+ * within one frame width of it and the brick wall shows beyond.
+ */
 export const SOLID_FRAGMENT = /* glsl */ `
   uniform sampler2D uBrick;
+  uniform sampler2DArray uFrames;
+  uniform vec3 uWallColor;
   varying vec3 vColor;
   varying vec2 vUv;
   varying float vGrain;
+  varying vec2 vFrameUv;
+  varying float vFrame;
   ${LIGHTING_GLSL}
   void main() {
     vec3 normal = normalize(vNormal);
-    float level = 1.0 - vGrain + vGrain * texture2D(uBrick, vUv).r;
+    float level = 1.0;
+    vec3 color = vColor;
+    if (vFrame > 0.5) {
+      level = texture2D(uBrick, vUv).r;
+      float away = texture(uFrames, vec3(vFrameUv, floor(vFrame + 0.5))).r;
+      // Darker along the lip of the opening and where the frame meets
+      // the wall, so that it reads as raised.
+      float shade = mix(${f(FRAME_LIP_SHADE)}, 1.0, smoothstep(0.0, 0.2, away)) *
+        mix(1.0, ${f(FRAME_EDGE_SHADE)}, smoothstep(0.8, 0.9, away));
+      vec3 frameColor = vColor * (1.0 - vGrain + vGrain * level) * shade;
+      float edge = fwidth(away) + 0.01;
+      color = mix(
+        frameColor, uWallColor * level, smoothstep(0.94 - edge, 0.94, away));
+    }
     vec4 fixedLight = fixedLights(normal);
     vec3 lit = surfaceLight(fixedLight, torchLight(normal));
     gl_FragColor = vec4(
-      dithered(vColor * level * lit + EXIT_GLOW * level * fixedLight.a), 1.0);
+      dithered(color * lit + EXIT_GLOW * level * fixedLight.a), 1.0);
   }
 `;
 
@@ -283,6 +344,7 @@ export const FLAME_VERTEX = /* glsl */ `
     vPhase = phase;
     vec3 world = position + right * vOffset.x + vec3(0.0, vOffset.y, 0.0);
     gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
+    ${nearClip('position')}
   }
 `;
 

@@ -4,6 +4,7 @@ import { DECAL_MOSS_PATCH } from './decals';
 import {
   DECAL_FLIP,
   decorIndex,
+  DOOR_JAMB,
   DOOR_STYLES,
   doorClearance,
   emptyDecor,
@@ -218,7 +219,7 @@ describe('buildDoorGeometry', () => {
     expect(geometry.getAttribute('position').count).toBe(0);
   });
 
-  it('keeps every frame overhead and inside its opening', () => {
+  it('keeps the middle of every doorway open and stands a post each side', () => {
     for (const style of DOOR_STYLES) {
       const decor = emptyDecor(maze);
       decor.doors[decorIndex(maze, 0, 2, North)] = style;
@@ -229,25 +230,64 @@ describe('buildDoorGeometry', () => {
       const z0 = tileStart(4);
       const positions = values(geometry, 'position');
       expect(positions.length).toBeGreaterThan(0);
+      let lowestInGap = Infinity;
+      let lowestAtSide = Infinity;
       for (const [x, y, z] of positions) {
         expect(x).toBeGreaterThanOrEqual(x0 - 1e-6);
         expect(x).toBeLessThanOrEqual(x0 + CELL_SIZE + 1e-6);
         expect(z).toBeGreaterThanOrEqual(z0 - 1e-6);
         expect(z).toBeLessThanOrEqual(z0 + WALL_THICKNESS + 1e-6);
-        // Nothing hangs below the clearance of the style at that point,
-        // which is always above eye level.
-        const clearance = doorClearance(style, (x - x0) / CELL_SIZE);
-        expect(y).toBeGreaterThanOrEqual(clearance - 1e-3);
-        expect(y).toBeGreaterThan(0.5);
+        expect(y).toBeGreaterThanOrEqual(0);
         expect(y).toBeLessThanOrEqual(WALL_HEIGHT);
+        const u = (x - x0) / CELL_SIZE;
+        if (u > DOOR_JAMB + 1e-3 && u < 1 - DOOR_JAMB - 1e-3) {
+          // Between the posts nothing hangs below the clearance of the
+          // style at that point, which is always above eye level.
+          const across = (u - DOOR_JAMB) / (1 - 2 * DOOR_JAMB);
+          expect(y).toBeGreaterThanOrEqual(doorClearance(style, across) - 2e-3);
+          expect(y).toBeGreaterThan(0.5);
+          lowestInGap = Math.min(lowestInGap, y);
+        } else {
+          lowestAtSide = Math.min(lowestAtSide, y);
+        }
       }
-      // Faces look out of both ends of the passage and down from the top.
+      // The posts reach the floor.
+      expect(lowestAtSide).toBe(0);
+      expect(lowestInGap).toBeGreaterThan(0.5);
+      // Faces look out of both ends of the passage, down from the top and
+      // inward from each post.
       const normals = faces(geometry).map((face) => face.normal);
       expect(normals.some((n) => n[2] === -1)).toBe(true);
       expect(normals.some((n) => n[2] === 1)).toBe(true);
       expect(normals.some((n) => n[1] < -0.3)).toBe(true);
-      expect(normals.every((n) => n[1] <= 0)).toBe(true);
+      expect(normals.some((n) => n[0] === 1)).toBe(true);
+      expect(normals.some((n) => n[0] === -1)).toBe(true);
+      expect(normals.every((n) => n[1] <= 1e-6)).toBe(true);
     }
+  });
+
+  it('carries the brick pattern of the wall across the doorway', () => {
+    const decor = emptyDecor(maze);
+    decor.doors[decorIndex(maze, 0, 1, South)] = DOOR_STYLES[0];
+    const geometry = buildDoorGeometry(maze, decor, PALETTES[0].wall);
+    const positions = values(geometry, 'position');
+    const uvs = values(geometry, 'uv');
+    const styles = values(geometry, 'frame');
+    const frameUvs = values(geometry, 'frameUv');
+    let checked = 0;
+    positions.forEach(([x, y], index) => {
+      if (styles[index][0] === 0) {
+        return;
+      }
+      // Placed by world position, as on the walls to either side.
+      expect(uvs[index][0]).toBeCloseTo(x);
+      expect(uvs[index][1]).toBeCloseTo(WALL_HEIGHT - y);
+      expect(frameUvs[index][0]).toBeCloseTo((x - tileStart(1)) / CELL_SIZE);
+      expect(frameUvs[index][1]).toBeCloseTo(y);
+      expect(styles[index][0]).toBe(DOOR_STYLES[0]);
+      checked++;
+    });
+    expect(checked).toBeGreaterThan(0);
   });
 
   it('builds a frame once for an opening recorded from both sides', () => {
@@ -303,6 +343,13 @@ describe('wall torches', () => {
     expect(box?.max.y).toBeCloseTo(HANDLE_TOP);
     expect(box?.min.y).toBeGreaterThan(0.4);
     expect((box?.min.z ?? 0) + (box?.max.z ?? 0)).toBeCloseTo(2 * body.y);
+    // Every vertex names the top of the handle, so the shader can hide the
+    // whole torch at once when it is too close to the camera.
+    for (const pivot of values(geometry, 'pivot')) {
+      expect(pivot[0]).toBeCloseTo(body.x);
+      expect(pivot[1]).toBeCloseTo(HANDLE_TOP);
+      expect(pivot[2]).toBeCloseTo(body.y);
+    }
   });
 
   it('have one flame quad each, anchored at the top of the handle', () => {

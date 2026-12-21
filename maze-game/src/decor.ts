@@ -18,6 +18,7 @@ import {
   North,
   opposite,
   South,
+  West,
   type Direction,
   type Maze,
 } from './maze';
@@ -113,6 +114,32 @@ function apart(ax: number, ay: number, bx: number, by: number): number {
 }
 
 /**
+ * A cobweb is spun across the top corner at the low end of its wall face
+ * (the west end of a north or south wall, the north end of an east or west
+ * wall), or at the other end when flipped. Returns the flip that puts it
+ * where the wall meets another wall of the same cell, preferring the one
+ * asked for, or null if the wall has no such corner.
+ */
+export function cobwebFlip(
+  maze: Maze,
+  x: number,
+  y: number,
+  dir: Direction,
+  preferred: number,
+): number | null {
+  const alongX = dir === North || dir === South;
+  const lowEnd = hasWall(maze, x, y, alongX ? West : North);
+  const highEnd = hasWall(maze, x, y, alongX ? East : South);
+  if (preferred !== 0 ? highEnd : lowEnd) {
+    return preferred;
+  }
+  if (lowEnd) {
+    return 0;
+  }
+  return highEnd ? DECAL_FLIP : null;
+}
+
+/**
  * Decorates a maze. Ordinary moss grows more often toward the south (the
  * damp end, where the player starts), glowing moss more often toward the
  * north and never within reach of a wall torch's light.
@@ -180,7 +207,10 @@ export function placeDecor(
         } else if (chosen(STAIN_CHANCE)) {
           decor.walls[index] = DECAL_STAIN | flip;
         } else if (chosen(COBWEB_CHANCE)) {
-          decor.walls[index] = DECAL_COBWEB | flip;
+          const corner = cobwebFlip(maze, x, y, dir, flip);
+          if (corner !== null) {
+            decor.walls[index] = DECAL_COBWEB | corner;
+          }
         } else if (chosen(TALLY_CHANCE)) {
           decor.walls[index] = DECAL_TALLY;
         }
@@ -208,12 +238,20 @@ export function buildMossLight(
   );
 }
 
+/**
+ * Width of the post on each side of a doorway, as a share of the opening.
+ * The posts stand on the floor and carry the top of the frame.
+ */
+export const DOOR_JAMB = 0.08;
+/** Width of the frame around the opening, in the same units. */
+export const DOOR_FRAME_WIDTH = DOOR_JAMB;
+
 const DOOR_BEAM = 0.76;
 
 /**
  * Height above the floor (0..1) of the underside of a doorway's frame at
- * position `u` (0..1) across the opening. Everything above it is solid. It
- * is always above eye level.
+ * position `u` (0..1) across the gap between its posts. Everything above it
+ * is solid. It is always above eye level.
  */
 export function doorClearance(style: number, u: number): number {
   const off = Math.min(1, Math.abs(u * 2 - 1));
@@ -229,4 +267,77 @@ export function doorClearance(style: number, u: number): number {
     default:
       return 1;
   }
+}
+
+/**
+ * Height of the open part of a doorway at position `u` (0..1) across the
+ * whole opening in the wall: 0 where a post stands.
+ */
+export function doorOpening(style: number, u: number): number {
+  if (u < DOOR_JAMB || u > 1 - DOOR_JAMB) {
+    return 0;
+  }
+  return doorClearance(style, (u - DOOR_JAMB) / (1 - 2 * DOOR_JAMB));
+}
+
+/** Points along the top of the gap that the outline of a doorway follows. */
+const OUTLINE_STEPS = 64;
+
+/** The edge of the open part of a doorway, as (u, height) points. */
+function doorOutline(style: number): [number, number][] {
+  const points: [number, number][] = [[DOOR_JAMB, 0]];
+  for (let i = 0; i <= OUTLINE_STEPS; i++) {
+    const across = i / OUTLINE_STEPS;
+    points.push([
+      DOOR_JAMB + across * (1 - 2 * DOOR_JAMB),
+      doorClearance(style, across),
+    ]);
+  }
+  points.push([1 - DOOR_JAMB, 0]);
+  return points;
+}
+
+/**
+ * For each doorway style, a square image of the wall around the doorway
+ * (row 0 at the floor): at each point, the distance to the open part as a
+ * share of `DOOR_FRAME_WIDTH`, capped at 1. The frame is drawn where it is
+ * below 1. Index 0 is an unused placeholder.
+ */
+export function createDoorFrames(size: number): Float32Array[] {
+  const frames = [new Float32Array(size * size).fill(1)];
+  for (const style of DOOR_STYLES) {
+    const outline = doorOutline(style);
+    const frame = new Float32Array(size * size);
+    for (let row = 0; row < size; row++) {
+      const h = (row + 0.5) / size;
+      for (let column = 0; column < size; column++) {
+        const u = (column + 0.5) / size;
+        let nearest = Infinity;
+        if (h < doorOpening(style, u)) {
+          nearest = 0;
+        }
+        for (let i = 0; i + 1 < outline.length && nearest > 0; i++) {
+          const [ax, ay] = outline[i];
+          const [bx, by] = outline[i + 1];
+          const dx = bx - ax;
+          const dy = by - ay;
+          const length = dx * dx + dy * dy;
+          const t =
+            length === 0
+              ? 0
+              : Math.min(
+                  1,
+                  Math.max(0, ((u - ax) * dx + (h - ay) * dy) / length),
+                );
+          nearest = Math.min(
+            nearest,
+            Math.hypot(u - ax - dx * t, h - ay - dy * t),
+          );
+        }
+        frame[row * size + column] = Math.min(1, nearest / DOOR_FRAME_WIDTH);
+      }
+    }
+    frames[style] = frame;
+  }
+  return frames;
 }

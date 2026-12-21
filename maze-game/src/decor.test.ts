@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   createDecals,
+  DECAL_COBWEB,
   DECAL_COUNT,
   DECAL_CRACK_LONG,
   DECAL_SIZE,
@@ -12,6 +13,11 @@ import {
 } from './decals';
 import {
   buildMossLight,
+  cobwebFlip,
+  createDoorFrames,
+  DECAL_FLIP,
+  DOOR_JAMB,
+  doorOpening,
   DECAL_KIND_MASK,
   decorIndex,
   DOOR_ARCH,
@@ -27,10 +33,12 @@ import {
   DIRECTIONS,
   DX,
   DY,
+  East,
   generateMaze,
   hasWall,
   North,
   opposite,
+  South,
   West,
   type Maze,
 } from './maze';
@@ -85,6 +93,25 @@ describe('decals', () => {
       for (const value of decals[kind].alpha) {
         expect(value).toBeGreaterThanOrEqual(0);
         expect(value).toBeLessThanOrEqual(1);
+      }
+    }
+  });
+
+  it('fades every decal but the cobweb out before the ends of its wall', () => {
+    for (let kind = 1; kind < DECAL_COUNT; kind++) {
+      let atEnds = 0;
+      for (let y = 0; y < DECAL_SIZE; y++) {
+        atEnds = Math.max(
+          atEnds,
+          decals[kind].alpha[y * DECAL_SIZE],
+          decals[kind].alpha[y * DECAL_SIZE + DECAL_SIZE - 1],
+        );
+      }
+      if (kind === DECAL_COBWEB) {
+        // A cobweb is anchored in the corner at the end of its wall.
+        expect(atEnds).toBeGreaterThan(0.3);
+      } else {
+        expect(atEnds).toBeLessThan(0.05);
       }
     }
   });
@@ -217,6 +244,101 @@ describe('placeDecor', () => {
       });
       expect(listed).toEqual(marked);
     }
+  });
+});
+
+describe('cobwebs', () => {
+  it('are only spun where their end of the wall meets another wall', () => {
+    let found = 0;
+    for (const { maze, decor } of samples(20)) {
+      for (let y = 0; y < maze.height; y++) {
+        for (let x = 0; x < maze.width; x++) {
+          for (const dir of DIRECTIONS) {
+            const value = decor.walls[decorIndex(maze, x, y, dir)];
+            if ((value & DECAL_KIND_MASK) !== DECAL_COBWEB) {
+              continue;
+            }
+            found++;
+            const alongX = dir === North || dir === South;
+            const flipped = (value & DECAL_FLIP) !== 0;
+            const corner = alongX
+              ? flipped
+                ? East
+                : West
+              : flipped
+                ? South
+                : North;
+            expect(hasWall(maze, x, y, corner)).toBe(true);
+          }
+        }
+      }
+    }
+    expect(found).toBeGreaterThan(20);
+  });
+
+  it('move to the other end of a wall, or are left out, to find a corner', () => {
+    // Cell (0, 1) of this maze has walls to the west and south only.
+    const maze = buildMaze(
+      2,
+      2,
+      [
+        [0, 1, North],
+        [0, 1, East],
+      ],
+      { x: 0, y: 1 },
+      { x: 0, y: 0 },
+    );
+    // South wall: the corner is at its west (low) end.
+    expect(cobwebFlip(maze, 0, 1, South, 0)).toBe(0);
+    expect(cobwebFlip(maze, 0, 1, South, DECAL_FLIP)).toBe(0);
+    // West wall: the corner is at its south (high) end.
+    expect(cobwebFlip(maze, 0, 1, West, 0)).toBe(DECAL_FLIP);
+    expect(cobwebFlip(maze, 0, 1, West, DECAL_FLIP)).toBe(DECAL_FLIP);
+    // Cell (1, 1) is closed on three sides: either end of its south wall.
+    expect(cobwebFlip(maze, 1, 1, South, DECAL_FLIP)).toBe(DECAL_FLIP);
+    // Cell (0, 0): its north wall runs between a west wall and an east wall.
+    expect(cobwebFlip(maze, 0, 0, North, 0)).toBe(0);
+    // A wall with openings at both ends has no corner for a cobweb.
+    const open = buildMaze(
+      3,
+      1,
+      [
+        [0, 0, East],
+        [1, 0, East],
+      ],
+      { x: 0, y: 0 },
+      { x: 2, y: 0 },
+    );
+    expect(cobwebFlip(open, 1, 0, South, 0)).toBeNull();
+  });
+});
+
+describe('doorways', () => {
+  it('are open between their posts and closed where a post stands', () => {
+    for (const style of DOOR_STYLES) {
+      expect(doorOpening(style, DOOR_JAMB / 2)).toBe(0);
+      expect(doorOpening(style, 1 - DOOR_JAMB / 2)).toBe(0);
+      expect(doorOpening(style, 0.5)).toBe(doorClearance(style, 0.5));
+    }
+  });
+
+  it('have a frame image marking the opening and the band around it', () => {
+    const SIZE = 64;
+    const frames = createDoorFrames(SIZE);
+    const at = (style: number, u: number, h: number): number =>
+      frames[style][Math.floor(h * SIZE) * SIZE + Math.floor(u * SIZE)];
+    for (const style of DOOR_STYLES) {
+      expect(frames[style]).toHaveLength(SIZE * SIZE);
+      // Inside the opening.
+      expect(at(style, 0.5, 0.2)).toBe(0);
+      // On a post, and just above the top of the opening.
+      expect(at(style, DOOR_JAMB / 2, 0.3)).toBeLessThan(1);
+      expect(at(style, 0.5, doorClearance(style, 0.5) + 0.03)).toBeLessThan(1);
+      // Well above the frame, at the top corners, plain wall shows.
+      expect(at(style, 0.5, 0.99)).toBeGreaterThan(0.5);
+    }
+    // Plain wall shows above the square doorway's lintel.
+    expect(at(DOOR_SQUARE, 0.5, 0.95)).toBe(1);
   });
 });
 

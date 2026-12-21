@@ -1,73 +1,37 @@
-import { CAMERA_SETBACK } from './camera';
+import { intensityFor, lightLevel } from './falloff';
 import { PERIOD } from './world';
 
 /**
- * Brightness of the player's torch. The same formula runs per pixel in the
- * shaders (see `LIGHTING_GLSL`), which take these constants from here.
- */
-export const AMBIENT = 0.05;
-export const LIGHT_POWER = 1.5;
-export const LIGHT_FALLOFF = 0.4;
-/**
  * Cells added to the torch range to get the distance from the player at
- * which its light has faded to nothing.
+ * which the fog has swallowed its light. At a range of 0 that leaves the
+ * walls of the player's own cell lit, and the far side of the next cell
+ * dark.
  */
-const TORCH_REACH_MARGIN = 1;
-/** Longest distance over which the torch light fades out before its reach. */
-const TORCH_FADE = 2 * PERIOD;
-/**
- * Cells added to the torch range to get the fade distance of a dim torch.
- * With a range of 0 the fade starts inside the player's own cell and ends
- * part-way into the next, so a wall ahead brightens gradually over most of
- * the step toward it instead of appearing all at once.
- */
-const TORCH_FADE_MARGIN = 0.75;
-/** Brightness of the torch at a range of 0, as a share of its full power. */
-const TORCH_MIN_POWER = 0.55;
-/** Range, in cells, at and above which the torch burns at full power. */
-const TORCH_FULL_POWER_RANGE = 2;
+const TORCH_REACH_MARGIN = 1.1;
 
 export interface TorchLight {
-  /** Distance from the camera at which the light has faded to nothing. */
+  /** Distance from the player at which the light is gone. */
   readonly reach: number;
-  /** Distance over which it fades out before that. */
-  readonly fade: number;
-  /** Overall brightness, lower when the torch is nearly out. */
-  readonly power: number;
+  /** Strength of the light; its brightness is this over distance squared. */
+  readonly intensity: number;
 }
 
-/** Shape of the player's torch light for a range in cells. */
+/** The player's torch for a range in cells. */
 export function torchLightFor(range: number): TorchLight {
-  return {
-    // The camera sits behind the player; the range is measured from the
-    // player, so the reach from the camera is that much longer.
-    reach: (range + TORCH_REACH_MARGIN) * PERIOD + CAMERA_SETBACK,
-    fade: Math.min(TORCH_FADE, (range + TORCH_FADE_MARGIN) * PERIOD),
-    power:
-      TORCH_MIN_POWER +
-      (1 - TORCH_MIN_POWER) *
-        Math.min(1, Math.max(0, range) / TORCH_FULL_POWER_RANGE),
-  };
+  const reach = (Math.max(0, range) + TORCH_REACH_MARGIN) * PERIOD;
+  return { reach, intensity: intensityFor(reach) };
 }
 
 /**
- * Torch light (0..1) on a surface facing the camera at a horizontal
- * `distance` from it.
+ * Torch light (0..1) on a surface facing the torch at a `distance` from
+ * the player. The shaders work out the same per pixel.
  */
 export function torchBrightness(
   torch: TorchLight,
   distance: number,
   flicker = 1,
 ): number {
-  const fade = (torch.reach - distance) / torch.fade;
-  if (fade <= 0) {
-    return 0;
-  }
-  const light =
-    (LIGHT_POWER * flicker) / (1 + distance * distance * LIGHT_FALLOFF);
-  return (
-    Math.min(1, Math.max(AMBIENT, light)) * Math.min(1, fade) * torch.power
-  );
+  return lightLevel(torch.intensity * flicker, distance * distance);
 }
 
 export function torchFlicker(time: number): number {

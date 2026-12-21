@@ -17,15 +17,14 @@ import {
   UnsignedByteType,
   Vector2,
   Vector3,
-  Vector4,
   WebGLRenderer,
   type BufferGeometry,
   type IUniform,
   type Texture,
 } from 'three';
-import type { CameraPose } from './camera';
+import { cameraFocus, type CameraPose } from './camera';
 import { createDecals, DECAL_SIZE } from './decals';
-import type { Decor } from './decor';
+import { createDoorFrames, type Decor } from './decor';
 import type { ExitLight } from './exitlight';
 import {
   CHANNEL_EXIT,
@@ -113,6 +112,8 @@ const BYTE_MAX = 255;
 const MAX_ANISOTROPY = 8;
 /** World height the camera rises per unit of head bob. */
 const BOB_HEIGHT = 2;
+/** Texels along each side of a doorway frame image. */
+const FRAME_SIZE = 128;
 const GEM_RADIUS = 0.13;
 const GEM_STRETCH = 1.4;
 const GEM_HEIGHT = 0.4;
@@ -150,6 +151,7 @@ export class MazeView {
   private readonly camera = new PerspectiveCamera(60, 1, NEAR, FAR);
   private readonly brick: DataTexture;
   private readonly decals: DataArrayTexture;
+  private readonly frames: DataArrayTexture;
   private readonly decalColors: Vector3[];
   private readonly decalGlow: number[];
   private readonly gemGeometry = new OctahedronGeometry(GEM_RADIUS);
@@ -159,7 +161,8 @@ export class MazeView {
     uLight: { value: null as Texture | null },
     uLightSize: { value: new Vector2(1, 1) },
     uEye: { value: new Vector3() },
-    uTorch: { value: new Vector4() },
+    uTorchPosition: { value: new Vector3() },
+    uTorchIntensity: { value: 0 },
     uPulse: { value: new Vector2(1, 1) },
   };
   private readonly time = { value: 0 };
@@ -214,6 +217,23 @@ export class MazeView {
     this.decals.minFilter = LinearMipmapLinearFilter;
     this.decals.generateMipmaps = true;
     this.decals.needsUpdate = true;
+    const frames = createDoorFrames(FRAME_SIZE);
+    const frameTexels = new Uint8Array(FRAME_SIZE * FRAME_SIZE * frames.length);
+    frames.forEach((frame, style) => {
+      frameTexels.set(toBytes(frame), style * FRAME_SIZE * FRAME_SIZE);
+    });
+    this.frames = new DataArrayTexture(
+      frameTexels,
+      FRAME_SIZE,
+      FRAME_SIZE,
+      frames.length,
+    );
+    this.frames.format = RedFormat;
+    this.frames.type = UnsignedByteType;
+    this.frames.magFilter = LinearFilter;
+    this.frames.minFilter = LinearFilter;
+    this.frames.needsUpdate = true;
+
     this.decalColors = decals.map((decal) => colorVector(decal.color));
     this.decalGlow = decals.map((decal) => decal.emissive);
 
@@ -314,11 +334,19 @@ export class MazeView {
       buildSlabGeometry(map, WALL_HEIGHT, false),
       lit(SLAB_VERTEX, SLAB_FRAGMENT, slabUniforms(palette.ceiling)),
     );
-    const solid = lit(SOLID_VERTEX, SOLID_FRAGMENT, {
+    const solidUniforms = {
       uBrick: { value: this.brick },
-    });
-    add(buildDoorGeometry(maze, decor, palette.wall), solid);
-    add(buildTorchBodyGeometry(wallTorches), solid);
+      uFrames: { value: this.frames },
+      uWallColor: { value: colorVector(palette.wall) },
+    };
+    add(
+      buildDoorGeometry(maze, decor, palette.wall),
+      lit(SOLID_VERTEX, SOLID_FRAGMENT, solidUniforms),
+    );
+    add(
+      buildTorchBodyGeometry(wallTorches),
+      lit(SOLID_VERTEX, SOLID_FRAGMENT, solidUniforms, { NEAR_CLIP: '' }),
+    );
     add(
       buildPortalGeometry(maze),
       this.own(
@@ -382,13 +410,10 @@ export class MazeView {
     );
 
     const torch = torchLightFor(frame.torchRange);
+    const player = cameraFocus(pose);
     this.lighting.uEye.value.copy(this.camera.position);
-    this.lighting.uTorch.value.set(
-      torch.reach,
-      torch.fade,
-      torch.power,
-      torchFlicker(time),
-    );
+    this.lighting.uTorchPosition.value.set(player.x, height, player.y);
+    this.lighting.uTorchIntensity.value = torch.intensity * torchFlicker(time);
     this.lighting.uPulse.value.set(wallTorchFlicker(time), mossPulse(time));
     this.time.value = time;
 

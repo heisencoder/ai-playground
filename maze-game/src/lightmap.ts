@@ -1,3 +1,4 @@
+import { intensityFor, lightLevel } from './falloff';
 import { castRay, createRayHit } from './raycaster';
 import { tileIndexAt, tileStart, TILE_OPEN, type TileMap } from './world';
 
@@ -17,10 +18,10 @@ export interface PointLight {
   /** World position of the source; samples need a line of sight to it. */
   readonly x: number;
   readonly y: number;
-  /** World position the light fades away from. */
+  /** World position the light's distance is measured from. */
   readonly centerX: number;
   readonly centerY: number;
-  /** Distance from the center at which the light has faded to nothing. */
+  /** Distance from the center at which the fog has swallowed the light. */
   readonly radius: number;
 }
 
@@ -39,6 +40,7 @@ export function buildLightMap(
   const toSample = (coord: number): number =>
     Math.floor(coord * LIGHT_MAP_RESOLUTION);
   for (const { x: sourceX, y: sourceY, centerX, centerY, radius } of lights) {
+    const intensity = intensityFor(radius);
     const rowEnd = Math.min(rows - 1, toSample(centerY + radius));
     const columnEnd = Math.min(columns - 1, toSample(centerX + radius));
     for (
@@ -55,7 +57,7 @@ export function buildLightMap(
         const y = (row + 0.5) / LIGHT_MAP_RESOLUTION;
         const dx = x - centerX;
         const dy = y - centerY;
-        const falloff = 1 - (dx * dx + dy * dy) / (radius * radius);
+        const falloff = lightLevel(intensity, dx * dx + dy * dy);
         const tile = tileIndexAt(y) * map.width + tileIndexAt(x);
         const index = row * columns + column;
         if (falloff <= data[index] || map.tiles[tile] !== TILE_OPEN) {
