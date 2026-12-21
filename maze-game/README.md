@@ -36,8 +36,8 @@ Features:
 - A torch that dims. It starts by lighting five cells ahead and loses range
   with time and with every step (not with turns); a step into a cell you
   have not visited costs twice as much as one into a cell you have. Each gem
-  adds one cell of range, up to ten. At the minimum only the cell you stand
-  in is lit, including the wall straight ahead. The rates are scaled to the
+  adds one cell of range, up to ten. At the minimum the torch is dim and lights only
+  the cell you stand in, including the wall straight ahead. The rates are scaled to the
   board's gem density: a quick player who picks up the gems in view gains
   range, and a slow or wandering one ends up in the dark. The HUD shows the
   current range.

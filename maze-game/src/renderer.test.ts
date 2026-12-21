@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { restingCamera } from './camera';
+import { restingCamera, sampleCamera } from './camera';
 import { createConfetti, updateConfetti } from './confetti';
 import { buildExitLight } from './exitlight';
 import { createGame } from './game';
@@ -150,15 +150,67 @@ describe('renderScene', () => {
   it('still shows the wall straight ahead with the torch at its minimum', () => {
     const scene = corridorScene();
     const fb = createFrameBuffer(WIDTH, HEIGHT);
-    const centerRed = (dir: Direction): number => {
+    const centerRed = (dir: Direction, torchRange: number): number => {
       const camera = restingCamera({ ...scene.maze.start, dir });
-      renderScene(fb, { ...scene, camera, torchRange: 0 });
+      renderScene(fb, { ...scene, camera, torchRange });
       return fb.pixels[(HEIGHT / 2 - 1) * WIDTH + WIDTH / 2] & 0xff;
     };
-    // Facing the wall of the start cell: clearly lit.
-    expect(centerRed(East)).toBeGreaterThan(100);
-    // Facing up the corridor: nothing beyond the start cell is lit.
-    expect(centerRed(North)).toBe(0);
+    // Facing the wall of the start cell: visible, but dimmer than with a
+    // good torch.
+    const dim = centerRed(East, 0);
+    expect(dim).toBeGreaterThan(40);
+    expect(dim).toBeLessThan(centerRed(East, TORCH_START) * 0.7);
+    // Facing up the corridor: the far end is not lit.
+    expect(centerRed(North, 0)).toBe(0);
+  });
+
+  it('brings a wall into view gradually while stepping toward it', () => {
+    // Two cells: the player walks north from the start into a dead end.
+    const maze = buildMaze(
+      2,
+      2,
+      [[0, 1, North]],
+      { x: 0, y: 1 },
+      { x: 1, y: 0 },
+    );
+    const map = buildTileMap(maze);
+    const scene: Scene = {
+      ...corridorScene(),
+      maze,
+      map,
+      exitLight: buildExitLight(maze, map),
+      torchLight: buildTorchLight(map, []),
+      gemLight: buildGemLight(maze, map, []),
+      visited: new Uint8Array(4),
+      torchRange: 0,
+    };
+    const from = { ...maze.start, dir: North } as const;
+    const event = {
+      kind: 'move',
+      from,
+      to: { ...from, y: 0 },
+      moveDir: North,
+      turn: 0,
+      collectedGem: false,
+    } as const;
+    const fb = createFrameBuffer(WIDTH, HEIGHT);
+    const levels: number[] = [];
+    const frames = 12;
+    for (let frame = 0; frame <= frames; frame++) {
+      const camera = sampleCamera(event, frame / frames);
+      renderScene(fb, { ...scene, camera: { ...camera, bob: 0 } });
+      levels.push(fb.pixels[(HEIGHT / 2 - 1) * WIDTH + WIDTH / 2] & 0xff);
+    }
+    expect(levels[0]).toBe(0);
+    const final = levels[frames];
+    expect(final).toBeGreaterThan(40);
+    // It never dims on the way, and no single frame brings more than a
+    // third of the final brightness.
+    for (let frame = 1; frame <= frames; frame++) {
+      const rise = levels[frame] - levels[frame - 1];
+      expect(rise).toBeGreaterThanOrEqual(0);
+      expect(rise).toBeLessThan(final / 3);
+    }
   });
 
   it('casts a dim blue light around a gem that fades with distance', () => {

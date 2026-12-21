@@ -70,15 +70,20 @@ const EXIT_GLOW: Rgb = [70, 255, 170];
  * Cells added to the torch range to get the distance from the player at
  * which its light has faded to nothing.
  */
-const TORCH_REACH_MARGIN = 0.75;
+const TORCH_REACH_MARGIN = 1;
 /** Longest distance over which the torch light fades out before its reach. */
 const TORCH_FADE = 2 * PERIOD;
 /**
  * Cells added to the torch range to get the fade distance of a dim torch.
- * It is short enough that with a range of 0 the wall at the far side of the
- * player's own cell is still fully lit.
+ * With a range of 0 the fade starts inside the player's own cell and ends
+ * part-way into the next, so a wall ahead brightens gradually over most of
+ * the step toward it instead of appearing all at once.
  */
-const TORCH_FADE_MARGIN = 0.3;
+const TORCH_FADE_MARGIN = 0.75;
+/** Brightness of the torch at a range of 0, as a share of its full power. */
+const TORCH_MIN_POWER = 0.55;
+/** Range, in cells, at and above which the torch burns at full power. */
+const TORCH_FULL_POWER_RANGE = 2;
 /** Color of wall-torch light, as a multiplier on the surface color. */
 const WALL_TORCH_TINT: Rgb = [1.15, 0.8, 0.45];
 /** How much of the wall-torch light is lost where the player's is at full. */
@@ -150,7 +155,9 @@ function lightAt(distance: number, view: View): number {
   }
   const light =
     (LIGHT_POWER * view.flicker) / (1 + distance * distance * LIGHT_FALLOFF);
-  return Math.min(1, Math.max(AMBIENT, light)) * Math.min(1, fade);
+  return (
+    Math.min(1, Math.max(AMBIENT, light)) * Math.min(1, fade) * view.torchPower
+  );
 }
 
 /** Derived per-frame values shared by the drawing passes. */
@@ -166,6 +173,8 @@ interface View {
   readonly torchReach: number;
   /** Distance over which it fades out before that. */
   readonly torchFade: number;
+  /** Overall brightness of the player's torch, lower when it is nearly out. */
+  readonly torchPower: number;
   readonly wallFlicker: number;
 }
 
@@ -190,6 +199,10 @@ function createView(fb: FrameBuffer, scene: Scene): View {
       TORCH_FADE,
       (scene.torchRange + TORCH_FADE_MARGIN) * PERIOD,
     ),
+    torchPower:
+      TORCH_MIN_POWER +
+      (1 - TORCH_MIN_POWER) *
+        Math.min(1, Math.max(0, scene.torchRange) / TORCH_FULL_POWER_RANGE),
     wallFlicker: wallTorchFlicker(scene.time),
   };
 }
