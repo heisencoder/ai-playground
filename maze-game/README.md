@@ -3,8 +3,10 @@
 A first-person maze game that runs entirely in the browser. You start on the
 south edge of a grid maze and have to find the glowing exit on the north wall.
 
-The 3D view is a software ray caster written in TypeScript and drawn to a 2D
-canvas. There are no runtime dependencies and no image or audio assets.
+The 3D view is drawn with WebGL through [three.js](https://threejs.org/), the
+game's only runtime dependency: the maze is built as meshes and lit per pixel
+by custom shaders. There are no image or audio assets; every texture is
+generated in code.
 
 ## Playing
 
@@ -84,32 +86,38 @@ Individual scripts: `format`, `format:check`, `lint`, `typecheck`, `test`,
 
 ## Layout
 
-| File               | Purpose                                              |
-| ------------------ | ---------------------------------------------------- |
-| `src/rng.ts`       | Seeded random number generator                       |
-| `src/maze.ts`      | Maze model and generation (depth-first backtracker)  |
-| `src/game.ts`      | Game rules: movement, gems, torch, escaping          |
-| `src/torch.ts`     | Torch range limits and dimming rates                 |
-| `src/walltorch.ts` | Wall torch placement and their light                 |
-| `src/lightmap.ts`  | Occluded light maps for fixed lights, with blending  |
-| `src/gemlight.ts`  | Light cast by the remaining gems                     |
-| `src/decor.ts`     | Placement of wall decals, glowing moss and doorways  |
-| `src/decals.ts`    | Procedural textures for moss, cracks and other marks |
-| `src/world.ts`     | Maps the cell grid to world-space tiles              |
-| `src/raycaster.ts` | Ray/tile intersection                                |
-| `src/renderer.ts`  | Draws walls, floor, ceiling, exit, gems and torches  |
-| `src/camera.ts`    | Animation between grid poses                         |
-| `src/input.ts`     | Key mapping and input buffering                      |
-| `src/settings.ts`  | Size/seed parsing, best times, time formatting       |
-| `src/score.ts`     | Par time and star rating                             |
-| `src/minimap.ts`   | Map overlay                                          |
-| `src/audio.ts`     | Sound effects (Web Audio)                            |
-| `src/confetti.ts`  | Win celebration particles                            |
-| `src/main.ts`      | DOM wiring and the frame loop                        |
+| File                  | Purpose                                               |
+| --------------------- | ----------------------------------------------------- |
+| `src/rng.ts`          | Seeded random number generator                        |
+| `src/maze.ts`         | Maze model and generation (depth-first backtracker)   |
+| `src/game.ts`         | Game rules: movement, gems, torch, escaping           |
+| `src/torch.ts`        | Torch range limits and dimming rates                  |
+| `src/walltorch.ts`    | Wall torch placement and their light                  |
+| `src/lightmap.ts`     | Occluded light maps for fixed lights, with blending   |
+| `src/gemlight.ts`     | Light cast by the remaining gems                      |
+| `src/decor.ts`        | Placement of wall decals, glowing moss and doorways   |
+| `src/decals.ts`       | Procedural textures for moss, cracks and other marks  |
+| `src/world.ts`        | Maps the cell grid to world-space tiles               |
+| `src/raycaster.ts`    | Ray/tile intersection, used for lines of sight        |
+| `src/torchlight.ts`   | Brightness and flicker of the player's torch          |
+| `src/lighttexture.ts` | Packs the fixed lights into one image for the shaders |
+| `src/mazegeometry.ts` | Meshes for walls, floor, doorways and torches         |
+| `src/textures.ts`     | Procedural brick texture                              |
+| `src/shaders.ts`      | GLSL for lighting, walls, floor, gems, flames, portal |
+| `src/view3d.ts`       | The three.js scene, camera and per-frame updates      |
+| `src/camera.ts`       | Animation between grid poses                          |
+| `src/input.ts`        | Key mapping and input buffering                       |
+| `src/settings.ts`     | Size/seed parsing, best times, time formatting        |
+| `src/score.ts`        | Par time and star rating                              |
+| `src/minimap.ts`      | Map overlay                                           |
+| `src/audio.ts`        | Sound effects (Web Audio)                             |
+| `src/confetti.ts`     | Win celebration particles                             |
+| `src/main.ts`         | DOM wiring and the frame loop                         |
 
-The logic modules are covered by Vitest unit tests (`src/*.test.ts`). The DOM
-wiring in `main.ts` and `replayview.ts`, the canvas map drawing, and audio are
-not unit tested.
+The logic modules, including the mesh builders and the light image, are
+covered by Vitest unit tests (`src/*.test.ts`). The shaders and the WebGL
+drawing in `view3d.ts`, the DOM wiring in `main.ts` and `replayview.ts`, the
+canvas map drawing, and audio are not unit tested.
 
 ## Deployment
 

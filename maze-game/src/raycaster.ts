@@ -17,18 +17,7 @@ export interface RayHit {
   wallPos: number;
   tileX: number;
   tileY: number;
-  /** Number of doorway tiles the ray passed through before the hit. */
-  doorCount: number;
-  /** Ray parameter where the ray entered each doorway tile, nearest first. */
-  readonly doorEntry: Float32Array;
-  /** Ray parameter where the ray left each doorway tile. */
-  readonly doorExit: Float32Array;
-  /** Index into the tile map of each doorway tile. */
-  readonly doorTile: Int32Array;
 }
-
-/** Most doorways recorded along one ray; any beyond that are not drawn. */
-export const MAX_DOORS_PER_RAY = 8;
 
 export function createRayHit(): RayHit {
   return {
@@ -38,10 +27,6 @@ export function createRayHit(): RayHit {
     wallPos: 0,
     tileX: 0,
     tileY: 0,
-    doorCount: 0,
-    doorEntry: new Float32Array(MAX_DOORS_PER_RAY),
-    doorExit: new Float32Array(MAX_DOORS_PER_RAY),
-    doorTile: new Int32Array(MAX_DOORS_PER_RAY),
   };
 }
 
@@ -67,20 +52,6 @@ export function castRay(
   const stepY = dirY > 0 ? 1 : -1;
   let nextX = dirX === 0 ? Infinity : (boundary(tileX, stepX) - originX) / dirX;
   let nextY = dirY === 0 ? Infinity : (boundary(tileY, stepY) - originY) / dirY;
-  out.doorCount = 0;
-  if (
-    tileX >= 0 &&
-    tileY >= 0 &&
-    tileX < map.width &&
-    tileY < map.height &&
-    map.doors[tileY * map.width + tileX] !== 0
-  ) {
-    // The ray starts inside a doorway.
-    out.doorEntry[0] = 0;
-    out.doorExit[0] = Math.min(nextX, nextY);
-    out.doorTile[0] = tileY * map.width + tileX;
-    out.doorCount = 1;
-  }
 
   for (;;) {
     let distance: number;
@@ -107,18 +78,7 @@ export function castRay(
       out.distance = Infinity;
       return;
     }
-    const tile = tileY * map.width + tileX;
-    const kind = map.tiles[tile];
-    if (
-      kind === TILE_OPEN &&
-      map.doors[tile] !== 0 &&
-      out.doorCount < MAX_DOORS_PER_RAY
-    ) {
-      out.doorEntry[out.doorCount] = distance;
-      out.doorExit[out.doorCount] = Math.min(nextX, nextY);
-      out.doorTile[out.doorCount] = tile;
-      out.doorCount++;
-    }
+    const kind = map.tiles[tileY * map.width + tileX];
     if (kind !== TILE_OPEN) {
       out.kind = kind;
       out.distance = distance;

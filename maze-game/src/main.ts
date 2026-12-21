@@ -17,13 +17,12 @@ import {
   type GameState,
   type StepEvent,
 } from './game';
-import { buildExitLight, type ExitLight } from './exitlight';
+import { buildExitLight } from './exitlight';
 import { buildGemLight } from './gemlight';
 import { actionForKey, InputQueue } from './input';
 import type { LightMap } from './lightmap';
 import { drawMinimap } from './minimap';
 import { pickPalette, type Palette } from './palette';
-import { renderScene, type FrameBuffer } from './renderer';
 import { ReplayView } from './replayview';
 import { createRng, randomSeed } from './rng';
 import { MAX_STARS, parTimeMs, starsFor } from './score';
@@ -38,15 +37,13 @@ import {
   readQuery,
   saveBest,
 } from './settings';
+import { MazeView } from './view3d';
 import { buildTorchLight } from './walltorch';
 import { buildMossLight } from './decor';
 import { buildTileMap, type TileMap } from './world';
 
 const STEP_DURATION_MS = 100;
 const ESCAPE_DURATION_MS = 600;
-const VIEW_HEIGHT = 270;
-const MIN_VIEW_WIDTH = 200;
-const MAX_VIEW_WIDTH = 720;
 const MAX_FRAME_MS = 100;
 const MS_PER_SECOND = 1000;
 const CONFETTI_COUNT = 160;
@@ -59,8 +56,7 @@ interface Transition {
 }
 
 class App {
-  private readonly view = byId('view', HTMLCanvasElement);
-  private readonly viewCtx = context2d(this.view);
+  private readonly view = new MazeView(byId('view', HTMLCanvasElement));
   private readonly minimap = byId('minimap', HTMLCanvasElement);
   private readonly minimapCtx = context2d(this.minimap);
   private readonly confetti = byId('confetti', HTMLCanvasElement);
@@ -84,13 +80,7 @@ class App {
   private readonly sound = new Sound();
   private state: GameState;
   private map: TileMap;
-  private exitLight: ExitLight;
-  private torchLight: LightMap;
-  private gemLight: LightMap;
-  private mossLight: LightMap;
   private palette: Palette;
-  private frameBuffer!: FrameBuffer;
-  private image!: ImageData;
   private transition: Transition | null = null;
   private particles: Particle[] = [];
   private elapsedMs = 0;
@@ -110,12 +100,9 @@ class App {
       height: query.size,
       seed: query.seed ?? randomSeed(),
     });
-    this.map = buildTileMap(this.state.maze, this.state.decor.doors);
-    this.exitLight = buildExitLight(this.state.maze, this.map);
-    this.torchLight = buildTorchLight(this.map, this.state.wallTorches);
-    this.gemLight = this.buildGemLight();
-    this.mossLight = buildMossLight(this.map, this.state.decor.glowMoss);
+    this.map = buildTileMap(this.state.maze);
     this.palette = this.paletteFor(this.state);
+    this.showLevel();
     this.resize();
     this.bindEvents();
     this.updateInfo();
@@ -137,14 +124,27 @@ class App {
     return buildGemLight(this.state.maze, this.map, this.state.gems);
   }
 
+  /** Hands the current maze and its fixed lights to the 3D view. */
+  private showLevel(): void {
+    const { maze, decor, wallTorches } = this.state;
+    this.view.setLevel({
+      maze,
+      map: this.map,
+      decor,
+      wallTorches,
+      palette: this.palette,
+      exitLight: buildExitLight(maze, this.map),
+      torchLight: buildTorchLight(this.map, wallTorches),
+      mossLight: buildMossLight(this.map, decor.glowMoss),
+      gemLight: this.buildGemLight(),
+    });
+  }
+
   private newGame(size: number, seed: string): void {
     this.state = createGame({ width: size, height: size, seed });
-    this.map = buildTileMap(this.state.maze, this.state.decor.doors);
-    this.exitLight = buildExitLight(this.state.maze, this.map);
-    this.torchLight = buildTorchLight(this.map, this.state.wallTorches);
-    this.gemLight = this.buildGemLight();
-    this.mossLight = buildMossLight(this.map, this.state.decor.glowMoss);
+    this.map = buildTileMap(this.state.maze);
     this.palette = this.paletteFor(this.state);
+    this.showLevel();
     this.transition = null;
     this.particles = [];
     this.elapsedMs = 0;
@@ -290,22 +290,8 @@ class App {
   }
 
   private resize(): void {
-    const aspect = innerWidth / Math.max(1, innerHeight);
-    const width = Math.min(
-      MAX_VIEW_WIDTH,
-      Math.max(MIN_VIEW_WIDTH, Math.round(VIEW_HEIGHT * aspect)),
-    );
-    this.view.width = width;
-    this.view.height = VIEW_HEIGHT;
-    this.image = new ImageData(width, VIEW_HEIGHT);
-    this.frameBuffer = {
-      width,
-      height: VIEW_HEIGHT,
-      pixels: new Uint32Array(this.image.data.buffer),
-      depth: new Float32Array(width),
-    };
-
     const ratio = devicePixelRatio;
+    this.view.resize(innerWidth, innerHeight, ratio);
     this.confetti.width = Math.round(innerWidth * ratio);
     this.confetti.height = Math.round(innerHeight * ratio);
     this.confettiCtx.setTransform(ratio, 0, 0, ratio, 0, 0);
@@ -327,7 +313,7 @@ class App {
     }
     this.started = true;
     if (event.collectedGem) {
-      this.gemLight = this.buildGemLight();
+      this.view.setGemLight(this.buildGemLight());
     }
     this.transition = {
       event,
@@ -441,23 +427,13 @@ class App {
     }
 
     const camera = this.advance(now);
-    renderScene(this.frameBuffer, {
-      maze: this.state.maze,
-      map: this.map,
+    this.view.render({
       camera,
       gems: this.state.gems,
       visited: this.state.visited,
-      exitLight: this.exitLight,
       torchRange: this.state.torch,
-      wallTorches: this.state.wallTorches,
-      torchLight: this.torchLight,
-      gemLight: this.gemLight,
-      mossLight: this.mossLight,
-      decor: this.state.decor,
-      palette: this.palette,
       time: this.sceneTime,
     });
-    this.viewCtx.putImageData(this.image, 0, 0);
     this.fade.style.opacity = String(camera.fade);
 
     if (!this.minimap.hidden) {
@@ -481,4 +457,11 @@ class App {
   };
 }
 
-new App().start();
+try {
+  new App().start();
+} catch (error) {
+  // The 3D view could not be created: most likely WebGL 2 is unavailable.
+  console.error(error);
+  byId('info', HTMLDivElement).textContent =
+    'Maze Escape needs WebGL 2, which this browser did not provide.';
+}
