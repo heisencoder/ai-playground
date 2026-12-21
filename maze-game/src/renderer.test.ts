@@ -3,7 +3,7 @@ import { restingCamera } from './camera';
 import { createConfetti, updateConfetti } from './confetti';
 import { buildExitLight } from './exitlight';
 import { createGame } from './game';
-import { cellIndex, North, South, West } from './maze';
+import { cellIndex, East, North, South, West, type Direction } from './maze';
 import { PALETTES, pickPalette } from './palette';
 import { createFrameBuffer, renderScene, type Scene } from './renderer';
 import { createRng } from './rng';
@@ -142,6 +142,85 @@ describe('renderScene', () => {
     expect(out).toBeLessThan(half);
     // Even with no range, the floor at the player's feet is lit.
     expect(out).toBeGreaterThan(0);
+  });
+
+  it('still shows the wall straight ahead with the torch at its minimum', () => {
+    const scene = corridorScene();
+    const fb = createFrameBuffer(WIDTH, HEIGHT);
+    const centerRed = (dir: Direction): number => {
+      const camera = restingCamera({ ...scene.maze.start, dir });
+      renderScene(fb, { ...scene, camera, torchRange: 0 });
+      return fb.pixels[(HEIGHT / 2 - 1) * WIDTH + WIDTH / 2] & 0xff;
+    };
+    // Facing the wall of the start cell: clearly lit.
+    expect(centerRed(East)).toBeGreaterThan(100);
+    // Facing up the corridor: nothing beyond the start cell is lit.
+    expect(centerRed(North)).toBe(0);
+  });
+
+  it('lights the whole cell a gem is in, and nothing more', () => {
+    const scene = corridorScene();
+    const { maze } = scene;
+    const gemY = maze.height - 4;
+    const fb = createFrameBuffer(WIDTH, HEIGHT);
+    // A column just off center, clear of the gem itself.
+    const column = WIDTH / 2 + 4;
+    const litRows = (gems: number[]): number[] => {
+      renderScene(fb, { ...scene, torchRange: 0, gems });
+      const rows: number[] = [];
+      for (let y = HEIGHT / 2 + 1; y < HEIGHT; y++) {
+        if ((fb.pixels[y * WIDTH + column] & 0xffffff) !== 0) {
+          rows.push(y);
+        }
+      }
+      return rows;
+    };
+    const without = litRows([]);
+    const withGem = litRows([cellIndex(maze, 0, gemY)]);
+    const extra = withGem.filter((y) => !without.includes(y));
+    expect(extra.length).toBeGreaterThan(0);
+    // The lit rows are one band, separated from the player's own light by
+    // the dark cells in between.
+    expect(extra[extra.length - 1] - extra[0]).toBe(extra.length - 1);
+    expect(extra[extra.length - 1]).toBeLessThan(Math.min(...without) - 1);
+    // A gem one cell farther away lights a different, higher band.
+    const farther = litRows([cellIndex(maze, 0, gemY - 1)]).filter(
+      (y) => !without.includes(y),
+    );
+    expect(farther[farther.length - 1]).toBeLessThan(extra[0]);
+  });
+
+  it('keeps the body of a wall torch still while its flame moves', () => {
+    const scene = corridorScene();
+    const wallTorches = [
+      { x: 0, y: scene.maze.height - 2, dir: West },
+    ] as const;
+    const torchLight = buildTorchLight(scene.map, wallTorches);
+    // An all-blue maze, so no lit surface can match the colors of the torch.
+    const palette = {
+      name: 'Blue',
+      wall: [0, 0, 200],
+      floor: [0, 0, 150],
+      ceiling: [0, 0, 100],
+      trail: [0, 0, 255],
+    } as const;
+    const bodyAt = (time: number): { body: number[]; all: Uint32Array } => {
+      const fb = createFrameBuffer(WIDTH * 4, HEIGHT * 4);
+      renderScene(fb, { ...scene, palette, wallTorches, torchLight, time });
+      const body: number[] = [];
+      fb.pixels.forEach((pixel, index) => {
+        // The handle and stem are drawn in two fixed, unlit colors.
+        if (pixel === 0xff2c4668 || pixel === 0xff3a363a) {
+          body.push(index);
+        }
+      });
+      return { body, all: fb.pixels };
+    };
+    const first = bodyAt(1.5);
+    const second = bodyAt(1.83);
+    expect(first.body.length).toBeGreaterThan(10);
+    expect(second.body).toEqual(first.body);
+    expect(second.all).not.toEqual(first.all);
   });
 
   it('shows a wall torch and its light beyond the reach of the torch', () => {

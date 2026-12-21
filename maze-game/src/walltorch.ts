@@ -39,8 +39,8 @@ const CELLS_PER_TORCH = 40;
 const MAX_TORCHES = 12;
 /** Random amount added to a hallway's length when ranking candidates. */
 const RANK_JITTER = 1.5;
-/** How far the flame sits from the wall it is mounted on. */
-const MOUNT_OFFSET = 0.08;
+/** How far the torch stands off the wall it is mounted on. */
+const MOUNT_OFFSET = 0.12;
 
 export function wallTorchCountFor(width: number, height: number): number {
   return Math.min(MAX_TORCHES, Math.round((width * height) / CELLS_PER_TORCH));
@@ -113,13 +113,23 @@ export function placeWallTorches(
   return torches;
 }
 
-/** World position of a torch's flame, just off the wall it hangs on. */
-export function wallTorchPosition(torch: WallTorch): { x: number; y: number } {
-  const reach = CELL_SIZE / 2 - MOUNT_OFFSET;
+/** World position of a point `offset` in front of the torch's wall. */
+function offWall(torch: WallTorch, offset: number): { x: number; y: number } {
+  const reach = CELL_SIZE / 2 - offset;
   return {
     x: cellCenter(torch.x) + DX[torch.dir] * reach,
     y: cellCenter(torch.y) + DY[torch.dir] * reach,
   };
+}
+
+/** World position of a torch's flame, just off the wall it hangs on. */
+export function wallTorchPosition(torch: WallTorch): { x: number; y: number } {
+  return offWall(torch, MOUNT_OFFSET);
+}
+
+/** World position where a torch's stem meets the wall. */
+export function wallTorchAnchor(torch: WallTorch): { x: number; y: number } {
+  return offWall(torch, 0);
 }
 
 /**

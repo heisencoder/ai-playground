@@ -31,17 +31,19 @@ Features:
   `?size=`.
 - Seeded mazes: the URL is updated to `?size=N&seed=...`, so a maze can be
   shared or replayed. Leave the seed blank for a random one.
-- Gems to collect, placed mostly in dead ends.
+- Gems to collect, placed mostly in dead ends. A gem lights the whole cell it
+  is in, and nothing beyond it, until it is picked up.
 - A torch that dims. It starts by lighting five cells ahead and loses range
   with time and with every step (not with turns); a step into a cell you
   have not visited costs twice as much as one into a cell you have. Each gem
   adds one cell of range, up to ten. At the minimum only the cell you stand
-  in is lit. The rates are scaled to the board's gem density: a quick player
-  who picks up the gems in view gains range, and a slow or wandering one
-  ends up in the dark. The HUD shows the current range.
-- A few torches mounted on the walls, mostly in long hallways, each lighting
-  two cells around it where there is a clear line of sight. They are spaced
-  so that no two lit areas overlap.
+  in is lit, including the wall straight ahead. The rates are scaled to the
+  board's gem density: a quick player who picks up the gems in view gains
+  range, and a slow or wandering one ends up in the dark. The HUD shows the
+  current range.
+- A few torches mounted on the walls by a stem, with a flickering flame,
+  mostly in long hallways, each lighting two cells around it where there is
+  a clear line of sight. They are spaced so that no two lit areas overlap.
 - An automap that draws what you have seen: the corridor ahead as far as the
   torch reaches, the sides of each of those cells, and one cell into each
   side passage. Only walls whose faces have been in view are drawn. Cells
