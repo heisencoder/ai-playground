@@ -9,6 +9,7 @@ import {
 } from './confetti';
 import { byId, context2d } from './dom';
 import {
+  burnTorch,
   createGame,
   gemsCollected,
   step,
@@ -35,6 +36,7 @@ import {
   readQuery,
   saveBest,
 } from './settings';
+import { buildTorchLight, type TorchLight } from './walltorch';
 import { buildTileMap, type TileMap } from './world';
 
 const STEP_DURATION_MS = 100;
@@ -70,6 +72,7 @@ class App {
   private readonly hudTime = byId('hud-time', HTMLElement);
   private readonly hudSteps = byId('hud-steps', HTMLElement);
   private readonly hudGems = byId('hud-gems', HTMLElement);
+  private readonly hudTorch = byId('hud-torch', HTMLElement);
   private readonly hudCompass = byId('hud-compass', HTMLElement);
   private readonly info = byId('info', HTMLDivElement);
 
@@ -79,6 +82,7 @@ class App {
   private state: GameState;
   private map: TileMap;
   private exitLight: ExitLight;
+  private torchLight: TorchLight;
   private palette: Palette;
   private frameBuffer!: FrameBuffer;
   private image!: ImageData;
@@ -103,6 +107,7 @@ class App {
     });
     this.map = buildTileMap(this.state.maze);
     this.exitLight = buildExitLight(this.state.maze, this.map);
+    this.torchLight = buildTorchLight(this.map, this.state.wallTorches);
     this.palette = this.paletteFor(this.state);
     this.resize();
     this.bindEvents();
@@ -125,6 +130,7 @@ class App {
     this.state = createGame({ width: size, height: size, seed });
     this.map = buildTileMap(this.state.maze);
     this.exitLight = buildExitLight(this.state.maze, this.map);
+    this.torchLight = buildTorchLight(this.map, this.state.wallTorches);
     this.palette = this.paletteFor(this.state);
     this.transition = null;
     this.particles = [];
@@ -405,6 +411,7 @@ class App {
     this.hudTime.textContent = formatTime(this.elapsedMs);
     this.hudSteps.textContent = String(this.state.steps);
     this.hudGems.textContent = `${gemsCollected(this.state)}/${this.state.totalGems}`;
+    this.hudTorch.textContent = this.state.torch.toFixed(1);
     this.hudCompass.textContent = COMPASS[this.state.pose.dir];
   }
 
@@ -414,6 +421,7 @@ class App {
     this.sceneTime += dt / MS_PER_SECOND;
     if (this.started && this.state.status === 'playing' && !this.menuOpen) {
       this.elapsedMs += dt;
+      burnTorch(this.state, dt / MS_PER_SECOND);
     }
 
     const camera = this.advance(now);
@@ -424,6 +432,9 @@ class App {
       gems: this.state.gems,
       visited: this.state.visited,
       exitLight: this.exitLight,
+      torchRange: this.state.torch,
+      wallTorches: this.state.wallTorches,
+      torchLight: this.torchLight,
       palette: this.palette,
       time: this.sceneTime,
     });

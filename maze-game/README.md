@@ -32,10 +32,21 @@ Features:
 - Seeded mazes: the URL is updated to `?size=N&seed=...`, so a maze can be
   shared or replayed. Leave the seed blank for a random one.
 - Gems to collect, placed mostly in dead ends.
+- A torch that dims. It starts by lighting five cells ahead and loses range
+  with time and with every step (not with turns); a step into a cell you
+  have not visited costs twice as much as one into a cell you have. Each gem
+  adds one cell of range, up to ten. At the minimum only the cell you stand
+  in is lit. The rates are scaled to the board's gem density: a quick player
+  who picks up the gems in view gains range, and a slow or wandering one
+  ends up in the dark. The HUD shows the current range.
+- A few torches mounted on the walls, mostly in long hallways, each lighting
+  two cells around it where there is a clear line of sight. They are spaced
+  so that no two lit areas overlap.
 - An automap that draws what you have seen: the corridor ahead as far as the
-  torch reaches (five cells), the sides of each of those cells, and one cell
-  into each side passage. Only walls whose faces have been in view are drawn.
-  Cells you have walked on are brighter, and leave a faint trail on the floor.
+  torch reaches, the sides of each of those cells, and one cell into each
+  side passage. Only walls whose faces have been in view are drawn. Cells
+  you have walked on are brighter, and leave a faint trail on the floor.
+  Wall torches you have seen are marked.
 - The exit portal lights nearby floor and walls, but only where there is a
   clear line of sight to it.
 - A replay after you escape: a map of the whole maze with the start and exit
@@ -67,10 +78,12 @@ Individual scripts: `format`, `format:check`, `lint`, `typecheck`, `test`,
 | ------------------ | --------------------------------------------------- |
 | `src/rng.ts`       | Seeded random number generator                      |
 | `src/maze.ts`      | Maze model and generation (depth-first backtracker) |
-| `src/game.ts`      | Game rules: movement, gems, escaping                |
+| `src/game.ts`      | Game rules: movement, gems, torch, escaping         |
+| `src/torch.ts`     | Torch range limits and dimming rates                |
+| `src/walltorch.ts` | Wall torch placement and their light map            |
 | `src/world.ts`     | Maps the cell grid to world-space tiles             |
 | `src/raycaster.ts` | Ray/tile intersection                               |
-| `src/renderer.ts`  | Draws walls, floor, ceiling, exit and gems          |
+| `src/renderer.ts`  | Draws walls, floor, ceiling, exit, gems and torches |
 | `src/camera.ts`    | Animation between grid poses                        |
 | `src/input.ts`     | Key mapping and input buffering                     |
 | `src/settings.ts`  | Size/seed parsing, best times, time formatting      |

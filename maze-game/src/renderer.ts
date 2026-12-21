@@ -4,7 +4,12 @@ import type { Maze } from './maze';
 import type { Palette, Rgb } from './palette';
 import { castRay, createRayHit } from './raycaster';
 import { createBrickTexture, TEXTURE_SIZE } from './textures';
-import { TORCH_RANGE_CELLS } from './visibility';
+import {
+  sampleTorchLight,
+  wallTorchPosition,
+  type TorchLight,
+  type WallTorch,
+} from './walltorch';
 import {
   cellAtWorld,
   cellCenter,
@@ -34,6 +39,11 @@ export interface Scene {
   readonly visited: Uint8Array;
   /** Occlusion-aware glow from the exit portal. */
   readonly exitLight: ExitLight;
+  /** How far the player's torch reaches, in cells (may be fractional). */
+  readonly torchRange: number;
+  readonly wallTorches: readonly WallTorch[];
+  /** Occlusion-aware light from the wall torches. */
+  readonly torchLight: TorchLight;
   readonly palette: Palette;
   /** Seconds since the scene started; drives flicker and animation. */
   readonly time: number;
@@ -54,10 +64,29 @@ const CHECKER_SHADE = 0.78;
 const FLOOR_TILES = 2;
 const TRAIL_MIX = 0.3;
 const EXIT_GLOW: Rgb = [70, 255, 170];
-/** Distance at which the torch light has faded to nothing. */
-const TORCH_REACH = (TORCH_RANGE_CELLS + 1) * PERIOD;
-/** Distance over which the torch light fades out before TORCH_REACH. */
+/**
+ * Cells added to the torch range to get the distance at which its light has
+ * faded to nothing. With a range of 0 the light just covers the walls of the
+ * cell the player stands in.
+ */
+const TORCH_REACH_MARGIN = 0.75;
+/** Longest distance over which the torch light fades out before its reach. */
 const TORCH_FADE = 2 * PERIOD;
+/** Share of the reach over which the light fades when the torch is dim. */
+const TORCH_FADE_SHARE = 0.5;
+/** Color of wall-torch light, as a multiplier on the surface color. */
+const WALL_TORCH_TINT: Rgb = [1.15, 0.8, 0.45];
+/** How much of the wall-torch light is lost where the player's is at full. */
+const WALL_TORCH_OVERLAP = 0.6;
+const FLAME_COLOR: Rgb = [255, 170, 60];
+const FLAME_CORE: Rgb = [255, 240, 170];
+const HANDLE_COLOR: Rgb = [88, 60, 40];
+/** Flame center above eye level, and sprite half-sizes, in world units. */
+const FLAME_RISE = 0.14;
+const FLAME_HALF_WIDTH = 0.045;
+const FLAME_HALF_HEIGHT = 0.085;
+const HANDLE_HALF_WIDTH = 0.014;
+const HANDLE_LENGTH = 0.16;
 /** How far wall hit points are pulled off the wall to sample the glow. */
 const SURFACE_NUDGE = 0.06;
 const GEM_COLOR: Rgb = [90, 220, 255];
@@ -88,13 +117,17 @@ function torchFlicker(time: number): number {
   return 0.94 + 0.06 * Math.sin(time * 13) * Math.sin(time * 7.3);
 }
 
-function lightAt(distance: number, flicker: number): number {
-  const fade = (TORCH_REACH - distance) / TORCH_FADE;
+function wallTorchFlicker(time: number): number {
+  return 0.9 + 0.1 * Math.sin(time * 11) * Math.sin(time * 5.7);
+}
+
+function lightAt(distance: number, view: View): number {
+  const fade = (view.torchReach - distance) / view.torchFade;
   if (fade <= 0) {
     return 0;
   }
   const light =
-    (LIGHT_POWER * flicker) / (1 + distance * distance * LIGHT_FALLOFF);
+    (LIGHT_POWER * view.flicker) / (1 + distance * distance * LIGHT_FALLOFF);
   return Math.min(1, Math.max(AMBIENT, light)) * Math.min(1, fade);
 }
 
@@ -107,12 +140,18 @@ interface View {
   readonly focal: number;
   readonly horizon: number;
   readonly flicker: number;
+  /** Distance at which the player's torch light has faded to nothing. */
+  readonly torchReach: number;
+  /** Distance over which it fades out before that. */
+  readonly torchFade: number;
+  readonly wallFlicker: number;
 }
 
 function createView(fb: FrameBuffer, scene: Scene): View {
   const { camera } = scene;
   const dirX = Math.cos(camera.angle);
   const dirY = Math.sin(camera.angle);
+  const torchReach = (scene.torchRange + TORCH_REACH_MARGIN) * PERIOD;
   return {
     dirX,
     dirY,
@@ -121,17 +160,20 @@ function createView(fb: FrameBuffer, scene: Scene): View {
     focal: fb.width / (2 * FOV),
     horizon: Math.round(fb.height / 2 + camera.bob * fb.height),
     flicker: torchFlicker(scene.time),
+    torchReach,
+    torchFade: Math.min(TORCH_FADE, torchReach * TORCH_FADE_SHARE),
+    wallFlicker: wallTorchFlicker(scene.time),
   };
 }
 
 function drawFloorAndCeiling(fb: FrameBuffer, scene: Scene, view: View): void {
   const { width, height, pixels } = fb;
-  const { camera, exitLight, maze, palette, visited } = scene;
+  const { camera, exitLight, maze, palette, torchLight, visited } = scene;
   for (let y = 0; y < height; y++) {
     const offset = y + 0.5 - view.horizon;
     const isFloor = offset > 0;
     const rowDistance = (EYE_HEIGHT * view.focal) / Math.abs(offset);
-    const light = lightAt(rowDistance, view.flicker);
+    const light = lightAt(rowDistance, view);
     const stepX = (rowDistance * 2 * view.planeX) / width;
     const stepY = (rowDistance * 2 * view.planeY) / width;
     let wx = camera.x + rowDistance * (view.dirX - view.planeX) + stepX / 2;
@@ -161,10 +203,14 @@ function drawFloorAndCeiling(fb: FrameBuffer, scene: Scene, view: View): void {
         b *= checker;
       }
       const glow = sampleExitLight(exitLight, wx, wy);
+      const warm =
+        sampleTorchLight(torchLight, wx, wy) *
+        view.wallFlicker *
+        (1 - WALL_TORCH_OVERLAP * light);
       pixels[index] = pack(
-        r * light + EXIT_GLOW[0] * glow,
-        g * light + EXIT_GLOW[1] * glow,
-        b * light + EXIT_GLOW[2] * glow,
+        r * (light + WALL_TORCH_TINT[0] * warm) + EXIT_GLOW[0] * glow,
+        g * (light + WALL_TORCH_TINT[1] * warm) + EXIT_GLOW[1] * glow,
+        b * (light + WALL_TORCH_TINT[2] * warm) + EXIT_GLOW[2] * glow,
       );
     }
   }
@@ -212,21 +258,27 @@ function drawWallColumn(
 
   // Sample the glow just in front of the wall, on the side the camera is on.
   const reach = distance - SURFACE_NUDGE / Math.hypot(rayX, rayY);
-  const glow = sampleExitLight(
-    scene.exitLight,
-    scene.camera.x + rayX * reach,
-    scene.camera.y + rayY * reach,
-  );
-  const shade =
-    lightAt(distance, view.flicker) * (rayHit.side === 1 ? SIDE_SHADE : 1);
-  const [wallR, wallG, wallB] = scene.palette.wall;
+  const nearX = scene.camera.x + rayX * reach;
+  const nearY = scene.camera.y + rayY * reach;
+  const glow = sampleExitLight(scene.exitLight, nearX, nearY);
+  const side = rayHit.side === 1 ? SIDE_SHADE : 1;
+  const light = lightAt(distance, view);
+  const shade = light * side;
+  const warm =
+    sampleTorchLight(scene.torchLight, nearX, nearY) *
+    view.wallFlicker *
+    (1 - WALL_TORCH_OVERLAP * light) *
+    side;
+  const wallR = scene.palette.wall[0] * (shade + WALL_TORCH_TINT[0] * warm);
+  const wallG = scene.palette.wall[1] * (shade + WALL_TORCH_TINT[1] * warm);
+  const wallB = scene.palette.wall[2] * (shade + WALL_TORCH_TINT[2] * warm);
   const fraction = rayHit.wallPos - Math.floor(rayHit.wallPos);
   const texX = Math.min(TEXTURE_SIZE - 1, Math.floor(fraction * TEXTURE_SIZE));
   for (let y = yStart; y < yEnd; y++) {
     const v = (y + 0.5 - top) / lineHeight;
     const texY = Math.min(TEXTURE_SIZE - 1, Math.floor(v * TEXTURE_SIZE));
-    const level = brickTexture[texY * TEXTURE_SIZE + texX] * shade;
-    const lit = brickTexture[texY * TEXTURE_SIZE + texX] * glow;
+    const level = brickTexture[texY * TEXTURE_SIZE + texX];
+    const lit = level * glow;
     pixels[y * width + x] = pack(
       wallR * level + EXIT_GLOW[0] * lit,
       wallG * level + EXIT_GLOW[1] * lit,
@@ -264,7 +316,7 @@ function drawGem(
   const centerY = view.horizon + scale * bobbing;
   const radius = scale * GEM_RADIUS;
   const spin = 0.35 + 0.65 * Math.abs(Math.cos(time * 2 + phase));
-  const light = Math.min(1, lightAt(depth, view.flicker) * 2 + 0.25);
+  const light = Math.min(1, lightAt(depth, view) * 2 + 0.25);
   const xStart = Math.max(0, Math.floor(centerX - radius));
   const xEnd = Math.min(width - 1, Math.ceil(centerX + radius));
   const yStart = Math.max(0, Math.floor(centerY - radius * 1.4));
@@ -310,10 +362,79 @@ function drawGems(fb: FrameBuffer, scene: Scene, view: View): void {
   }
 }
 
+/** Draws one wall torch: a short handle with a flickering flame on top. */
+function drawWallTorch(
+  fb: FrameBuffer,
+  view: View,
+  time: number,
+  depth: number,
+  across: number,
+  phase: number,
+): void {
+  const { width, height, pixels } = fb;
+  const scale = view.focal / depth;
+  const centerX = (width / 2) * (1 + across / (depth * FOV));
+  const sway = 1 + 0.12 * Math.sin(time * 9 + phase);
+  const flameY = view.horizon - scale * FLAME_RISE;
+  const radiusX = Math.max(1, scale * FLAME_HALF_WIDTH);
+  const radiusY = Math.max(1.5, scale * FLAME_HALF_HEIGHT * sway);
+  const handleX = Math.max(0.5, scale * HANDLE_HALF_WIDTH);
+  const handleTop = flameY + radiusY * 0.6;
+  const handleBottom = handleTop + scale * HANDLE_LENGTH;
+  const xStart = Math.max(0, Math.floor(centerX - radiusX));
+  const xEnd = Math.min(width - 1, Math.ceil(centerX + radiusX));
+  const yStart = Math.max(0, Math.floor(flameY - radiusY));
+  const yEnd = Math.min(height - 1, Math.ceil(handleBottom));
+  const handle = pack(HANDLE_COLOR[0], HANDLE_COLOR[1], HANDLE_COLOR[2]);
+  for (let x = xStart; x <= xEnd; x++) {
+    if (fb.depth[x] < depth) {
+      continue;
+    }
+    const u = (x + 0.5 - centerX) / radiusX;
+    const onHandle = Math.abs(x + 0.5 - centerX) <= handleX;
+    for (let y = yStart; y <= yEnd; y++) {
+      const v = (y + 0.5 - flameY) / radiusY;
+      // A teardrop: narrower toward the top.
+      const pinch = v < 0 ? 1 + v * 0.6 : 1;
+      const edge = (u * u) / (pinch * pinch) + v * v;
+      if (edge <= 1) {
+        const core = Math.max(0, 1 - edge * 2.2);
+        pixels[y * width + x] = pack(
+          FLAME_COLOR[0] + (FLAME_CORE[0] - FLAME_COLOR[0]) * core,
+          FLAME_COLOR[1] + (FLAME_CORE[1] - FLAME_COLOR[1]) * core,
+          FLAME_COLOR[2] + (FLAME_CORE[2] - FLAME_COLOR[2]) * core,
+        );
+      } else if (onHandle && y + 0.5 >= handleTop) {
+        pixels[y * width + x] = handle;
+      }
+    }
+  }
+}
+
+function drawWallTorches(fb: FrameBuffer, scene: Scene, view: View): void {
+  const { camera } = scene;
+  const visible: { depth: number; across: number; phase: number }[] = [];
+  scene.wallTorches.forEach((torch, index) => {
+    const flame = wallTorchPosition(torch);
+    const relX = flame.x - camera.x;
+    const relY = flame.y - camera.y;
+    const depth = relX * view.dirX + relY * view.dirY;
+    if (depth > GEM_NEAR) {
+      const across = relX * -view.dirY + relY * view.dirX;
+      visible.push({ depth, across, phase: index });
+    }
+  });
+  visible.sort((a, b) => b.depth - a.depth);
+  for (const torch of visible) {
+    drawWallTorch(fb, view, scene.time, torch.depth, torch.across, torch.phase);
+  }
+}
+
 /** Renders the first-person view of the scene into the frame buffer. */
 export function renderScene(fb: FrameBuffer, scene: Scene): void {
   const view = createView(fb, scene);
   drawFloorAndCeiling(fb, scene, view);
   drawWalls(fb, scene, view);
+  drawWallTorches(fb, scene, view);
   drawGems(fb, scene, view);
 }

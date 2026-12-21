@@ -14,7 +14,16 @@ import {
   type Maze,
 } from './maze';
 import { createRng, shuffle, type Rng } from './rng';
+import {
+  clampTorch,
+  torchCells,
+  TORCH_GEM_BOOST,
+  torchRatesFor,
+  TORCH_START,
+  type TorchRates,
+} from './torch';
 import { createKnowledge, reveal, type Knowledge } from './visibility';
+import { placeWallTorches, type WallTorch } from './walltorch';
 
 export type Action = 'forward' | 'backward' | 'turnLeft' | 'turnRight';
 export type StepKind = 'move' | 'turn' | 'bump' | 'escape';
@@ -50,6 +59,14 @@ export interface GameState {
    * order; drives the replay shown after escaping.
    */
   readonly history: Pose[];
+  /**
+   * How far the player's torch reaches, in cells. It dims with time and with
+   * every step, and brightens when a gem is picked up.
+   */
+  torch: number;
+  readonly torchRates: TorchRates;
+  /** Fixed torches mounted on the maze walls. */
+  readonly wallTorches: readonly WallTorch[];
 }
 
 /** What happened as a result of one input; drives animation and sound. */
@@ -106,12 +123,13 @@ export function createGameFromMaze(
   config: GameConfig,
   maze: Maze,
   gems: Set<number>,
+  wallTorches: readonly WallTorch[] = [],
 ): GameState {
   const visited = new Uint8Array(maze.width * maze.height);
   visited[cellIndex(maze, maze.start.x, maze.start.y)] = 1;
   const pose: Pose = { x: maze.start.x, y: maze.start.y, dir: North };
   const seen = createKnowledge(maze);
-  reveal(maze, seen, pose);
+  reveal(maze, seen, pose, torchCells(TORCH_START));
   return {
     config,
     maze,
@@ -123,6 +141,9 @@ export function createGameFromMaze(
     visited,
     seen,
     history: [pose],
+    torch: TORCH_START,
+    torchRates: torchRatesFor(maze.width, maze.height, gems.size),
+    wallTorches,
   };
 }
 
@@ -130,7 +151,14 @@ export function createGame(config: GameConfig): GameState {
   const rng = createRng(`${config.seed}:${config.width}x${config.height}`);
   const maze = generateMaze(config.width, config.height, rng);
   const gems = placeGems(maze, rng, gemCountFor(config.width, config.height));
-  return createGameFromMaze(config, maze, gems);
+  // A separate generator, so torches do not change a seed's maze or gems.
+  const torchRng = createRng(`${config.seed}:torches`);
+  return createGameFromMaze(
+    config,
+    maze,
+    gems,
+    placeWallTorches(maze, torchRng),
+  );
 }
 
 function turn(state: GameState, quarterTurns: number): StepEvent {
@@ -164,10 +192,16 @@ function travel(state: GameState, moveDir: Direction): StepEvent {
     dir: from.dir,
   };
   const index = cellIndex(state.maze, to.x, to.y);
+  const { perNewCell, perVisitedCell } = state.torchRates;
+  const cost = state.visited[index] === 0 ? perNewCell : perVisitedCell;
+  const collectedGem = state.gems.delete(index);
   state.pose = to;
   state.steps += 1;
   state.visited[index] = 1;
-  return { ...base, kind: 'move', to, collectedGem: state.gems.delete(index) };
+  state.torch = clampTorch(
+    clampTorch(state.torch - cost) + (collectedGem ? TORCH_GEM_BOOST : 0),
+  );
+  return { ...base, kind: 'move', to, collectedGem };
 }
 
 function apply(state: GameState, action: Action): StepEvent {
@@ -195,8 +229,17 @@ export function step(state: GameState, action: Action): StepEvent | null {
   if (event.kind === 'move' || event.kind === 'turn') {
     state.history.push(state.pose);
   }
-  reveal(state.maze, state.seen, state.pose);
+  reveal(state.maze, state.seen, state.pose, torchCells(state.torch));
   return event;
+}
+
+/** Dims the torch for time spent playing. */
+export function burnTorch(state: GameState, seconds: number): void {
+  if (state.status === 'playing') {
+    state.torch = clampTorch(
+      state.torch - state.torchRates.perSecond * seconds,
+    );
+  }
 }
 
 export function gemsCollected(state: GameState): number {
