@@ -37,8 +37,14 @@ describe('createLightImage', () => {
     const light = buildTorchLight(map, []);
     expect(image.columns).toBe(light.columns);
     expect(image.rows).toBe(light.rows);
-    expect(image.worldWidth).toBeCloseTo(tileStart(map.width));
-    expect(image.worldHeight).toBeCloseTo(tileStart(map.height));
+    // Whole samples, so up to one sample more than the maze.
+    for (const [size, tiles] of [
+      [image.worldWidth, map.width],
+      [image.worldHeight, map.height],
+    ]) {
+      expect(size).toBeGreaterThanOrEqual(tileStart(tiles) - 1e-9);
+      expect(size).toBeLessThan(tileStart(tiles) + 1 / LIGHT_MAP_RESOLUTION);
+    }
     expect(image.data).toHaveLength(
       image.columns * image.rows * LIGHT_CHANNELS,
     );

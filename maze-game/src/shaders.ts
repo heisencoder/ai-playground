@@ -1,14 +1,10 @@
 import { DECAL_COUNT, EDGE_FADE } from './decals';
 import { DOOR_FRAME_WIDTH, DOOR_STYLES, DOOR_TIMBER } from './doorframe';
 import { FOG_END, FOG_START } from './falloff';
-import {
-  BRICK_SPAN,
-  RELIEF_DEPTH,
-  SLOPE_SCALE,
-  TEXELS_PER_UNIT,
-} from './textures';
+import { BRICK_CHAMFER, CORE_INSET, FACE_JITTER } from './bricks';
+import { BRICK_SPAN, MORTAR_WIDTH } from './textures';
 import { TORCH_DIRECTION_RANGE, WALL_TORCH_FLAME_HEIGHT } from './walltorch';
-import { COBWEB_SHADOW_TORCH } from './mazegeometry';
+import { COBWEB_SHADOW_TORCH, MORTAR_BRIGHTNESS } from './mazegeometry';
 import { CELL_SIZE, PERIOD, WALL_THICKNESS } from './world';
 
 /** GLSL float literal. */
@@ -44,15 +40,9 @@ const TRAIL_MIX = 0.3;
 /** Brightness of a doorway frame at its outer edge and at its joints. */
 const FRAME_EDGE_SHADE = 0.62;
 const FRAME_JOINT_SHADE = 0.4;
-/** Brightness of the wall in the shadow right beside a doorway frame. */
-const FRAME_SHADOW_SHADE = 0.7;
-/** How strongly the tilt of the surface changes wall-torch light on it. */
+/** How strongly the tilt of a surface changes wall-torch light on it. */
 const RELIEF_CONTRAST = 1.1;
-/** Steps taken toward a wall torch when looking for a brick in the way. */
-const SHADOW_STEPS = 8;
-/** Longest shadow a brick casts, in world units. */
-const SHADOW_REACH = 0.07;
-/** Share of the wall-torch light a brick's shadow takes away. */
+/** Share of the wall-torch light lost in mortar wholly in shadow. */
 const SHADOW_STRENGTH = 0.8;
 /** Share of the light a cobweb's shadow takes away. */
 /** Brightness of the portal's light on the inside of its frame. */
@@ -67,8 +57,6 @@ export const DECAL_PAINTED = -1;
 export const DECAL_GROWN = -2;
 /** How thickly moss grows on the bricks it takes to least. */
 const MOSS_SPARSE = 0.25;
-/** Height of the lowest bricks, as stored in the brick texture. */
-const MOSS_SPARSE_HEIGHT = 0.5;
 /** Color of moss in the mortar, as a multiplier on its color on brick. */
 const MOSS_MORTAR_TINT = [0.62, 0.74, 0.5];
 const COBWEB_COLOR = [0.8, 0.8, 0.83];
@@ -154,81 +142,23 @@ const LIGHTING_GLSL = /* glsl */ `
   }
 `;
 
-/**
- * The brick wall: its texture, and the relief of the bricks standing out
- * from the mortar. Needs LIGHTING_GLSL before it.
- */
-const BRICK_GLSL = /* glsl */ `
-  uniform sampler2D uBrick;
+/** Finding the wall torch that lights a point. Needs LIGHTING_GLSL. */
+const WALL_TORCH_GLSL = /* glsl */ `
   /** Which way the wall-torch light comes from; see buildTorchDirections. */
   uniform sampler2D uTorchDirection;
 
-  /** Texture coordinate for a wall position given in world units. */
-  vec2 brickCoord(vec2 uv) {
-    return vec2(uv.x / ${f(BRICK_SPAN)}, uv.y);
-  }
-
-  /** Direction along a wall in which its texture coordinate grows. */
-  vec3 wallTangent(vec3 normal) {
-    return abs(normal.z) > 0.5 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 0.0, 1.0);
-  }
-
-  /** The wall's normal, tilted by the slope of the bricks at a texel. */
-  vec3 reliefNormal(vec4 texel, vec3 normal) {
-    vec2 slope = (texel.ba - 0.5) *
-      ${f(((2 * TEXELS_PER_UNIT) / SLOPE_SCALE) * RELIEF_DEPTH)};
-    // The texture's rows run down the wall.
-    return normalize(
-      normal - wallTangent(normal) * slope.x + vec3(0.0, slope.y, 0.0));
-  }
-
   /**
-   * How much of the wall-torch light reaches this point of a wall: more
-   * where the surface is turned toward the torch, less where it is turned
-   * away, and little where a brick stands between the two.
+   * The direction from this point of a surface to the wall torch that
+   * lights it, or nothing if none does.
    */
-  float reliefLight(vec2 uv, vec4 texel, vec3 normal, vec3 bumped) {
+  vec3 wallTorchDirection(vec3 normal) {
     vec2 at = (vWorld.xz + normal.xz * ${f(SURFACE_NUDGE)}) / uLightSize;
     vec2 offset = (texture2D(uTorchDirection, at).rg * 2.0 - 1.0) *
       ${f(TORCH_DIRECTION_RANGE)};
     vec3 toLight = vec3(
       offset.x, ${f(WALL_TORCH_FLAME_HEIGHT)} - vWorld.y, offset.y);
     float range = length(toLight);
-    if (range < 0.001) {
-      return 1.0;
-    }
-    toLight /= range;
-    float direct = dot(normal, toLight);
-    if (direct < 0.02) {
-      return 1.0;
-    }
-    float facing = clamp(
-      1.0 + ${f(RELIEF_CONTRAST)} * (dot(bumped, toLight) - direct), 0.3, 1.7);
-    // Walk along the wall toward the torch, rising off the surface, and
-    // see whether a brick is higher than the ray.
-    vec2 along = vec2(dot(toLight, wallTangent(normal)), -toLight.y);
-    float run = length(along);
-    if (run < 0.001) {
-      return facing;
-    }
-    float rise = direct / run;
-    float height = texel.g * ${f(RELIEF_DEPTH)};
-    float reach = min(
-      ${f(SHADOW_REACH)}, (${f(RELIEF_DEPTH)} - height) / rise);
-    vec2 texels = vec2(${f(TEXELS_PER_UNIT)});
-    vec2 dx = dFdx(uv) * texels;
-    vec2 dy = dFdy(uv) * texels;
-    float lod = max(0.0, 0.5 * log2(max(dot(dx, dx), dot(dy, dy))));
-    float shadow = 0.0;
-    for (int i = 1; i <= ${SHADOW_STEPS}; i++) {
-      float part = float(i) / ${f(SHADOW_STEPS)};
-      vec2 point = uv + along / run * reach * part;
-      float surface =
-        textureLod(uBrick, brickCoord(point), lod).g * ${f(RELIEF_DEPTH)};
-      shadow = max(shadow, surface - height - rise * reach * part);
-    }
-    shadow = clamp(shadow / ${f(RELIEF_DEPTH * 0.2)}, 0.0, 1.0);
-    return facing * (1.0 - ${f(SHADOW_STRENGTH)} * shadow);
+    return range < 0.001 ? vec3(0.0) : toLight / range;
   }
 `;
 
@@ -249,25 +179,84 @@ const NOISE_GLSL = /* glsl */ `
   }
 `;
 
+/** The mortar between the bricks: see buildWallGeometry. */
 export const WALL_VERTEX = /* glsl */ `
   attribute vec2 decalUv;
   attribute float decal;
   varying vec2 vUv;
   varying vec2 vDecalUv;
   varying float vDecal;
+  varying vec3 vTone;
+  varying vec3 vMain;
   ${WORLD_VERTEX}
   void main() {
     vUv = uv;
     vDecalUv = decalUv;
     vDecal = decal;
+    vTone = vec3(0.0);
+    vMain = normal;
     passWorld();
   }
 `;
 
 /**
- * Walls. Painted decals are placed across one wall face; cracks come from
- * images laid over the bricks the same way as the brick texture, so that
- * they follow the bricks and the mortar.
+ * The bricks: every one is a copy of the same unit brick, placed and
+ * sized by its own attributes. See buildBrickGeometries.
+ */
+export const BRICK_VERTEX = /* glsl */ `
+  attribute vec3 bevel;
+  attribute vec3 box;
+  attribute vec3 size;
+  attribute vec4 wall;
+  attribute vec3 tone;
+  varying vec2 vUv;
+  varying vec2 vDecalUv;
+  varying float vDecal;
+  varying vec3 vTone;
+  varying vec3 vMain;
+  varying vec3 vWorld;
+  varying vec3 vNormal;
+  void main() {
+    vec3 local = position * (size - bevel * ${f(BRICK_CHAMFER)});
+    vec4 world = modelMatrix * vec4(box + local, 1.0);
+    vWorld = world.xyz;
+    vNormal = normal;
+    gl_Position = projectionMatrix * viewMatrix * world;
+    // The face of the brick this surface is, or is the slanted edge of.
+    // An upright slanted edge goes with the face that is in the face of
+    // the wall.
+    bool alongX = wall.x < 0.5;
+    vec3 face = vec3(normal.x, 0.0, normal.z);
+    if (abs(face.x) > 0.1 && abs(face.z) > 0.1) {
+      if (alongX) {
+        face.x = 0.0;
+      } else {
+        face.z = 0.0;
+      }
+    }
+    face = normalize(face);
+    vMain = face;
+    float along = alongX ? world.x : world.z;
+    float outward = alongX ? face.z : face.x;
+    // Only the faces in the faces of the wall carry its decals.
+    bool faced = abs(outward) > 0.5 && wall.x < 1.5;
+    float value = faced ? (outward > 0.0 ? wall.z : wall.w) : 0.0;
+    float flip = step(127.5, value);
+    float u = (along - wall.y) / ${f(CELL_SIZE)};
+    vDecalUv = vec2(mix(u, 1.0 - u, flip), 1.0 - world.y);
+    vDecal = value - 128.0 * flip;
+    vUv = vec2(
+      abs(face.z) > 0.5 ? world.x : world.z, 1.0 - world.y) -
+      vec2(faced ? tone.z : 0.0, 0.0);
+    vTone = tone;
+  }
+`;
+
+/**
+ * Bricks, and with MORTAR defined the mortar between them. Painted decals
+ * are placed across one face of a cell's wall; cracks come from images
+ * drawn over a plain bond, laid along the wall so that they follow its
+ * bricks and mortar.
  */
 export const WALL_FRAGMENT = /* glsl */ `
   uniform sampler2DArray uDecals;
@@ -283,20 +272,36 @@ export const WALL_FRAGMENT = /* glsl */ `
   varying vec2 vUv;
   varying vec2 vDecalUv;
   varying float vDecal;
+  varying vec3 vTone;
+  varying vec3 vMain;
   ${LIGHTING_GLSL}
-  ${BRICK_GLSL}
+  ${WALL_TORCH_GLSL}
   ${NOISE_GLSL}
   void main() {
     vec3 normal = normalize(vNormal);
-    vec4 texel = texture2D(uBrick, brickCoord(vUv));
-    float level = texel.r;
-    vec3 bumped = reliefNormal(texel, normal);
+    vec3 face = normalize(vMain);
+    #ifdef MORTAR
+      float mortar = 1.0;
+      float taken = 1.0;
+      float level = ${f(MORTAR_BRIGHTNESS)} *
+        (0.8 + 0.25 * noise(vUv * 90.0) + 0.15 * noise(vUv * 400.0));
+    #else
+      float mortar = 0.0;
+      float taken = vTone.y;
+      // Every brick has its own shade and its own mottling.
+      vec2 own = vec2(vTone.x * 53.0, vTone.y * 29.0);
+      float level = (0.7 + 0.3 * vTone.x) * (0.84 +
+        0.12 * noise(vUv * 36.0 + own) + 0.09 * noise(vUv * 260.0 + own));
+    #endif
     vec3 color = uWallColor * level;
-    int kind = int(vDecal + 0.5);
+    // A brick that runs on into a corner post is bare there.
+    bool bare = vDecalUv.x < 0.0 || vDecalUv.x > 1.0;
+    int kind = bare ? 0 : int(vDecal + 0.5);
     float draw = uDecalDraw[kind];
     vec4 decal = uDecalColor[kind];
     float painted = texture(uDecals, vec3(vDecalUv, float(kind))).r;
-    float cracked = texture(uCracks, vec3(brickCoord(vUv), max(draw, 0.0))).r;
+    float cracked = texture(
+      uCracks, vec3(vUv.x / ${f(BRICK_SPAN)}, vUv.y, max(draw, 0.0))).r;
     float emitted = 0.0;
     if (draw >= 0.0) {
       // Cracks stop short of the ends of the wall face.
@@ -307,11 +312,9 @@ export const WALL_FRAGMENT = /* glsl */ `
       float cover = painted;
       vec3 tint = decal.rgb * (0.6 + 0.4 * level);
       if (draw < ${f(DECAL_GROWN + 0.5)}) {
-        // Moss takes to each brick differently: thick on some and thin on
-        // others, by how far the brick stands out, so that a patch breaks
-        // up along the joints. In the mortar it grows thick and darker.
-        float mortar = 1.0 - smoothstep(0.12, 0.4, texel.g);
-        float taken = smoothstep(${f(MOSS_SPARSE_HEIGHT)}, 1.0, texel.g);
+        // Moss takes to each brick differently, thick on some and thin on
+        // others, so that a patch breaks up along the joints. In the
+        // mortar it grows thick and darker.
         float density = mix(mix(${f(MOSS_SPARSE)}, 1.0, taken), 1.0, mortar);
         // Where it is thin it grows in tufts, not as an even film.
         float tufts = 0.6 * noise(vUv * 55.0) + 0.4 * noise(vUv * 160.0);
@@ -322,12 +325,29 @@ export const WALL_FRAGMENT = /* glsl */ `
       color = mix(color, tint, cover);
       emitted = cover * decal.a * uPulse.y;
     }
-    vec4 fixedLight = fixedLights(normal);
-    float relief = fixedLight.r > 0.002
-      ? reliefLight(vUv, texel, normal, bumped)
-      : 1.0;
+    vec4 fixedLight = fixedLights(face);
+    float relief = 1.0;
+    if (fixedLight.r > 0.002) {
+      vec3 toLight = wallTorchDirection(face);
+      float direct = dot(face, toLight);
+      if (direct > 0.02) {
+        #ifdef MORTAR
+          // The bricks stand out from the mortar and shade it: all of it
+          // when the light comes low along the wall.
+          float run = sqrt(max(1.0 - direct * direct, 0.0001));
+          relief = 1.0 - ${f(SHADOW_STRENGTH)} * clamp(
+            ${f(CORE_INSET - FACE_JITTER / 2)} * run /
+              (direct * ${f(MORTAR_WIDTH)}), 0.0, 1.0);
+        #else
+          // Brighter where the surface is turned toward the torch, and
+          // darker where it is turned away.
+          relief = clamp(1.0 + ${f(RELIEF_CONTRAST)} *
+            (dot(normal, toLight) - direct), 0.3, 1.7);
+        #endif
+      }
+    }
     vec3 lit =
-      surfaceLight(fixedLight, torchLight(bumped), relief) + emitted;
+      surfaceLight(fixedLight, torchLight(normal), relief) + emitted;
     gl_FragColor = vec4(
       dithered(color * lit + EXIT_GLOW * level * fixedLight.a), 1.0);
   }
@@ -426,8 +446,8 @@ export const SOLID_VERTEX = /* glsl */ `
 /**
  * Where `frame` is set, the surface belongs to a doorway. On the faces of
  * the wall (`frameDepth` below 0) the frame image gives the distance to
- * the open part: the frame is drawn within one frame width of it and brick
- * wall beyond. Inside the opening the frame's material carries on through
+ * the open part: the frame is drawn within one frame width of it and
+ * nothing beyond, where the bricks of the wall show. Inside the opening the frame's material carries on through
  * the wall. Frames are solid stone blocks or timbers, drawn from the image
  * and from noise.
  */
@@ -443,7 +463,6 @@ export const SOLID_FRAGMENT = /* glsl */ `
   varying float vFrameDepth;
   varying float vGlow;
   ${LIGHTING_GLSL}
-  ${BRICK_GLSL}
   ${NOISE_GLSL}
 
   /**
@@ -473,12 +492,10 @@ export const SOLID_FRAGMENT = /* glsl */ `
   void main() {
     vec3 normal = normalize(vNormal);
     float level = 1.0;
-    float relief = 1.0;
     vec3 shadingNormal = normal;
     vec3 color = vColor;
     float style = floor(vFrame + 0.5);
     vec4 info = texture(uFrames, vec3(vFrameUv, style));
-    vec4 texel = texture2D(uBrick, brickCoord(vUv));
     vec4 fixedLight = fixedLights(normal);
     if (vFrame > 0.5) {
       float along = info.g * uFrameLength[int(style)];
@@ -490,18 +507,11 @@ export const SOLID_FRAGMENT = /* glsl */ `
           mix(1.0, ${f(FRAME_EDGE_SHADE)}, smoothstep(0.82, 0.94, away));
         vec3 frameColor = vColor * shade * frameMaterial(
           style, along, away * ${f(DOOR_FRAME_WIDTH)}, info.a);
-        // The wall beside the frame, in the frame's shadow at first.
-        vec3 bumped = reliefNormal(texel, normal);
-        vec3 wallColor = uWallColor * texel.r *
-          mix(${f(FRAME_SHADOW_SHADE)}, 1.0, smoothstep(0.94, 1.0, away));
-        float edge = fwidth(away) + 0.01;
-        float beyond = smoothstep(0.94 - edge, 0.94, away);
-        color = mix(frameColor, wallColor, beyond);
-        level = mix(1.0, texel.r, beyond);
-        shadingNormal = normalize(mix(normal, bumped, beyond));
-        if (fixedLight.r > 0.002) {
-          relief = mix(1.0, reliefLight(vUv, texel, normal, bumped), beyond);
+        // Beyond its outer edge the bricks of the wall show.
+        if (away > 0.94) {
+          discard;
         }
+        color = frameColor;
       } else {
         // Inside the opening: the same pieces, carried through the wall.
         float across =
@@ -512,7 +522,11 @@ export const SOLID_FRAGMENT = /* glsl */ `
           frameMaterial(style, along, across, info.a);
       }
     }
-    vec3 lit = surfaceLight(fixedLight, torchLight(shadingNormal), relief);
+    if (vFrame < 0.5) {
+      // Plain surfaces take the portal's glow by how light they are.
+      level = dot(color, vec3(0.5));
+    }
+    vec3 lit = surfaceLight(fixedLight, torchLight(shadingNormal));
     // The inside of the exit's frame is lit by the portal standing in it,
     // which the light image, made for the open floor, does not cover.
     vec3 portal = EXIT_GLOW * max(fixedLight.a * level, vGlow * ${f(PORTAL_GLOW)});

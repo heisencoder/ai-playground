@@ -4,7 +4,8 @@ import { cellIndex, East, hasWall, South, type Maze } from './maze';
  * World geometry. The maze is laid out on a non-uniform tile grid: even tile
  * indices are thin wall slabs, odd tile indices are walkable cells.
  */
-export const WALL_THICKNESS = 0.2;
+/** Half the length of a brick: see bricks.ts. */
+export const WALL_THICKNESS = 0.125;
 export const CELL_SIZE = 1;
 export const PERIOD = WALL_THICKNESS + CELL_SIZE;
 

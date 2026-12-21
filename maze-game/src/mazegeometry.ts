@@ -1,4 +1,19 @@
-import { BufferAttribute, BufferGeometry } from 'three';
+import {
+  BufferAttribute,
+  BufferGeometry,
+  InstancedBufferAttribute,
+  InstancedBufferGeometry,
+  Sphere,
+  Vector3,
+} from 'three';
+import {
+  CORE_INSET,
+  doorwayStyle,
+  faceDecal,
+  patternOrigin,
+  type Brick,
+  type BrickWork,
+} from './bricks';
 import { COBWEB_ANCHORS, COBWEB_HUB } from './decals';
 import {
   cobwebsOf,
@@ -13,20 +28,8 @@ import {
   doorOutline,
   EXIT_DOOR_STYLE,
 } from './doorframe';
-import {
-  DX,
-  DY,
-  East,
-  hasWall,
-  inBounds,
-  North,
-  South,
-  West,
-  type Direction,
-  type Maze,
-} from './maze';
+import { DX, DY, East, hasWall, North, South, West, type Maze } from './maze';
 import type { Rgb } from './palette';
-import { cornerStones, type CornerStone } from './textures';
 import {
   wallTorchAnchor,
   wallTorchPosition,
@@ -35,6 +38,7 @@ import {
 import {
   CELL_SIZE,
   cellCenter,
+  PERIOD,
   tileEnd,
   tileStart,
   TILE_OPEN,
@@ -206,195 +210,29 @@ function unit(color: Rgb, shade = 1): number[] {
   return color.map((channel) => (channel / CHANNEL_MAX) * shade);
 }
 
-/** The decal value on a face of a wall tile, with the face's own cell. */
-function faceDecal(
-  maze: Maze,
-  decor: Decor,
-  tileX: number,
-  tileY: number,
-  facing: Direction,
-): number {
-  let cellX: number;
-  let cellY: number;
-  if ((tileX & 1) === 0 && (tileY & 1) === 1 && DX[facing] !== 0) {
-    // A wall between east-west neighbors, seen from the cell it faces.
-    cellX = facing === East ? tileX / 2 : tileX / 2 - 1;
-    cellY = (tileY - 1) / 2;
-  } else if ((tileX & 1) === 1 && (tileY & 1) === 0 && DY[facing] !== 0) {
-    cellX = (tileX - 1) / 2;
-    cellY = facing === South ? tileY / 2 : tileY / 2 - 1;
-  } else {
-    // Corner posts and the ends of walls carry no decals.
-    return 0;
-  }
-  if (!inBounds(maze, cellX, cellY)) {
-    return 0;
-  }
-  // The face looks toward `facing`, so it is the opposite side of its cell.
-  const side = ((facing + 2) % 4) as Direction;
-  return decor.walls[decorIndex(maze, cellX, cellY, side)];
-}
-
-/** Whether the open tile at (tileX, tileY) is an opening with a doorway. */
-function doorwayAt(
-  maze: Maze,
-  decor: Decor,
-  tileX: number,
-  tileY: number,
-): boolean {
-  if ((tileX & 1) === 0 && (tileY & 1) === 1) {
-    const x = tileX / 2 - 1;
-    const y = (tileY - 1) / 2;
-    return (
-      inBounds(maze, x, y) && decor.doors[decorIndex(maze, x, y, East)] !== 0
-    );
-  }
-  if ((tileX & 1) === 1 && (tileY & 1) === 0) {
-    const x = (tileX - 1) / 2;
-    const y = tileY / 2 - 1;
-    return (
-      inBounds(maze, x, y) && decor.doors[decorIndex(maze, x, y, South)] !== 0
-    );
-  }
-  return false;
-}
+/** Brightness of the mortar, as a share of the wall's color. */
+export const MORTAR_BRIGHTNESS = 0.4;
 
 /**
- * The parts of a post's corner stones that stand out past an outside corner
- * at (x, z): on the flat faces of the wall the bricks are only drawn, but
- * here they show against what is behind, so each is a small block. The
- * corner points toward (signX, signZ).
- */
-function addCornerStones(
-  builder: MeshBuilder,
-  stones: readonly CornerStone[],
-  x: number,
-  z: number,
-  signX: number,
-  signZ: number,
-): void {
-  const flat = { decalUv: same([0, 0]), decal: same([0]) };
-  for (const { bottom, top, depth } of stones) {
-    const farX = x + signX * depth;
-    const farZ = z + signZ * depth;
-    // Each face of the post carries on past the corner as far as the stone
-    // around the corner stands out, and again that far in front, where the
-    // face of the stone itself is. Both carry on the brick texture of the
-    // face; it is the same stone there.
-    for (const atZ of [z, farZ]) {
-      builder.quad(
-        [
-          [x, bottom, atZ],
-          [farX, bottom, atZ],
-          [farX, top, atZ],
-          [x, top, atZ],
-        ],
-        [0, 0, signZ],
-        {
-          uv: [
-            [x, 1 - bottom],
-            [farX, 1 - bottom],
-            [farX, 1 - top],
-            [x, 1 - top],
-          ],
-          ...flat,
-        },
-      );
-    }
-    for (const atX of [x, farX]) {
-      builder.quad(
-        [
-          [atX, bottom, z],
-          [atX, bottom, farZ],
-          [atX, top, farZ],
-          [atX, top, z],
-        ],
-        [signX, 0, 0],
-        {
-          uv: [
-            [z, 1 - bottom],
-            [farZ, 1 - bottom],
-            [farZ, 1 - top],
-            [z, 1 - top],
-          ],
-          ...flat,
-        },
-      );
-    }
-    // Seen from in front of one face of the post, the far side of the
-    // block is the stone of that face standing out, seen from its end; so
-    // it is lit as that face is.
-    builder.quad(
-      [
-        [farX, bottom, z],
-        [farX, bottom, farZ],
-        [farX, top, farZ],
-        [farX, top, z],
-      ],
-      [0, 0, signZ],
-      {
-        uv: [
-          [farX, 1 - bottom],
-          [farX, 1 - bottom],
-          [farX, 1 - top],
-          [farX, 1 - top],
-        ],
-        ...flat,
-      },
-      [-signX, 0, 0],
-    );
-    builder.quad(
-      [
-        [x, bottom, farZ],
-        [farX, bottom, farZ],
-        [farX, top, farZ],
-        [x, top, farZ],
-      ],
-      [signX, 0, 0],
-      {
-        uv: [
-          [farZ, 1 - bottom],
-          [farZ, 1 - bottom],
-          [farZ, 1 - top],
-          [farZ, 1 - top],
-        ],
-        ...flat,
-      },
-      [0, 0, -signZ],
-    );
-    // The top and bottom have the color of the middle of the stone.
-    const middle = same([x, 1 - (bottom + top) / 2]);
-    for (const [height, up] of [
-      [bottom, -1],
-      [top, 1],
-    ] as const) {
-      builder.quad(
-        [
-          [x, height, z],
-          [farX, height, z],
-          [farX, height, farZ],
-          [x, height, farZ],
-        ],
-        [0, up, 0],
-        { uv: middle, ...flat },
-      );
-    }
-  }
-}
-
-/**
- * The faces of every wall tile that border open floor. Attributes: `uv` for
- * the brick texture, `decalUv` across the face, and `decal`, the decal kind
- * on the face (0 for none). At every outside corner of a post that has no
- * doorway beside it, the corner stones stand out as small blocks.
+ * The mortar the bricks are set in: the faces of every wall tile that
+ * border open floor, set back behind the faces of the bricks. Attributes:
+ * `uv`, the place in the crack images (along the wall in world units, and
+ * down from the top); `decalUv` across the face of the cell's wall; and
+ * `decal`, the decal kind on the face (0 for none).
  */
 export function buildWallGeometry(
   maze: Maze,
   map: TileMap,
   decor: Decor,
+  work: BrickWork,
 ): BufferGeometry {
   const builder = new MeshBuilder();
-  const stones = cornerStones();
+  const isWall = (x: number, y: number): boolean =>
+    x >= 0 &&
+    y >= 0 &&
+    x < map.width &&
+    y < map.height &&
+    map.tiles[y * map.width + x] === TILE_WALL;
   const isOpen = (x: number, y: number): boolean =>
     x >= 0 &&
     y >= 0 &&
@@ -403,92 +241,279 @@ export function buildWallGeometry(
     map.tiles[y * map.width + x] === TILE_OPEN;
   for (let tileY = 0; tileY < map.height; tileY++) {
     for (let tileX = 0; tileX < map.width; tileX++) {
-      if (map.tiles[tileY * map.width + tileX] !== TILE_WALL) {
+      if (!isWall(tileX, tileY)) {
         continue;
       }
-      const x0 = tileStart(tileX);
-      const x1 = tileEnd(tileX);
-      const z0 = tileStart(tileY);
-      const z1 = tileEnd(tileY);
+      const phase = work.phases[tileY * map.width + tileX];
       for (const facing of [North, East, South, West] as const) {
         if (!isOpen(tileX + DX[facing], tileY + DY[facing])) {
           continue;
         }
-        // The two ends of the face along the wall, as (x, z).
-        let from: readonly [number, number];
-        let to: readonly [number, number];
-        if (facing === North) {
-          from = [x0, z0];
-          to = [x1, z0];
-        } else if (facing === South) {
-          from = [x0, z1];
-          to = [x1, z1];
-        } else if (facing === East) {
-          from = [x1, z0];
-          to = [x1, z1];
-        } else {
-          from = [x0, z0];
-          to = [x0, z1];
-        }
         const alongX = DY[facing] !== 0;
-        const start = alongX ? from[0] : from[1];
-        const end = alongX ? to[0] : to[1];
+        const tileAlong = alongX ? tileX : tileY;
+        const tileAcross = alongX ? tileY : tileX;
+        const outward = alongX ? DY[facing] : DX[facing];
+        const plane =
+          (outward > 0 ? tileEnd(tileAcross) : tileStart(tileAcross)) -
+          outward * CORE_INSET;
+        // Each end stops short at an outside corner, where the face around
+        // the corner is set back too, and runs on to meet the face of a
+        // wall that stands out in front of it.
+        const end = (sign: number): number => {
+          const sideX = tileX + (alongX ? sign : 0);
+          const sideY = tileY + (alongX ? 0 : sign);
+          const edge = sign > 0 ? tileEnd(tileAlong) : tileStart(tileAlong);
+          if (doorwayStyle(maze, map, decor, sideX, sideY) !== 0) {
+            // The mortar carries straight on behind a doorway's frame.
+            return edge;
+          }
+          if (!isWall(sideX, sideY)) {
+            return edge - sign * CORE_INSET;
+          }
+          return isWall(sideX + DX[facing], sideY + DY[facing])
+            ? edge + sign * CORE_INSET
+            : edge;
+        };
+        const start = end(-1);
+        const stop = end(1);
         const value = faceDecal(maze, decor, tileX, tileY, facing);
         const flip = (value & DECAL_FLIP) !== 0;
-        const u0 = flip ? 1 : 0;
-        const u1 = (end - start) / CELL_SIZE;
+        const across = (at: number): number => {
+          const u = (at - tileStart(tileAlong)) / CELL_SIZE;
+          return flip ? 1 - u : u;
+        };
+        const origin =
+          phase >= 0 ? patternOrigin(tileStart(tileAlong), phase) : 0;
+        const at = (along: number, y: number): Vec3 =>
+          alongX ? [along, y, plane] : [plane, y, along];
         builder.quad(
           [
-            [from[0], 0, from[1]],
-            [to[0], 0, to[1]],
-            [to[0], WALL_HEIGHT, to[1]],
-            [from[0], WALL_HEIGHT, from[1]],
+            at(start, 0),
+            at(stop, 0),
+            at(stop, WALL_HEIGHT),
+            at(start, WALL_HEIGHT),
           ],
           [DX[facing], 0, DY[facing]],
           {
-            // Texture rows run down from the top of the wall.
+            // Rows of the crack images run down from the top of the wall.
             uv: [
-              [start, 1],
-              [end, 1],
-              [end, 0],
-              [start, 0],
+              [start - origin, 1],
+              [stop - origin, 1],
+              [stop - origin, 0],
+              [start - origin, 0],
             ],
             decalUv: [
-              [u0, 1],
-              [flip ? 1 - u1 : u1, 1],
-              [flip ? 1 - u1 : u1, 0],
-              [u0, 0],
+              [across(start), 1],
+              [across(stop), 1],
+              [across(stop), 0],
+              [across(start), 0],
             ],
             decal: same([value & DECAL_KIND_MASK]),
           },
         );
       }
-      if ((tileX & 1) === 0 && (tileY & 1) === 0) {
-        for (const signX of [-1, 1]) {
-          for (const signZ of [-1, 1]) {
-            const besideX = tileX + signX;
-            const besideY = tileY + signZ;
-            if (
-              isOpen(besideX, tileY) &&
-              isOpen(tileX, besideY) &&
-              !doorwayAt(maze, decor, besideX, tileY) &&
-              !doorwayAt(maze, decor, tileX, besideY)
-            ) {
-              addCornerStones(
-                builder,
-                stones,
-                signX > 0 ? x1 : x0,
-                signZ > 0 ? z1 : z0,
-                signX,
-                signZ,
-              );
-            }
-          }
-        }
-      }
     }
   }
   return builder.build();
+}
+
+/**
+ * One brick of unit size, for drawing every brick as a copy of it: its
+ * four upright faces, each with a slanted edge all around, and the small
+ * corners between those edges. `corner` is the
+ * corner of the brick a point belongs to (each part -1 or 1) and `bevel`
+ * says along which axes it is drawn in from that corner by the width of
+ * the slanted edge. `normal` is that of the surface. A `plain` one has
+ * only the four faces, square to their edges, for bricks seen from afar.
+ */
+function brickTemplate(plain: boolean): {
+  corner: number[];
+  bevel: number[];
+  normal: number[];
+  index: number[];
+} {
+  const corner: number[] = [];
+  const bevel: number[] = [];
+  const normal: number[] = [];
+  const index: number[] = [];
+  const quad = (
+    points: readonly (readonly [Vec3, Vec3])[],
+    facing: Vec3,
+  ): void => {
+    const base = corner.length / 3;
+    const unit = normalize(facing);
+    for (const [at, drawnIn] of points) {
+      corner.push(...at);
+      bevel.push(...drawnIn);
+      normal.push(...unit);
+    }
+    const a = points[0][0].map((v, i) => v * (1 - 0.1 * points[0][1][i]));
+    const b = points[1][0].map((v, i) => v * (1 - 0.1 * points[1][1][i]));
+    const c = points[2][0].map((v, i) => v * (1 - 0.1 * points[2][1][i]));
+    const wound = cross(
+      sub(b as unknown as Vec3, a as unknown as Vec3),
+      sub(c as unknown as Vec3, a as unknown as Vec3),
+    );
+    if (dot(wound, facing) >= 0) {
+      index.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    } else {
+      index.push(base, base + 2, base + 1, base, base + 3, base + 2);
+    }
+  };
+  for (const sign of [-1, 1]) {
+    // A face across x and one across z: the same shape, axes swapped.
+    for (const swap of [false, true]) {
+      const point = (out: number, y: number, side: number): Vec3 =>
+        swap ? [side, y, out] : [out, y, side];
+      const main = point(sign, 0, 0);
+      // The face itself, drawn in from all four of its edges.
+      const drawnIn = plain ? point(0, 0, 0) : point(0, 1, 1);
+      quad(
+        [
+          [point(sign, -1, -1), drawnIn],
+          [point(sign, -1, 1), drawnIn],
+          [point(sign, 1, 1), drawnIn],
+          [point(sign, 1, -1), drawnIn],
+        ],
+        main,
+      );
+      if (plain) {
+        continue;
+      }
+      // Its slanted top and bottom edges.
+      for (const y of [-1, 1]) {
+        quad(
+          [
+            [point(sign, y, -1), point(0, 1, 1)],
+            [point(sign, y, 1), point(0, 1, 1)],
+            [point(sign, y, 1), point(1, 0, 1)],
+            [point(sign, y, -1), point(1, 0, 1)],
+          ],
+          point(sign, y, 0),
+        );
+      }
+      // The slanted upright edge it shares with the next face around.
+      const side = swap ? -sign : sign;
+      quad(
+        [
+          [point(sign, -1, side), point(0, 1, 1)],
+          [point(sign, 1, side), point(0, 1, 1)],
+          [point(sign, 1, side), point(1, 1, 0)],
+          [point(sign, -1, side), point(1, 1, 0)],
+        ],
+        point(sign, 0, side),
+      );
+      // The small corners where that edge meets the top and the bottom.
+      for (const y of [-1, 1]) {
+        quad(
+          [
+            [point(sign, y, side), point(0, 1, 1)],
+            [point(sign, y, side), point(1, 0, 1)],
+            [point(sign, y, side), point(1, 1, 0)],
+            [point(sign, y, side), point(1, 1, 0)],
+          ],
+          point(sign, y, side),
+        );
+      }
+    }
+  }
+  return { corner, bevel, normal, index };
+}
+
+/** Cells along each side of the blocks the bricks are drawn in. */
+const BRICK_BLOCK = 4;
+
+/** One block of bricks, in full and as plain boxes to draw from afar. */
+export interface BrickBlock {
+  readonly detailed: InstancedBufferGeometry;
+  readonly plain: InstancedBufferGeometry;
+}
+
+/**
+ * The bricks, in blocks of the maze so that those out of view need not be
+ * drawn. Each block draws one unit brick many times over; for each brick
+ * it holds `box` (its middle) and `size` (half its size along each axis),
+ * `wall` (which way its wall runs, where the cell beside it starts, and
+ * the decal values of the wall's two faces) and `tone` (its brightness,
+ * how well moss takes to it, and where the crack images start).
+ */
+export function buildBrickGeometries(
+  map: TileMap,
+  work: BrickWork,
+): BrickBlock[] {
+  const templates = [false, true].map((plain) => {
+    const template = brickTemplate(plain);
+    return {
+      corner: new BufferAttribute(new Float32Array(template.corner), 3),
+      bevel: new BufferAttribute(new Float32Array(template.bevel), 3),
+      normal: new BufferAttribute(new Float32Array(template.normal), 3),
+      index: template.index,
+    };
+  });
+  const blockSize = BRICK_BLOCK * PERIOD;
+  const blocks = new Map<number, Brick[]>();
+  const columns = Math.ceil(tileStart(map.width) / blockSize) + 1;
+  for (const brick of work.bricks) {
+    const blockX = Math.floor((brick.min[0] + brick.max[0]) / 2 / blockSize);
+    const blockZ = Math.floor((brick.min[2] + brick.max[2]) / 2 / blockSize);
+    const key = blockZ * columns + blockX;
+    const list = blocks.get(key);
+    if (list) {
+      list.push(brick);
+    } else {
+      blocks.set(key, [brick]);
+    }
+  }
+  const geometries: BrickBlock[] = [];
+  for (const bricks of blocks.values()) {
+    const box = new Float32Array(bricks.length * 3);
+    const size = new Float32Array(bricks.length * 3);
+    const wall = new Float32Array(bricks.length * 4);
+    const tone = new Float32Array(bricks.length * 3);
+    const low = [Infinity, Infinity, Infinity];
+    const high = [-Infinity, -Infinity, -Infinity];
+    bricks.forEach((brick, i) => {
+      for (let axis = 0; axis < 3; axis++) {
+        box[i * 3 + axis] = (brick.min[axis] + brick.max[axis]) / 2;
+        size[i * 3 + axis] = (brick.max[axis] - brick.min[axis]) / 2;
+        low[axis] = Math.min(low[axis], brick.min[axis]);
+        high[axis] = Math.max(high[axis], brick.max[axis]);
+      }
+      wall.set(
+        [brick.axis, brick.spanStart, brick.decalPlus, brick.decalMinus],
+        i * 4,
+      );
+      tone.set([brick.shade, brick.moss, brick.pattern], i * 3);
+    });
+    const center = new Vector3(
+      (low[0] + high[0]) / 2,
+      (low[1] + high[1]) / 2,
+      (low[2] + high[2]) / 2,
+    );
+    const radius =
+      Math.hypot(high[0] - low[0], high[1] - low[1], high[2] - low[2]) / 2;
+    const own = {
+      box: new InstancedBufferAttribute(box, 3),
+      size: new InstancedBufferAttribute(size, 3),
+      wall: new InstancedBufferAttribute(wall, 4),
+      tone: new InstancedBufferAttribute(tone, 3),
+    };
+    const [detailed, plain] = templates.map((template) => {
+      const geometry = new InstancedBufferGeometry();
+      geometry.setAttribute('position', template.corner);
+      geometry.setAttribute('bevel', template.bevel);
+      geometry.setAttribute('normal', template.normal);
+      geometry.setIndex(template.index);
+      for (const [name, attribute] of Object.entries(own)) {
+        geometry.setAttribute(name, attribute);
+      }
+      geometry.instanceCount = bricks.length;
+      geometry.boundingSphere = new Sphere(center.clone(), radius);
+      return geometry;
+    });
+    geometries.push({ detailed, plain });
+  }
+  return geometries;
 }
 
 /** A horizontal sheet over the whole maze: the floor or the ceiling. */
@@ -513,7 +538,7 @@ export function buildSlabGeometry(
 }
 
 /** How far the exit portal is set back into its door frame. */
-export const PORTAL_RECESS = 0.14;
+export const PORTAL_RECESS = 0.09;
 /**
  * Share of the portal's light that reaches the outer edge of the inside of
  * its door frame; at the portal itself it is 1.
@@ -573,6 +598,7 @@ function addDoorFrame(
   point: DoorPoint,
   passage: Vec3,
   wall: Rgb,
+  length: number,
   glowing = false,
 ): void {
   const timber = style === DOOR_TIMBER;
@@ -585,45 +611,40 @@ function addDoorFrame(
       ];
   const color = same(unit(base));
   const frame = same([style]);
-  // The brick texture carries on from the walls on either side: it is
-  // placed by world position, as it is on them.
-  const start = point(0, 0, 0);
-  const alongX = Math.abs(passage[0]) < 0.5;
-  const origin = alongX ? start[0] : start[2];
-  const brick = (u: number, height: number): number[] => [
-    origin + u * CELL_SIZE,
-    WALL_HEIGHT - height,
-  ];
+  // Behind the frame, and around it where no brick fits, is mortar.
+  const mortar = same(unit(wall, MORTAR_BRIGHTNESS));
+  const setBack = CORE_INSET / length;
   // The wall above and beside the opening, on both ends of the passage.
   const face = (u0: number, u1: number, low0: number, low1: number): void => {
     for (const along of [0, 1]) {
-      builder.quad(
-        [
-          point(u0, low0, along),
-          point(u1, low1, along),
-          point(u1, WALL_HEIGHT, along),
-          point(u0, WALL_HEIGHT, along),
-        ],
-        along === 0 ? [-passage[0], 0, -passage[2]] : passage,
-        {
-          color,
-          uv: [
-            brick(u0, low0),
-            brick(u1, low1),
-            brick(u1, WALL_HEIGHT),
-            brick(u0, WALL_HEIGHT),
+      const normal: Vec3 =
+        along === 0 ? [-passage[0], 0, -passage[2]] : passage;
+      // The frame, on the face of the wall, and the mortar behind it.
+      for (const framed of [true, false]) {
+        const depth = framed ? along : along === 0 ? setBack : 1 - setBack;
+        builder.quad(
+          [
+            point(u0, low0, depth),
+            point(u1, low1, depth),
+            point(u1, WALL_HEIGHT, depth),
+            point(u0, WALL_HEIGHT, depth),
           ],
-          frameUv: [
-            [u0, low0],
-            [u1, low1],
-            [u1, WALL_HEIGHT],
-            [u0, WALL_HEIGHT],
-          ],
-          frame,
-          frameDepth: same([-1]),
-          glow: same([0]),
-        },
-      );
+          normal,
+          {
+            color: framed ? color : mortar,
+            uv: same([0, 0]),
+            frameUv: [
+              [u0, low0],
+              [u1, low1],
+              [u1, WALL_HEIGHT],
+              [u0, WALL_HEIGHT],
+            ],
+            frame: framed ? frame : same([0]),
+            frameDepth: same([-1]),
+            glow: same([0]),
+          },
+        );
+      }
     }
   };
   // A surface inside the passage, running from one end of it to the other.
@@ -641,7 +662,7 @@ function addDoorFrame(
       point(u0, low0, 1),
     ];
     // It faces into the opening: away from the middle of the wall above.
-    const across = sub(point(1, 0, 0), start);
+    const across = sub(point(1, 0, 0), point(0, 0, 0));
     const tilt = normalize(
       cross(sub(corners[1], corners[0]), sub(corners[3], corners[0])),
     );
@@ -718,6 +739,7 @@ export function buildDoorGeometry(
     ],
     [0, 0, -1],
     wall,
+    PORTAL_RECESS,
     true,
   );
   for (let y = 0; y < maze.height; y++) {
@@ -740,6 +762,7 @@ export function buildDoorGeometry(
             ],
             [1, 0, 0],
             wall,
+            WALL_THICKNESS,
           );
         } else {
           const x0 = tileStart(x * 2 + 1);
@@ -754,6 +777,7 @@ export function buildDoorGeometry(
             ],
             [0, 0, 1],
             wall,
+            WALL_THICKNESS,
           );
         }
       }

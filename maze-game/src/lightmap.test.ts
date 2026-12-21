@@ -49,7 +49,7 @@ describe('buildGemLight', () => {
     const doorway = at(centerX + PERIOD / 2, centerY);
     const next = at(cellCenter(2), centerY);
     const far = at(cellCenter(2) + 0.4, centerY);
-    expect(doorway).toBeLessThan(at(centerX, centerY));
+    expect(doorway).toBeLessThanOrEqual(at(centerX, centerY));
     expect(next).toBeGreaterThan(0.1);
     expect(next).toBeLessThan(doorway);
     expect(far).toBeLessThan(next);

@@ -1,27 +1,29 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BRICK_LENGTH,
   BRICK_SPAN,
   BRICK_TEXTURE_HEIGHT,
   BRICK_TEXTURE_WIDTH,
   brickAt,
   courseAt,
+  COURSES,
+  courseEdges,
   CRACK_LAYERS,
   createBrickLayout,
-  createBrickTexture,
-  cornerStones,
   createCrackLayers,
-  isCornerStone,
-  RELIEF_DEPTH,
   TEXELS_PER_UNIT,
 } from './textures';
-import { PERIOD, WALL_THICKNESS } from './world';
+import { WALL_THICKNESS } from './world';
 
 const layout = createBrickLayout();
 const { width, height } = layout;
 
 describe('createBrickLayout', () => {
-  it('covers one wall height and a whole number of maze cells', () => {
-    expect(BRICK_SPAN / PERIOD).toBe(Math.round(BRICK_SPAN / PERIOD));
+  it('covers one wall height and a whole number of bricks', () => {
+    expect(BRICK_SPAN / BRICK_LENGTH).toBe(
+      Math.round(BRICK_SPAN / BRICK_LENGTH),
+    );
+    expect(BRICK_LENGTH).toBeCloseTo(2 * WALL_THICKNESS);
     expect(height).toBe(TEXELS_PER_UNIT);
     expect(width).toBe(TEXELS_PER_UNIT * BRICK_SPAN);
     expect(width).toBe(BRICK_TEXTURE_WIDTH);
@@ -43,28 +45,33 @@ describe('createBrickLayout', () => {
     expect(heights.size).toBeGreaterThan(3);
   });
 
-  it('lays bricks of different lengths, each course offset from the last', () => {
-    const lengths = new Set<number>();
+  it('lays whole bricks, each course half a brick along from the last', () => {
+    const brick = (BRICK_LENGTH / BRICK_SPAN) * width;
     layout.courses.forEach((course, row) => {
       const { joints } = course;
       for (let i = 0; i < joints.length; i++) {
         expect(joints[i]).toBeGreaterThanOrEqual(0);
         expect(joints[i]).toBeLessThan(width);
         if (i > 0) {
-          expect(joints[i]).toBeGreaterThan(joints[i - 1]);
-          lengths.add(Math.round(joints[i] - joints[i - 1]));
+          expect(joints[i] - joints[i - 1]).toBeCloseTo(brick);
         }
       }
       if (row > 0) {
-        // No upright joint runs straight on from the course above.
-        for (const joint of joints) {
-          for (const above of layout.courses[row - 1].joints) {
-            expect(Math.abs(joint - above)).toBeGreaterThan(8);
-          }
-        }
+        const shift = Math.abs(joints[0] - layout.courses[row - 1].joints[0]);
+        expect(shift).toBeCloseTo(brick / 2);
       }
     });
-    expect(lengths.size).toBeGreaterThan(10);
+  });
+
+  it('has the same courses as the walls', () => {
+    const edges = courseEdges();
+    expect(edges).toHaveLength(COURSES + 1);
+    expect(edges[0]).toBe(1);
+    expect(edges[COURSES]).toBe(0);
+    layout.courses.forEach((course, row) => {
+      expect(course.top).toBeCloseTo((1 - edges[row]) * height);
+      expect(course.bottom).toBeCloseTo((1 - edges[row + 1]) * height);
+    });
   });
 
   it('finds the course and the brick at a texel', () => {
@@ -81,150 +88,6 @@ describe('createBrickLayout', () => {
         expect(next.left).toBeCloseTo(brick.left + width);
         expect(next.right).toBeCloseTo(brick.right + width);
       }
-    }
-  });
-});
-
-describe('corner stones', () => {
-  const texture = createBrickTexture(layout);
-  const scale = width / BRICK_SPAN;
-  const posts = Math.round(BRICK_SPAN / PERIOD);
-
-  it('cover every corner post in every course, with room to turn the corner', () => {
-    layout.courses.forEach((_, row) => {
-      for (let post = 0; post < posts; post++) {
-        const start = post * PERIOD * scale;
-        const end = (post * PERIOD + WALL_THICKNESS) * scale;
-        const stone = brickAt(layout, row, start + 1);
-        expect(isCornerStone(stone.index)).toBe(true);
-        expect(brickAt(layout, row, end - 1).index).toBe(stone.index);
-        // Its face runs past the post by more than it stands out.
-        const margin = RELIEF_DEPTH * scale + 8;
-        expect(start - stone.left).toBeGreaterThan(margin);
-        expect(stone.right - end).toBeGreaterThan(margin);
-      }
-    });
-  });
-
-  it('stagger their ends from one course to the next', () => {
-    for (let row = 1; row < layout.courses.length; row++) {
-      const here = brickAt(layout, row, 1);
-      const above = brickAt(layout, row - 1, 1);
-      expect(Math.abs(here.left - above.left)).toBeGreaterThan(0.04 * scale);
-      expect(Math.abs(here.right - above.right)).toBeGreaterThan(0.04 * scale);
-    }
-  });
-
-  it('look the same at every post, so that a corner is one stone', () => {
-    const texel = (x: number, y: number, channel: number): number =>
-      texture[(Math.floor(y) * width + Math.floor(x)) * 4 + channel];
-    layout.courses.forEach((course) => {
-      const y = (course.top + course.bottom) / 2;
-      const heights: number[] = [];
-      for (let post = 0; post < posts; post++) {
-        // At both corners of the post.
-        for (const edge of [0, WALL_THICKNESS]) {
-          const x = (post * PERIOD + edge) * scale;
-          heights.push(texel(x, y, 1));
-          expect(texel(x, y, 1)).toBeGreaterThan(120);
-          // Level there: clear of the rounded edges.
-          expect(Math.abs(texel(x, y, 2) - 128)).toBeLessThan(6);
-        }
-      }
-      // The same but for the unevenness of the face.
-      expect(Math.max(...heights) - Math.min(...heights)).toBeLessThan(24);
-    });
-  });
-
-  it('are listed with their heights up the wall and how far they stand out', () => {
-    const stones = cornerStones(layout);
-    expect(stones).toHaveLength(layout.courses.length);
-    stones.forEach((stone, row) => {
-      expect(stone.top).toBeGreaterThan(stone.bottom);
-      expect(stone.top).toBeLessThan(1);
-      expect(stone.bottom).toBeGreaterThan(0);
-      expect(stone.depth).toBeGreaterThan(RELIEF_DEPTH / 2);
-      expect(stone.depth).toBeLessThanOrEqual(RELIEF_DEPTH);
-      if (row > 0) {
-        expect(stone.top).toBeLessThan(stones[row - 1].bottom);
-      }
-      // As deep as the texture has the stone.
-      const y = (1 - (stone.top + stone.bottom) / 2) * height;
-      const stored =
-        (texture[(Math.floor(y) * width + 1) * 4 + 1] / 255) * RELIEF_DEPTH;
-      expect(Math.abs(stored - stone.depth)).toBeLessThan(RELIEF_DEPTH * 0.08);
-    });
-  });
-});
-
-describe('createBrickTexture', () => {
-  const texture = createBrickTexture(layout);
-  const at = (x: number, y: number, channel: number): number =>
-    texture[(Math.floor(y) * width + Math.floor(x)) * 4 + channel];
-  /** The middle of every brick, as texel coordinates. */
-  const middles: { x: number; y: number }[] = [];
-  layout.courses.forEach((course) => {
-    const { joints } = course;
-    for (let i = 0; i + 1 < joints.length; i++) {
-      middles.push({
-        x: (joints[i] + joints[i + 1]) / 2,
-        y: (course.top + course.bottom) / 2,
-      });
-    }
-  });
-
-  it('holds color, height and two slopes for every texel', () => {
-    expect(texture).toHaveLength(width * height * 4);
-  });
-
-  it('raises every brick above the mortar, by different amounts', () => {
-    const depths = new Set<number>();
-    for (const { x, y } of middles) {
-      expect(at(x, y, 1)).toBeGreaterThan(120);
-      depths.add(Math.round(at(x, y, 1) / 8));
-    }
-    expect(depths.size).toBeGreaterThan(5);
-    // The mortar between two courses lies low and is darker.
-    for (let row = 1; row < layout.courses.length; row++) {
-      const { top, joints } = layout.courses[row];
-      const x = (joints[0] + joints[1]) / 2;
-      expect(at(x, top, 1)).toBeLessThan(30);
-      const brick = middles.find((middle) => middle.y > top);
-      expect(at(x, top, 0)).toBeLessThan(at(brick?.x ?? 0, brick?.y ?? 0, 0));
-    }
-  });
-
-  it('slopes up onto a brick from the mortar on either side', () => {
-    const FLAT = 128;
-    let checked = 0;
-    layout.courses.forEach((course) => {
-      const y = (course.top + course.bottom) / 2;
-      const { joints } = course;
-      for (let i = 0; i + 1 < joints.length; i++) {
-        // Rising just right of a joint, falling just left of the next.
-        expect(at(joints[i] + 5, y, 2)).toBeGreaterThan(FLAT + 4);
-        expect(at(joints[i + 1] - 5, y, 2)).toBeLessThan(FLAT - 4);
-        // Across the face it is nearly level.
-        const middle = (joints[i] + joints[i + 1]) / 2;
-        expect(Math.abs(at(middle, y, 2) - FLAT)).toBeLessThan(6);
-        checked++;
-      }
-      const x = (joints[0] + joints[1]) / 2;
-      expect(at(x, course.top + 5, 3)).toBeGreaterThan(FLAT + 4);
-      expect(at(x, course.bottom - 5, 3)).toBeLessThan(FLAT - 4);
-    });
-    expect(checked).toBeGreaterThan(40);
-  });
-
-  it('joins up with itself where it repeats along a wall', () => {
-    for (let y = 0; y < height; y += 7) {
-      let largest = 0;
-      for (let x = 1; x < width; x++) {
-        largest = Math.max(largest, Math.abs(at(x, y, 1) - at(x - 1, y, 1)));
-      }
-      // The step across the seam is no bigger than a step anywhere else.
-      const seam = Math.abs(at(0, y, 1) - at(width - 1, y, 1));
-      expect(seam).toBeLessThanOrEqual(largest);
     }
   });
 });
