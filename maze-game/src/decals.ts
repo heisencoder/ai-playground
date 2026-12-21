@@ -220,7 +220,10 @@ function stain(): Float32Array {
   });
 }
 
-/** A web spun across the top corner where the wall meets its neighbor. */
+/**
+ * A web spun across the top corner at the low end of the wall face. It is
+ * only placed where another wall meets the face there (see cobwebFlip).
+ */
 function cobweb(): Float32Array {
   const alpha = new Float32Array(SIZE * SIZE);
   const reach = DRAWING_SIZE * 0.46;
@@ -264,6 +267,25 @@ function tally(): Float32Array {
   return alpha;
 }
 
+/** Share of a wall face, at each end, over which a decal fades out. */
+const EDGE_FADE = 0.1;
+
+/**
+ * Fades a decal out toward both ends of its wall face, so that it does not
+ * stop dead where the face meets the next wall.
+ */
+function fadeEnds(alpha: Float32Array): Float32Array {
+  for (let x = 0; x < SIZE; x++) {
+    const u = (x + 0.5) / SIZE;
+    const t = clamp01(Math.min(u, 1 - u) / EDGE_FADE);
+    const keep = t * t * (3 - 2 * t);
+    for (let y = 0; y < SIZE; y++) {
+      alpha[y * SIZE + x] *= keep;
+    }
+  }
+  return alpha;
+}
+
 /** Builds every decal, indexed by kind. Index 0 is an empty placeholder. */
 export function createDecals(): readonly Decal[] {
   const make = (alpha: Float32Array, color: Rgb, emissive = 0): Decal => ({
@@ -273,15 +295,15 @@ export function createDecals(): readonly Decal[] {
   });
   const decals: Decal[] = [];
   decals[DECAL_NONE] = make(new Float32Array(SIZE * SIZE), [0, 0, 0]);
-  decals[DECAL_MOSS_PATCH] = make(mossPatch(), MOSS_COLOR);
-  decals[DECAL_MOSS_TUFT] = make(mossTuft(), MOSS_COLOR);
-  decals[DECAL_MOSS_CREEPING] = make(mossCreeping(), MOSS_COLOR);
-  decals[DECAL_MOSS_HANGING] = make(mossHanging(), MOSS_COLOR);
-  decals[DECAL_GLOW_MOSS] = make(glowMoss(), GLOW_MOSS_COLOR, 0.35);
-  decals[DECAL_CRACK_LONG] = make(crackLong(), CRACK_COLOR);
-  decals[DECAL_CRACK_SHORT] = make(crackShort(), CRACK_COLOR);
-  decals[DECAL_STAIN] = make(stain(), STAIN_COLOR);
+  decals[DECAL_MOSS_PATCH] = make(fadeEnds(mossPatch()), MOSS_COLOR);
+  decals[DECAL_MOSS_TUFT] = make(fadeEnds(mossTuft()), MOSS_COLOR);
+  decals[DECAL_MOSS_CREEPING] = make(fadeEnds(mossCreeping()), MOSS_COLOR);
+  decals[DECAL_MOSS_HANGING] = make(fadeEnds(mossHanging()), MOSS_COLOR);
+  decals[DECAL_GLOW_MOSS] = make(fadeEnds(glowMoss()), GLOW_MOSS_COLOR, 0.35);
+  decals[DECAL_CRACK_LONG] = make(fadeEnds(crackLong()), CRACK_COLOR);
+  decals[DECAL_CRACK_SHORT] = make(fadeEnds(crackShort()), CRACK_COLOR);
+  decals[DECAL_STAIN] = make(fadeEnds(stain()), STAIN_COLOR);
   decals[DECAL_COBWEB] = make(cobweb(), COBWEB_COLOR);
-  decals[DECAL_TALLY] = make(tally(), TALLY_COLOR);
+  decals[DECAL_TALLY] = make(fadeEnds(tally()), TALLY_COLOR);
   return decals;
 }

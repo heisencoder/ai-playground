@@ -1,3 +1,4 @@
+import { intensityFor, lightLevel } from './falloff';
 import type { Maze } from './maze';
 import { castRay, createRayHit } from './raycaster';
 import {
@@ -40,6 +41,7 @@ export function buildExitLight(maze: Maze, map: TileMap): ExitLight {
   const rows = Math.ceil(RADIUS * LIGHT_RESOLUTION);
   const data = new Float32Array(columns * rows);
   const hit = createRayHit();
+  const intensity = intensityFor(RADIUS);
 
   for (let row = 0; row < rows; row++) {
     for (let column = 0; column < columns; column++) {
@@ -57,7 +59,7 @@ export function buildExitLight(maze: Maze, map: TileMap): ExitLight {
       }
       const dx = x - portalX;
       const dy = y - portalY;
-      const falloff = 1 - (dx * dx + dy * dy) / (RADIUS * RADIUS);
+      const falloff = lightLevel(intensity, dx * dx + dy * dy);
       if (falloff <= 0) {
         continue;
       }
@@ -71,7 +73,7 @@ export function buildExitLight(maze: Maze, map: TileMap): ExitLight {
         }
       }
       data[row * columns + column] =
-        (visible / PORTAL_SAMPLES.length) * falloff * falloff * STRENGTH;
+        (visible / PORTAL_SAMPLES.length) * falloff * STRENGTH;
     }
   }
   return { originX, originY, columns, rows, data };

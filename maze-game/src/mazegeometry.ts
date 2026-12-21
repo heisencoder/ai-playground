@@ -3,6 +3,7 @@ import {
   DECAL_FLIP,
   DECAL_KIND_MASK,
   decorIndex,
+  DOOR_JAMB,
   DOOR_TIMBER,
   doorClearance,
   type Decor,
@@ -59,13 +60,11 @@ const STEM_COLOR: Rgb = [58, 54, 58];
 const FRAME_STONE: Rgb = [168, 164, 158];
 const FRAME_STONE_MIX = 0.45;
 const FRAME_TIMBER: Rgb = [124, 86, 52];
-/** Height of the darker trim along the lower edge of a door frame. */
-const FRAME_TRIM = 0.035;
-const FRAME_TRIM_SHADE = 0.6;
-/** Brightness of the underside of a door frame relative to its face. */
-const FRAME_SOFFIT_SHADE = 0.5;
+/** Brightness of the surfaces inside a doorway relative to its face. */
+const FRAME_SOFFIT_SHADE = 0.6;
+const FRAME_JAMB_SHADE = 0.75;
 /** How much of the brick pattern shows in stone and in timber frames. */
-const STONE_GRAIN = 0.45;
+const STONE_GRAIN = 0.25;
 const TIMBER_GRAIN = 0.22;
 /** Straight pieces the curve of a door frame is cut into. */
 const FRAME_SEGMENTS = 48;
@@ -333,6 +332,17 @@ export function buildPortalGeometry(maze: Maze): BufferGeometry {
 /** A point of a doorway: `across` the opening, `along` the passage. */
 type DoorPoint = (across: number, height: number, along: number) => Vec3;
 
+/** Attributes of a surface that is one flat color. */
+function plain(color: Rgb, shade: number): Record<string, CornerValues> {
+  return {
+    color: same(unit(color, shade)),
+    uv: same([0, 0]),
+    grain: same([0]),
+    frameUv: same([0, 0]),
+    frame: same([0]),
+  };
+}
+
 function addDoorFrame(
   builder: MeshBuilder,
   style: number,
@@ -348,75 +358,109 @@ function addDoorFrame(
         wall[1] + (FRAME_STONE[1] - wall[1]) * FRAME_STONE_MIX,
         wall[2] + (FRAME_STONE[2] - wall[2]) * FRAME_STONE_MIX,
       ];
+  const color = same(unit(base));
   const grain = same([timber ? TIMBER_GRAIN : STONE_GRAIN]);
-  // Timber has grain running along the beam; stone is cut in blocks.
-  const texture = (u: number, height: number): number[] =>
-    timber ? [(WALL_HEIGHT - height) * 0.11, u] : [u, WALL_HEIGHT - height];
-  const face = (
+  const frame = same([style]);
+  // The brick texture carries on from the walls on either side: it is
+  // placed by world position, as it is on them.
+  const start = point(0, 0, 0);
+  const alongX = Math.abs(passage[0]) < 0.5;
+  const origin = alongX ? start[0] : start[2];
+  const brick = (u: number, height: number): number[] => [
+    origin + u * CELL_SIZE,
+    WALL_HEIGHT - height,
+  ];
+  // The wall above and beside the opening, on both ends of the passage.
+  const face = (u0: number, u1: number, low0: number, low1: number): void => {
+    for (const along of [0, 1]) {
+      builder.quad(
+        [
+          point(u0, low0, along),
+          point(u1, low1, along),
+          point(u1, WALL_HEIGHT, along),
+          point(u0, WALL_HEIGHT, along),
+        ],
+        along === 0 ? [-passage[0], 0, -passage[2]] : passage,
+        {
+          color,
+          uv: [
+            brick(u0, low0),
+            brick(u1, low1),
+            brick(u1, WALL_HEIGHT),
+            brick(u0, WALL_HEIGHT),
+          ],
+          grain,
+          frameUv: [
+            [u0, low0],
+            [u1, low1],
+            [u1, WALL_HEIGHT],
+            [u0, WALL_HEIGHT],
+          ],
+          frame,
+        },
+      );
+    }
+  };
+  // A surface inside the passage, running from one end of it to the other.
+  const lining = (
     u0: number,
-    u1: number,
     low0: number,
+    u1: number,
     low1: number,
-    high0: number,
-    high1: number,
-    along: number,
     shade: number,
   ): void => {
-    builder.quad(
-      [
-        point(u0, low0, along),
-        point(u1, low1, along),
-        point(u1, high1, along),
-        point(u0, high0, along),
-      ],
-      along === 0 ? [-passage[0], 0, -passage[2]] : passage,
-      {
-        color: same(unit(base, shade)),
-        uv: [
-          texture(u0, low0),
-          texture(u1, low1),
-          texture(u1, high1),
-          texture(u0, high0),
-        ],
-        grain,
-      },
-    );
-  };
-  for (let i = 0; i < FRAME_SEGMENTS; i++) {
-    const u0 = i / FRAME_SEGMENTS;
-    const u1 = (i + 1) / FRAME_SEGMENTS;
-    const clear0 = doorClearance(style, u0);
-    const clear1 = doorClearance(style, u1);
-    const trim0 = Math.min(WALL_HEIGHT, clear0 + FRAME_TRIM);
-    const trim1 = Math.min(WALL_HEIGHT, clear1 + FRAME_TRIM);
-    for (const along of [0, 1]) {
-      face(u0, u1, clear0, clear1, trim0, trim1, along, FRAME_TRIM_SHADE);
-      face(u0, u1, trim0, trim1, WALL_HEIGHT, WALL_HEIGHT, along, 1);
-    }
-    // The underside, from one end of the passage to the other.
     const corners: Corners = [
-      point(u0, clear0, 0),
-      point(u1, clear1, 0),
-      point(u1, clear1, 1),
-      point(u0, clear0, 1),
+      point(u0, low0, 0),
+      point(u1, low1, 0),
+      point(u1, low1, 1),
+      point(u0, low0, 1),
     ];
-    const tilt = cross(
-      sub(corners[1], corners[0]),
-      sub(corners[3], corners[0]),
+    // It faces into the opening: away from the middle of the wall above.
+    const across = sub(point(1, 0, 0), start);
+    const tilt = normalize(
+      cross(sub(corners[1], corners[0]), sub(corners[3], corners[0])),
     );
-    const down = normalize(tilt[1] > 0 ? [-tilt[0], -tilt[1], -tilt[2]] : tilt);
-    builder.quad(corners, down, {
-      color: same(unit(base, FRAME_SOFFIT_SHADE)),
-      uv: same([0, 0]),
-      grain: same([0]),
-    });
+    const outward: Vec3 = [
+      across[0] * (0.5 - (u0 + u1) / 2),
+      -1,
+      across[2] * (0.5 - (u0 + u1) / 2),
+    ];
+    const normal: Vec3 =
+      dot(tilt, outward) < 0 ? [-tilt[0], -tilt[1], -tilt[2]] : tilt;
+    builder.quad(corners, normal, plain(base, shade));
+  };
+
+  const gap = 1 - 2 * DOOR_JAMB;
+  // The posts: solid from the floor to the ceiling.
+  face(0, DOOR_JAMB, 0, 0);
+  face(1 - DOOR_JAMB, 1, 0, 0);
+  lining(DOOR_JAMB, 0, DOOR_JAMB, doorClearance(style, 0), FRAME_JAMB_SHADE);
+  lining(
+    1 - DOOR_JAMB,
+    0,
+    1 - DOOR_JAMB,
+    doorClearance(style, 1),
+    FRAME_JAMB_SHADE,
+  );
+  for (let i = 0; i < FRAME_SEGMENTS; i++) {
+    const across0 = i / FRAME_SEGMENTS;
+    const across1 = (i + 1) / FRAME_SEGMENTS;
+    const u0 = DOOR_JAMB + across0 * gap;
+    const u1 = DOOR_JAMB + across1 * gap;
+    const clear0 = doorClearance(style, across0);
+    const clear1 = doorClearance(style, across1);
+    face(u0, u1, clear0, clear1);
+    lining(u0, clear0, u1, clear1, FRAME_SOFFIT_SHADE);
   }
 }
 
 /**
- * Frames over the doorways: the solid part of each opening above its
- * clearance, as thick as the wall. Attributes: `color`, `uv` for the brick
- * texture and `grain`, how strongly that texture shows.
+ * The doorways: the wall around the open part of each one, as thick as the
+ * wall, with a post down each side to the floor. Attributes: `uv` for the
+ * brick texture; `frame`, the doorway style, and `frameUv`, the position on
+ * the wall face, which together tell the shader where the frame is and
+ * where plain wall shows; `color` and `grain` of the frame. Surfaces inside
+ * the passage have `frame` 0 and are drawn in their `color` alone.
  */
 export function buildDoorGeometry(
   maze: Maze,
@@ -473,6 +517,7 @@ function addBar(
   to: Vec3,
   halfWidth: number,
   color: Rgb,
+  pivot: Vec3,
 ): void {
   const axis = normalize(sub(to, from));
   const helper: Vec3 = Math.abs(axis[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0];
@@ -483,11 +528,7 @@ function addBar(
     end[1] + (side[1] * a + other[1] * b) * halfWidth,
     end[2] + (side[2] * a + other[2] * b) * halfWidth,
   ];
-  const attributes = {
-    color: same(unit(color)),
-    uv: same([0, 0]),
-    grain: same([0]),
-  };
+  const attributes = { ...plain(color, 1), pivot: same([...pivot]) };
   const ring: readonly (readonly [number, number])[] = [
     [1, 1],
     [-1, 1],
@@ -532,7 +573,9 @@ function addBar(
 
 /**
  * The fixed part of every wall torch: a stem out of the wall holding an
- * upright handle. Same attributes as the door frames.
+ * upright handle. Same attributes as the doorways, plus `pivot`, the top of
+ * the handle, by which a whole torch is hidden when it is too close to the
+ * camera.
  */
 export function buildTorchBodyGeometry(
   torches: readonly WallTorch[],
@@ -541,12 +584,14 @@ export function buildTorchBodyGeometry(
   for (const torch of torches) {
     const anchor = wallTorchAnchor(torch);
     const body = wallTorchPosition(torch);
+    const pivot: Vec3 = [body.x, HANDLE_TOP, body.y];
     addBar(
       builder,
       [anchor.x, STEM_WALL_HEIGHT, anchor.y],
       [body.x, HANDLE_BOTTOM, body.y],
       STEM_HALF_WIDTH,
       STEM_COLOR,
+      pivot,
     );
     addBar(
       builder,
@@ -554,6 +599,7 @@ export function buildTorchBodyGeometry(
       [body.x, HANDLE_TOP, body.y],
       HANDLE_HALF_WIDTH,
       HANDLE_COLOR,
+      pivot,
     );
   }
   return builder.build();

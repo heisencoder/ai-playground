@@ -23,7 +23,7 @@ describe('sampleLight', () => {
     let previous = sampleLight(light, cellCenter(0), y);
     for (let x = cellCenter(0) + step; x < cellCenter(2); x += step) {
       const value = sampleLight(light, x, y);
-      expect(Math.abs(value - previous)).toBeLessThan(0.04);
+      expect(Math.abs(value - previous)).toBeLessThan(0.06);
       previous = value;
     }
   });

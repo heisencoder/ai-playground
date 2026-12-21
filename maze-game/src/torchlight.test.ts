@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CAMERA_SETBACK } from './camera';
+import { FOG_START } from './falloff';
 import { TORCH_MAX, TORCH_MIN, TORCH_START } from './torch';
 import {
   fireNoise,
@@ -11,71 +11,74 @@ import {
 } from './torchlight';
 import { CELL_SIZE, PERIOD } from './world';
 
-/** From the camera to the wall straight ahead of a player in a closed cell. */
-const FRONT_WALL = CAMERA_SETBACK + CELL_SIZE / 2;
+/** From the player to the walls of the cell the player stands in. */
+const OWN_WALL = CELL_SIZE / 2;
 
 describe('torchLightFor', () => {
-  it('reaches farther and burns no dimmer as the range grows', () => {
+  it('reaches farther and burns brighter as the range grows', () => {
     let previous = torchLightFor(TORCH_MIN);
     for (let range = TORCH_MIN + 0.5; range <= TORCH_MAX; range += 0.5) {
       const torch = torchLightFor(range);
       expect(torch.reach).toBeGreaterThan(previous.reach);
-      expect(torch.fade).toBeGreaterThanOrEqual(previous.fade);
-      expect(torch.power).toBeGreaterThanOrEqual(previous.power);
+      expect(torch.intensity).toBeGreaterThan(previous.intensity);
       previous = torch;
     }
-    expect(torchLightFor(TORCH_START).power).toBe(1);
   });
 
-  it('goes dark one cell past the range, measured from the player', () => {
+  it('goes dark a little over one cell past the range', () => {
     const torch = torchLightFor(3);
-    const edge = 4 * PERIOD + CAMERA_SETBACK;
-    expect(torchBrightness(torch, edge - 0.05)).toBeGreaterThan(0);
-    expect(torchBrightness(torch, edge)).toBe(0);
+    expect(torch.reach).toBeGreaterThan(4 * PERIOD);
+    expect(torch.reach).toBeLessThan(4.5 * PERIOD);
+    expect(torchBrightness(torch, torch.reach - 0.05)).toBeGreaterThan(0);
+    expect(torchBrightness(torch, torch.reach)).toBe(0);
   });
 });
 
 describe('torchBrightness', () => {
-  it('fades with distance', () => {
+  it('falls off with the square of the distance until the fog sets in', () => {
     const torch = torchLightFor(TORCH_START);
-    let previous = torchBrightness(torch, 0.2);
-    for (let distance = 0.6; distance < torch.reach; distance += 0.4) {
-      const light = torchBrightness(torch, distance);
-      expect(light).toBeLessThanOrEqual(previous);
-      previous = light;
+    const near = Math.sqrt(torch.intensity) * 1.1;
+    const far = Math.sqrt(torch.intensity / FOG_START) * 0.99;
+    expect(far).toBeGreaterThan(near);
+    for (const distance of [near, (near + far) / 2, far]) {
+      expect(torchBrightness(torch, distance)).toBeCloseTo(
+        torch.intensity / (distance * distance),
+        10,
+      );
     }
   });
 
-  it('still shows the wall straight ahead when the torch is at its lowest', () => {
+  it('still shows the walls of the own cell when the torch is at its lowest', () => {
     const torch = torchLightFor(TORCH_MIN);
-    const light = torchBrightness(torch, FRONT_WALL);
-    expect(light).toBeGreaterThan(0.25);
+    const light = torchBrightness(torch, OWN_WALL);
+    expect(light).toBeGreaterThan(0.5);
     // Dim, not at full brightness.
-    expect(light).toBeLessThan(0.6);
+    expect(light).toBeLessThan(0.85);
+    // The far wall of the next cell is in the dark.
+    expect(torchBrightness(torch, OWN_WALL + PERIOD)).toBe(0);
   });
 
   it('brings a wall into view gradually as the player steps toward it', () => {
-    // At the lowest range, a wall two cells ahead is out of reach; it
-    // brightens over the whole step toward it instead of popping in.
     const torch = torchLightFor(TORCH_MIN);
     const STEPS = 10;
-    let previous = torchBrightness(torch, FRONT_WALL + PERIOD);
+    let previous = torchBrightness(torch, OWN_WALL + PERIOD);
     expect(previous).toBe(0);
     let largestJump = 0;
     for (let i = 1; i <= STEPS; i++) {
-      const distance = FRONT_WALL + PERIOD * (1 - i / STEPS);
+      const distance = OWN_WALL + PERIOD * (1 - i / STEPS);
       const light = torchBrightness(torch, distance);
       largestJump = Math.max(largestJump, light - previous);
       previous = light;
     }
-    expect(previous).toBeGreaterThan(0.25);
-    expect(largestJump).toBeLessThan(previous / 3);
+    expect(previous).toBeGreaterThan(0.5);
+    expect(largestJump).toBeLessThan(previous / 2);
   });
 
   it('follows the flicker', () => {
     const torch = torchLightFor(TORCH_START);
-    expect(torchBrightness(torch, 2, 0.9)).toBeLessThan(
-      torchBrightness(torch, 2, 1),
+    const distance = torch.reach * 0.6;
+    expect(torchBrightness(torch, distance, 0.9)).toBeLessThan(
+      torchBrightness(torch, distance, 1),
     );
   });
 });

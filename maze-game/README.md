@@ -49,11 +49,14 @@ Features:
 - Details on the walls that vary from maze to maze: moss in several small
   and large patterns, more common toward the south; rare glowing moss that
   lights its own cell a dim yellow, more common toward the north and never
-  near a wall torch; cracks, water stains, cobwebs and the odd set of tally
+  near a wall torch; cracks, water stains, cobwebs in corners and the odd set of tally
   marks.
 - Doorways in some openings, in four styles: a round arch, a square lintel,
-  a pointed arch and a braced timber beam. They are overhead only, so they
-  do not block movement or light.
+  a pointed arch and a braced timber beam. Each has a narrow post down either
+  side to the floor and is set into the brickwork of the wall. They do not
+  block movement or light.
+- Every light fades with the square of the distance, and a black fog
+  swallows it once it is down to about a tenth of full brightness.
 - An automap that draws what you have seen: the corridor ahead as far as the
   torch reaches, the sides of each of those cells, and one cell into each
   side passage. Only walls whose faces have been in view are drawn. Cells
@@ -93,6 +96,7 @@ Individual scripts: `format`, `format:check`, `lint`, `typecheck`, `test`,
 | `src/game.ts`         | Game rules: movement, gems, torch, escaping           |
 | `src/torch.ts`        | Torch range limits and dimming rates                  |
 | `src/walltorch.ts`    | Wall torch placement and their light                  |
+| `src/falloff.ts`      | Inverse-square light falloff and the fog that ends it |
 | `src/lightmap.ts`     | Occluded light maps for fixed lights, with blending   |
 | `src/gemlight.ts`     | Light cast by the remaining gems                      |
 | `src/decor.ts`        | Placement of wall decals, glowing moss and doorways   |
