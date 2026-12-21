@@ -3,6 +3,7 @@ import { restingCamera } from './camera';
 import { createConfetti, updateConfetti } from './confetti';
 import { buildExitLight } from './exitlight';
 import { createGame } from './game';
+import { buildGemLight } from './gemlight';
 import { cellIndex, East, North, South, West, type Direction } from './maze';
 import { PALETTES, pickPalette } from './palette';
 import { createFrameBuffer, renderScene, type Scene } from './renderer';
@@ -29,6 +30,7 @@ function sceneFor(seed: string, overrides: Partial<Scene> = {}): Scene {
     torchRange: TORCH_START,
     wallTorches: state.wallTorches,
     torchLight: buildTorchLight(map, state.wallTorches),
+    gemLight: buildGemLight(state.maze, map, state.gems),
     palette: PALETTES[0],
     time: 1.5,
     ...overrides,
@@ -77,6 +79,7 @@ function corridorScene(): Scene {
     visited: new Uint8Array(maze.width * maze.height),
     wallTorches: [],
     torchLight: buildTorchLight(map, []),
+    gemLight: buildGemLight(maze, map, []),
   };
 }
 
@@ -158,36 +161,48 @@ describe('renderScene', () => {
     expect(centerRed(North)).toBe(0);
   });
 
-  it('lights the whole cell a gem is in, and nothing more', () => {
+  it('casts a dim blue light around a gem that fades with distance', () => {
     const scene = corridorScene();
-    const { maze } = scene;
+    const { maze, map } = scene;
     const gemY = maze.height - 4;
     const fb = createFrameBuffer(WIDTH, HEIGHT);
     // A column just off center, clear of the gem itself.
     const column = WIDTH / 2 + 4;
-    const litRows = (gems: number[]): number[] => {
-      renderScene(fb, { ...scene, torchRange: 0, gems });
-      const rows: number[] = [];
+    /** Floor pixels down that column as [row, red, blue]. */
+    const litRows = (gems: number[]): [number, number, number][] => {
+      const gemLight = buildGemLight(maze, map, gems);
+      renderScene(fb, { ...scene, torchRange: 0, gems, gemLight });
+      const rows: [number, number, number][] = [];
       for (let y = HEIGHT / 2 + 1; y < HEIGHT; y++) {
-        if ((fb.pixels[y * WIDTH + column] & 0xffffff) !== 0) {
-          rows.push(y);
+        const pixel = fb.pixels[y * WIDTH + column];
+        if ((pixel & 0xffffff) !== 0) {
+          rows.push([y, pixel & 0xff, (pixel >> 16) & 0xff]);
         }
       }
       return rows;
     };
-    const without = litRows([]);
-    const withGem = litRows([cellIndex(maze, 0, gemY)]);
-    const extra = withGem.filter((y) => !without.includes(y));
-    expect(extra.length).toBeGreaterThan(0);
-    // The lit rows are one band, separated from the player's own light by
-    // the dark cells in between.
-    expect(extra[extra.length - 1] - extra[0]).toBe(extra.length - 1);
-    expect(extra[extra.length - 1]).toBeLessThan(Math.min(...without) - 1);
-    // A gem one cell farther away lights a different, higher band.
-    const farther = litRows([cellIndex(maze, 0, gemY - 1)]).filter(
-      (y) => !without.includes(y),
+    const without = litRows([]).map(([y]) => y);
+    const extra = litRows([cellIndex(maze, 0, gemY)]).filter(
+      ([y]) => !without.includes(y),
     );
-    expect(farther[farther.length - 1]).toBeLessThan(extra[0]);
+    expect(extra.length).toBeGreaterThan(2);
+    // One band of rows, separated from the player's own light by darkness.
+    const first = extra[0][0];
+    const last = extra[extra.length - 1][0];
+    expect(last - first).toBe(extra.length - 1);
+    expect(last).toBeLessThan(Math.min(...without) - 1);
+    // Blue, and well below the brightness of torch-lit floor.
+    const brightest = Math.max(...extra.map(([, , blue]) => blue));
+    for (const [, red, blue] of extra) {
+      expect(blue).toBeGreaterThan(red);
+    }
+    expect(brightest).toBeGreaterThan(15);
+    expect(brightest).toBeLessThan(70);
+    // It fades toward both ends of the band instead of stopping abruptly.
+    expect(extra[0][2]).toBeLessThan(brightest);
+    expect(extra[extra.length - 1][2]).toBeLessThan(brightest);
+    // With the gem taken, the light is gone.
+    expect(litRows([]).map(([y]) => y)).toEqual(without);
   });
 
   it('keeps the body of a wall torch still while its flame moves', () => {

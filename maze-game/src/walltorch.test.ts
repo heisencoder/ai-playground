@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { createGame } from './game';
 import { East, hasWall, North, South, type Maze } from './maze';
+import { sampleLight } from './lightmap';
 import { createRng } from './rng';
 import { buildMaze, type Opening } from './testing';
 import {
   buildTorchLight,
   hallwayLength,
   placeWallTorches,
-  sampleTorchLight,
   WALL_TORCH_SPACING,
   wallTorchCountFor,
   wallTorchPosition,
@@ -110,7 +110,7 @@ describe('buildTorchLight', () => {
   const torch = { x: 3, y: 0, dir: North } as const;
   const light = buildTorchLight(map, [torch]);
   const at = (x: number, y: number): number =>
-    sampleTorchLight(light, cellCenter(x), cellCenter(y));
+    sampleLight(light, cellCenter(x), cellCenter(y));
 
   it('is brightest in the torch cell and fades over two cells', () => {
     expect(at(3, 0)).toBeGreaterThan(0.9);
@@ -132,8 +132,8 @@ describe('buildTorchLight', () => {
   });
 
   it('is dark outside the maze', () => {
-    expect(sampleTorchLight(light, -1, -1)).toBe(0);
-    expect(sampleTorchLight(light, 1e3, 1e3)).toBe(0);
+    expect(sampleLight(light, -1, -1)).toBe(0);
+    expect(sampleLight(light, 1e3, 1e3)).toBe(0);
   });
 
   it('puts the flame inside the torch cell, next to its wall', () => {

@@ -1,19 +1,17 @@
 import { CAMERA_SETBACK, type CameraPose } from './camera';
 import { sampleExitLight, type ExitLight } from './exitlight';
+import { sampleLight, type LightMap } from './lightmap';
 import type { Maze } from './maze';
 import type { Palette, Rgb } from './palette';
 import { castRay, createRayHit } from './raycaster';
 import { createBrickTexture, TEXTURE_SIZE } from './textures';
 import {
-  sampleTorchLight,
   wallTorchAnchor,
   wallTorchPosition,
-  type TorchLight,
   type WallTorch,
 } from './walltorch';
 import {
   cellAtWorld,
-  cellInteriorAtWorld,
   cellCenter,
   PERIOD,
   tileStart,
@@ -45,7 +43,9 @@ export interface Scene {
   readonly torchRange: number;
   readonly wallTorches: readonly WallTorch[];
   /** Occlusion-aware light from the wall torches. */
-  readonly torchLight: TorchLight;
+  readonly torchLight: LightMap;
+  /** Occlusion-aware light from the gems still in the maze. */
+  readonly gemLight: LightMap;
   readonly palette: Palette;
   /** Seconds since the scene started; drives flicker and animation. */
   readonly time: number;
@@ -83,8 +83,8 @@ const TORCH_FADE_MARGIN = 0.3;
 const WALL_TORCH_TINT: Rgb = [1.15, 0.8, 0.45];
 /** How much of the wall-torch light is lost where the player's is at full. */
 const WALL_TORCH_OVERLAP = 0.6;
-/** Light level in a cell that holds a gem. */
-const GEM_LIGHT = 1;
+/** Color of gem light at the gem, as a multiplier on the surface color. */
+const GEM_LIGHT_TINT: Rgb = [0.14, 0.3, 0.55];
 const FLAME_COLOR: Rgb = [255, 160, 50];
 const FLAME_CORE: Rgb = [255, 244, 180];
 const FLAME_TIP: Rgb = [226, 78, 28];
@@ -167,8 +167,6 @@ interface View {
   /** Distance over which it fades out before that. */
   readonly torchFade: number;
   readonly wallFlicker: number;
-  /** 1 for every cell that holds a gem, which lights that cell. */
-  readonly gemCells: Uint8Array;
 }
 
 function createView(fb: FrameBuffer, scene: Scene): View {
@@ -179,10 +177,6 @@ function createView(fb: FrameBuffer, scene: Scene): View {
   // player, so the reach from the camera is that much longer.
   const torchReach =
     (scene.torchRange + TORCH_REACH_MARGIN) * PERIOD + CAMERA_SETBACK;
-  const gemCells = new Uint8Array(scene.maze.width * scene.maze.height);
-  for (const cell of scene.gems) {
-    gemCells[cell] = 1;
-  }
   return {
     dirX,
     dirY,
@@ -196,19 +190,19 @@ function createView(fb: FrameBuffer, scene: Scene): View {
       TORCH_FADE,
       (scene.torchRange + TORCH_FADE_MARGIN) * PERIOD,
     ),
-    gemCells,
     wallFlicker: wallTorchFlicker(scene.time),
   };
 }
 
 function drawFloorAndCeiling(fb: FrameBuffer, scene: Scene, view: View): void {
   const { width, height, pixels } = fb;
-  const { camera, exitLight, maze, palette, torchLight, visited } = scene;
+  const { camera, exitLight, gemLight, maze, palette, torchLight, visited } =
+    scene;
   for (let y = 0; y < height; y++) {
     const offset = y + 0.5 - view.horizon;
     const isFloor = offset > 0;
     const rowDistance = (EYE_HEIGHT * view.focal) / Math.abs(offset);
-    const torch = lightAt(rowDistance, view);
+    const light = lightAt(rowDistance, view);
     const stepX = (rowDistance * 2 * view.planeX) / width;
     const stepY = (rowDistance * 2 * view.planeY) / width;
     let wx = camera.x + rowDistance * (view.dirX - view.planeX) + stepX / 2;
@@ -237,20 +231,19 @@ function drawFloorAndCeiling(fb: FrameBuffer, scene: Scene, view: View): void {
         g *= checker;
         b *= checker;
       }
-      const lit = cellInteriorAtWorld(maze, wx, wy);
-      const light =
-        lit >= 0 && view.gemCells[lit] !== 0
-          ? Math.max(torch, GEM_LIGHT)
-          : torch;
       const glow = sampleExitLight(exitLight, wx, wy);
       const warm =
-        sampleTorchLight(torchLight, wx, wy) *
+        sampleLight(torchLight, wx, wy) *
         view.wallFlicker *
         (1 - WALL_TORCH_OVERLAP * light);
+      const cool = sampleLight(gemLight, wx, wy);
       pixels[index] = pack(
-        r * (light + WALL_TORCH_TINT[0] * warm) + EXIT_GLOW[0] * glow,
-        g * (light + WALL_TORCH_TINT[1] * warm) + EXIT_GLOW[1] * glow,
-        b * (light + WALL_TORCH_TINT[2] * warm) + EXIT_GLOW[2] * glow,
+        r * (light + WALL_TORCH_TINT[0] * warm + GEM_LIGHT_TINT[0] * cool) +
+          EXIT_GLOW[0] * glow,
+        g * (light + WALL_TORCH_TINT[1] * warm + GEM_LIGHT_TINT[1] * cool) +
+          EXIT_GLOW[1] * glow,
+        b * (light + WALL_TORCH_TINT[2] * warm + GEM_LIGHT_TINT[2] * cool) +
+          EXIT_GLOW[2] * glow,
       );
     }
   }
@@ -302,21 +295,23 @@ function drawWallColumn(
   const nearY = scene.camera.y + rayY * reach;
   const glow = sampleExitLight(scene.exitLight, nearX, nearY);
   const side = rayHit.side === 1 ? SIDE_SHADE : 1;
-  const gemCell = cellInteriorAtWorld(scene.maze, nearX, nearY);
-  const torch = lightAt(distance, view);
-  const light =
-    gemCell >= 0 && view.gemCells[gemCell] !== 0
-      ? Math.max(torch, GEM_LIGHT)
-      : torch;
+  const light = lightAt(distance, view);
   const shade = light * side;
   const warm =
-    sampleTorchLight(scene.torchLight, nearX, nearY) *
+    sampleLight(scene.torchLight, nearX, nearY) *
     view.wallFlicker *
     (1 - WALL_TORCH_OVERLAP * light) *
     side;
-  const wallR = scene.palette.wall[0] * (shade + WALL_TORCH_TINT[0] * warm);
-  const wallG = scene.palette.wall[1] * (shade + WALL_TORCH_TINT[1] * warm);
-  const wallB = scene.palette.wall[2] * (shade + WALL_TORCH_TINT[2] * warm);
+  const cool = sampleLight(scene.gemLight, nearX, nearY) * side;
+  const wallR =
+    scene.palette.wall[0] *
+    (shade + WALL_TORCH_TINT[0] * warm + GEM_LIGHT_TINT[0] * cool);
+  const wallG =
+    scene.palette.wall[1] *
+    (shade + WALL_TORCH_TINT[1] * warm + GEM_LIGHT_TINT[1] * cool);
+  const wallB =
+    scene.palette.wall[2] *
+    (shade + WALL_TORCH_TINT[2] * warm + GEM_LIGHT_TINT[2] * cool);
   const fraction = rayHit.wallPos - Math.floor(rayHit.wallPos);
   const texX = Math.min(TEXTURE_SIZE - 1, Math.floor(fraction * TEXTURE_SIZE));
   for (let y = yStart; y < yEnd; y++) {

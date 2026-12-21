@@ -9,17 +9,9 @@ import {
   type Direction,
   type Maze,
 } from './maze';
-import { castRay, createRayHit } from './raycaster';
+import { buildLightMap, type LightMap } from './lightmap';
 import { type Rng } from './rng';
-import {
-  CELL_SIZE,
-  cellCenter,
-  PERIOD,
-  tileIndexAt,
-  tileStart,
-  TILE_OPEN,
-  type TileMap,
-} from './world';
+import { CELL_SIZE, cellCenter, PERIOD, type TileMap } from './world';
 
 /** A torch mounted on the wall on the `dir` side of cell (x, y). */
 export interface WallTorch {
@@ -132,79 +124,21 @@ export function wallTorchAnchor(torch: WallTorch): { x: number; y: number } {
   return offWall(torch, 0);
 }
 
-/**
- * Precomputed light cast by the wall torches over the whole maze. A sample
- * is lit only when it has a clear line of sight to a flame, so the light
- * never passes through walls.
- */
-export interface TorchLight {
-  readonly columns: number;
-  readonly rows: number;
-  /** Light strength 0..1 per sample, row-major. */
-  readonly data: Float32Array;
-}
-
-/** Light-map samples per world unit. */
-export const TORCH_LIGHT_RESOLUTION = 10;
 /** Light fades to nothing at the far edge of the last cell in range. */
 const LIGHT_RADIUS = (WALL_TORCH_RANGE_CELLS + 1 / 2) * PERIOD;
 
+/** Light cast by the wall torches over the whole maze. */
 export function buildTorchLight(
   map: TileMap,
   torches: readonly WallTorch[],
-): TorchLight {
-  const columns = Math.ceil(tileStart(map.width) * TORCH_LIGHT_RESOLUTION);
-  const rows = Math.ceil(tileStart(map.height) * TORCH_LIGHT_RESOLUTION);
-  const data = new Float32Array(columns * rows);
-  const hit = createRayHit();
-  for (const torch of torches) {
-    const flame = wallTorchPosition(torch);
-    const centerX = cellCenter(torch.x);
-    const centerY = cellCenter(torch.y);
-    const toSample = (coord: number): number =>
-      Math.floor(coord * TORCH_LIGHT_RESOLUTION);
-    const rowEnd = Math.min(rows - 1, toSample(centerY + LIGHT_RADIUS));
-    const columnEnd = Math.min(columns - 1, toSample(centerX + LIGHT_RADIUS));
-    for (
-      let row = Math.max(0, toSample(centerY - LIGHT_RADIUS));
-      row <= rowEnd;
-      row++
-    ) {
-      for (
-        let column = Math.max(0, toSample(centerX - LIGHT_RADIUS));
-        column <= columnEnd;
-        column++
-      ) {
-        const x = (column + 0.5) / TORCH_LIGHT_RESOLUTION;
-        const y = (row + 0.5) / TORCH_LIGHT_RESOLUTION;
-        const dx = x - centerX;
-        const dy = y - centerY;
-        const falloff = 1 - (dx * dx + dy * dy) / (LIGHT_RADIUS * LIGHT_RADIUS);
-        const tile = tileIndexAt(y) * map.width + tileIndexAt(x);
-        if (falloff <= 0 || map.tiles[tile] !== TILE_OPEN) {
-          continue;
-        }
-        // The ray parameter reaches 1 at the flame.
-        castRay(map, x, y, flame.x - x, flame.y - y, hit);
-        if (hit.distance >= 1) {
-          data[row * columns + column] = falloff;
-        }
-      }
-    }
-  }
-  return { columns, rows, data };
-}
-
-/** Wall-torch light (0..1) at a world position; 0 outside the maze. */
-export function sampleTorchLight(
-  light: TorchLight,
-  x: number,
-  y: number,
-): number {
-  const column = Math.floor(x * TORCH_LIGHT_RESOLUTION);
-  const row = Math.floor(y * TORCH_LIGHT_RESOLUTION);
-  if (column < 0 || row < 0 || column >= light.columns || row >= light.rows) {
-    return 0;
-  }
-  return light.data[row * light.columns + column];
+): LightMap {
+  return buildLightMap(
+    map,
+    torches.map((torch) => ({
+      ...wallTorchPosition(torch),
+      centerX: cellCenter(torch.x),
+      centerY: cellCenter(torch.y),
+      radius: LIGHT_RADIUS,
+    })),
+  );
 }

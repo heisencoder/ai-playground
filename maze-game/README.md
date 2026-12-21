@@ -31,8 +31,8 @@ Features:
   `?size=`.
 - Seeded mazes: the URL is updated to `?size=N&seed=...`, so a maze can be
   shared or replayed. Leave the seed blank for a random one.
-- Gems to collect, placed mostly in dead ends. A gem lights the whole cell it
-  is in, and nothing beyond it, until it is picked up.
+- Gems to collect, placed mostly in dead ends. A gem casts a dim blue light
+  that fades out across its own cell, until it is picked up.
 - A torch that dims. It starts by lighting five cells ahead and loses range
   with time and with every step (not with turns); a step into a cell you
   have not visited costs twice as much as one into a cell you have. Each gem
@@ -82,7 +82,9 @@ Individual scripts: `format`, `format:check`, `lint`, `typecheck`, `test`,
 | `src/maze.ts`      | Maze model and generation (depth-first backtracker) |
 | `src/game.ts`      | Game rules: movement, gems, torch, escaping         |
 | `src/torch.ts`     | Torch range limits and dimming rates                |
-| `src/walltorch.ts` | Wall torch placement and their light map            |
+| `src/walltorch.ts` | Wall torch placement and their light                |
+| `src/lightmap.ts`  | Occluded light maps for fixed lights, with blending |
+| `src/gemlight.ts`  | Light cast by the remaining gems                    |
 | `src/world.ts`     | Maps the cell grid to world-space tiles             |
 | `src/raycaster.ts` | Ray/tile intersection                               |
 | `src/renderer.ts`  | Draws walls, floor, ceiling, exit, gems and torches |
