@@ -1,6 +1,12 @@
 import './style.css';
 import { Sound } from './audio';
-import { restingCamera, sampleCamera, type CameraPose } from './camera';
+import {
+  clamp01,
+  easeInOut,
+  restingCamera,
+  sampleCamera,
+  type CameraPose,
+} from './camera';
 import {
   createConfetti,
   drawConfetti,
@@ -37,7 +43,7 @@ import {
   readQuery,
   saveBest,
 } from './settings';
-import { MazeView } from './view3d';
+import { MazeView, type Arrival } from './view3d';
 import { buildTorchLight } from './walltorch';
 import { buildMossLight } from './decor';
 import { buildTileMap, type TileMap } from './world';
@@ -53,6 +59,8 @@ interface Transition {
   readonly event: StepEvent;
   readonly start: number;
   readonly duration: number;
+  /** The cell being walked into, if it had not been visited before. */
+  readonly newCell: number | null;
 }
 
 class App {
@@ -307,10 +315,15 @@ class App {
   }
 
   private perform(action: Action, now: number): void {
+    const before = this.state.visited.slice();
     const event = step(this.state, action);
     if (event === null) {
       return;
     }
+    const entered =
+      event.kind === 'move'
+        ? event.to.y * this.state.maze.width + event.to.x
+        : null;
     this.started = true;
     if (event.collectedGem) {
       this.view.setGemLight(this.buildGemLight());
@@ -319,6 +332,7 @@ class App {
       event,
       start: now,
       duration: event.kind === 'escape' ? ESCAPE_DURATION_MS : STEP_DURATION_MS,
+      newCell: entered !== null && before[entered] === 0 ? entered : null,
     };
     this.playSound(event);
   }
@@ -409,6 +423,18 @@ class App {
     return sampleCamera(event, (now - start) / duration);
   }
 
+  /** How far the floor of a newly entered cell has changed color. */
+  private arrival(now: number): Arrival | null {
+    if (this.transition === null || this.transition.newCell === null) {
+      return null;
+    }
+    const { newCell, start, duration } = this.transition;
+    return {
+      cell: newCell,
+      progress: easeInOut(clamp01((now - start) / duration)),
+    };
+  }
+
   private updateHud(): void {
     this.hudTime.textContent = formatTime(this.elapsedMs);
     this.hudSteps.textContent = String(this.state.steps);
@@ -429,6 +455,7 @@ class App {
     const camera = this.advance(now);
     this.view.render({
       camera,
+      arrival: this.arrival(now),
       gems: this.state.gems,
       visited: this.state.visited,
       torchRange: this.state.torch,

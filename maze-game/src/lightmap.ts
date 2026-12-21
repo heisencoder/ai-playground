@@ -26,7 +26,7 @@ export interface PointLight {
 }
 
 /** Light-map samples per world unit. */
-export const LIGHT_MAP_RESOLUTION = 10;
+export const LIGHT_MAP_RESOLUTION = 20;
 
 /** Where several lights reach the same sample, the brightest one counts. */
 export function buildLightMap(

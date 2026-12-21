@@ -3,10 +3,10 @@ import type { Maze } from './maze';
 import { cellCenter, type TileMap } from './world';
 
 /**
- * Distance from a gem at which its light has faded to nothing: it covers the
- * gem's own cell and spills a little way through any openings.
+ * Distance from a gem at which the fog has swallowed its light: it reaches
+ * across the cells next to the gem's own, where there is an opening.
  */
-const GEM_LIGHT_RADIUS = 0.9;
+const GEM_LIGHT_RADIUS = 1.9;
 
 /** Light cast by the gems still in the maze; rebuilt when one is taken. */
 export function buildGemLight(

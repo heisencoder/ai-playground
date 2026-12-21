@@ -33,8 +33,9 @@ Features:
   `?size=`.
 - Seeded mazes: the URL is updated to `?size=N&seed=...`, so a maze can be
   shared or replayed. Leave the seed blank for a random one.
-- Gems to collect, placed mostly in dead ends. A gem casts a dim blue light
-  that fades out across its own cell, until it is picked up.
+- Gems to collect, placed mostly in dead ends. A gem casts a blue light
+  that fills its own cell and spills into the cells next to it, until it is
+  picked up.
 - A torch that dims. It starts by lighting five cells ahead and loses range
   with time and with every step (not with turns); a step into a cell you
   have not visited costs twice as much as one into a cell you have. Each gem
@@ -43,18 +44,31 @@ Features:
   board's gem density: a quick player who picks up the gems in view gains
   range, and a slow or wandering one ends up in the dark. The HUD shows the
   current range.
-- A few torches mounted on the walls by a stem, with a flickering flame,
-  mostly in long hallways, each lighting two cells around it where there is
-  a clear line of sight. They are spaced so that no two lit areas overlap.
+- Torches mounted on the walls by a stem, with a flickering flame, mostly
+  in long hallways, each lighting two cells around it where there is a
+  clear line of sight. One hangs in the cell where you start; they stand
+  close together near the start and thin out toward the exit, and no two
+  lit areas overlap.
+- Brick walls with relief: every brick is a slightly different size and
+  stands out from the mortar by a slightly different amount, and in the
+  light of a wall torch the bricks cast shadows. The pattern is placed by
+  world position, so it runs unbroken from one cell's wall to the next.
 - Details on the walls that vary from maze to maze: moss in several small
-  and large patterns, more common toward the south; rare glowing moss that
-  lights its own cell a dim yellow, more common toward the north and never
-  near a wall torch; cracks, water stains, cobwebs in corners and the odd set of tally
-  marks.
-- Doorways in some openings, in four styles: a round arch, a square lintel,
-  a pointed arch and a braced timber beam. Each has a narrow post down either
-  side to the floor and is set into the brickwork of the wall. They do not
-  block movement or light.
+  and large shapes, more common toward the south, thicker on some bricks
+  than others and darker in the mortar; rare glowing moss that lights its
+  cell and the ones next to it a dim yellow, more common toward the north
+  and never near a wall torch; cracks that break across bricks and follow
+  the mortar between them; water stains; the odd set of tally marks; and
+  cobwebs strung across top corners, fixed unevenly to both walls, with a
+  faint shadow behind them. No pattern appears twice in the same cell or
+  in cells that touch.
+- Doorways where a corridor leaves a long hallway and at the entrances of
+  dead ends, in four styles: a round arch, a square lintel and a pointed
+  arch of stone blocks, and a braced beam of grained timber. Each has a
+  narrow post down either side to the floor. They do not block movement or
+  light. The exit portal stands inside a stone arch of its own.
+- The floor of a cell you enter for the first time changes to the color of
+  your trail gradually, as you walk in.
 - Every light fades with the square of the distance, and a black fog
   swallows it once it is down to about a tenth of full brightness.
 - An automap that draws what you have seen: the corridor ahead as far as the
@@ -100,13 +114,15 @@ Individual scripts: `format`, `format:check`, `lint`, `typecheck`, `test`,
 | `src/lightmap.ts`     | Occluded light maps for fixed lights, with blending   |
 | `src/gemlight.ts`     | Light cast by the remaining gems                      |
 | `src/decor.ts`        | Placement of wall decals, glowing moss and doorways   |
-| `src/decals.ts`       | Procedural textures for moss, cracks and other marks  |
+| `src/doorframe.ts`    | Doorway shapes and the images their frames come from  |
+| `src/decals.ts`       | Procedural images for moss, stains, marks and cobwebs |
+| `src/raster.ts`       | Line drawing shared by the procedural images          |
 | `src/world.ts`        | Maps the cell grid to world-space tiles               |
 | `src/raycaster.ts`    | Ray/tile intersection, used for lines of sight        |
 | `src/torchlight.ts`   | Brightness and flicker of the player's torch          |
 | `src/lighttexture.ts` | Packs the fixed lights into one image for the shaders |
-| `src/mazegeometry.ts` | Meshes for walls, floor, doorways and torches         |
-| `src/textures.ts`     | Procedural brick texture                              |
+| `src/mazegeometry.ts` | Meshes for walls, floor, doorways, torches, cobwebs   |
+| `src/textures.ts`     | Brick layout, its color and relief, and the cracks    |
 | `src/shaders.ts`      | GLSL for lighting, walls, floor, gems, flames, portal |
 | `src/view3d.ts`       | The three.js scene, camera and per-frame updates      |
 | `src/camera.ts`       | Animation between grid poses                          |

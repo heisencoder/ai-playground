@@ -17,14 +17,22 @@ import {
   UnsignedByteType,
   Vector2,
   Vector3,
+  Vector4,
   WebGLRenderer,
   type BufferGeometry,
   type IUniform,
   type Texture,
 } from 'three';
 import { cameraFocus, type CameraPose } from './camera';
-import { createDecals, DECAL_SIZE } from './decals';
-import { createDoorFrames, type Decor } from './decor';
+import {
+  categoryOf,
+  COBWEB_SIZE,
+  createCobwebs,
+  createDecals,
+  DECAL_SIZE,
+} from './decals';
+import type { Decor } from './decor';
+import { createDoorFrames, DOOR_STYLES, doorOutline } from './doorframe';
 import type { ExitLight } from './exitlight';
 import {
   CHANNEL_EXIT,
@@ -39,6 +47,7 @@ import {
 import type { LightMap } from './lightmap';
 import type { Maze } from './maze';
 import {
+  buildCobwebGeometry,
   buildDoorGeometry,
   buildFlameGeometry,
   buildPortalGeometry,
@@ -49,6 +58,10 @@ import {
 } from './mazegeometry';
 import type { Palette, Rgb } from './palette';
 import {
+  COBWEB_FRAGMENT,
+  COBWEB_VERTEX,
+  DECAL_GROWN,
+  DECAL_PAINTED,
   FLAME_FRAGMENT,
   FLAME_VERTEX,
   GEM_FRAGMENT,
@@ -62,14 +75,20 @@ import {
   WALL_FRAGMENT,
   WALL_VERTEX,
 } from './shaders';
-import { createBrickTexture, TEXTURE_SIZE } from './textures';
+import {
+  BRICK_TEXTURE_HEIGHT,
+  BRICK_TEXTURE_WIDTH,
+  createBrickLayout,
+  createBrickTexture,
+  createCrackLayers,
+} from './textures';
 import {
   mossPulse,
   torchFlicker,
   torchLightFor,
   wallTorchFlicker,
 } from './torchlight';
-import type { WallTorch } from './walltorch';
+import { buildTorchDirections, type WallTorch } from './walltorch';
 import { cellCenter, type TileMap } from './world';
 
 /** Everything about a maze that stays the same while it is played. */
@@ -86,9 +105,19 @@ export interface Level {
   readonly gemLight: LightMap;
 }
 
+/** A cell the player is walking into for the first time. */
+export interface Arrival {
+  /** Index of the cell. */
+  readonly cell: number;
+  /** How far its floor has changed to the color of the trail, 0..1. */
+  readonly progress: number;
+}
+
 /** What changes from one frame to the next. */
 export interface Frame {
   readonly camera: CameraPose;
+  /** The cell being entered for the first time, if any. */
+  readonly arrival?: Arrival | null;
   /** Cell indices of gems still in the maze. */
   readonly gems: ReadonlySet<number>;
   readonly visited: Uint8Array;
@@ -113,7 +142,7 @@ const MAX_ANISOTROPY = 8;
 /** World height the camera rises per unit of head bob. */
 const BOB_HEIGHT = 2;
 /** Texels along each side of a doorway frame image. */
-const FRAME_SIZE = 128;
+const FRAME_SIZE = 256;
 const GEM_RADIUS = 0.13;
 const GEM_STRETCH = 1.4;
 const GEM_HEIGHT = 0.4;
@@ -144,6 +173,29 @@ function toBytes(levels: Float32Array): Uint8Array {
   return bytes;
 }
 
+/** A stack of images of the same size, one per layer. */
+function layeredTexture(
+  layers: readonly Uint8Array[],
+  width: number,
+  height: number,
+  format: typeof RedFormat | typeof RGBAFormat,
+  mipmaps = true,
+): DataArrayTexture {
+  const size = layers[0].length;
+  const texels = new Uint8Array(size * layers.length);
+  layers.forEach((layer, index) => {
+    texels.set(layer, index * size);
+  });
+  const texture = new DataArrayTexture(texels, width, height, layers.length);
+  texture.format = format;
+  texture.type = UnsignedByteType;
+  texture.magFilter = LinearFilter;
+  texture.minFilter = mipmaps ? LinearMipmapLinearFilter : LinearFilter;
+  texture.generateMipmaps = mipmaps;
+  texture.needsUpdate = true;
+  return texture;
+}
+
 /** Draws the first-person view of a maze with WebGL. */
 export class MazeView {
   private readonly renderer: WebGLRenderer;
@@ -151,9 +203,12 @@ export class MazeView {
   private readonly camera = new PerspectiveCamera(60, 1, NEAR, FAR);
   private readonly brick: DataTexture;
   private readonly decals: DataArrayTexture;
+  private readonly cracks: DataArrayTexture;
+  private readonly cobwebs: DataArrayTexture;
   private readonly frames: DataArrayTexture;
-  private readonly decalColors: Vector3[];
-  private readonly decalGlow: number[];
+  private readonly decalColors: Vector4[];
+  private readonly decalDraw: number[];
+  private readonly frameLengths: number[];
   private readonly gemGeometry = new OctahedronGeometry(GEM_RADIUS);
   private readonly gemMaterial: ShaderMaterial;
   /** Uniforms shared by every lit material. */
@@ -181,11 +236,12 @@ export class MazeView {
     this.renderer.outputColorSpace = LinearSRGBColorSpace;
     this.renderer.setClearColor(0x000000);
 
+    const layout = createBrickLayout();
     this.brick = new DataTexture(
-      toBytes(createBrickTexture()),
-      TEXTURE_SIZE,
-      TEXTURE_SIZE,
-      RedFormat,
+      createBrickTexture(layout),
+      BRICK_TEXTURE_WIDTH,
+      BRICK_TEXTURE_HEIGHT,
+      RGBAFormat,
       UnsignedByteType,
     );
     this.brick.wrapS = RepeatWrapping;
@@ -200,42 +256,50 @@ export class MazeView {
     this.brick.needsUpdate = true;
 
     const decals = createDecals();
-    const layer = DECAL_SIZE * DECAL_SIZE;
-    const texels = new Uint8Array(layer * decals.length);
-    decals.forEach((decal, kind) => {
-      texels.set(toBytes(decal.alpha), kind * layer);
-    });
-    this.decals = new DataArrayTexture(
-      texels,
+    this.decals = layeredTexture(
+      decals.map((decal) => toBytes(decal.alpha)),
       DECAL_SIZE,
       DECAL_SIZE,
-      decals.length,
+      RedFormat,
     );
-    this.decals.format = RedFormat;
-    this.decals.type = UnsignedByteType;
-    this.decals.magFilter = LinearFilter;
-    this.decals.minFilter = LinearMipmapLinearFilter;
-    this.decals.generateMipmaps = true;
-    this.decals.needsUpdate = true;
-    const frames = createDoorFrames(FRAME_SIZE);
-    const frameTexels = new Uint8Array(FRAME_SIZE * FRAME_SIZE * frames.length);
-    frames.forEach((frame, style) => {
-      frameTexels.set(toBytes(frame), style * FRAME_SIZE * FRAME_SIZE);
-    });
-    this.frames = new DataArrayTexture(
-      frameTexels,
+    this.cracks = layeredTexture(
+      createCrackLayers(layout).map(toBytes),
+      BRICK_TEXTURE_WIDTH,
+      BRICK_TEXTURE_HEIGHT,
+      RedFormat,
+    );
+    this.cracks.wrapS = RepeatWrapping;
+    this.cobwebs = layeredTexture(
+      createCobwebs().map(toBytes),
+      COBWEB_SIZE,
+      COBWEB_SIZE,
+      RedFormat,
+    );
+    this.frames = layeredTexture(
+      createDoorFrames(FRAME_SIZE),
       FRAME_SIZE,
       FRAME_SIZE,
-      frames.length,
+      RGBAFormat,
+      false,
     );
-    this.frames.format = RedFormat;
-    this.frames.type = UnsignedByteType;
-    this.frames.magFilter = LinearFilter;
-    this.frames.minFilter = LinearFilter;
-    this.frames.needsUpdate = true;
 
-    this.decalColors = decals.map((decal) => colorVector(decal.color));
-    this.decalGlow = decals.map((decal) => decal.emissive);
+    this.decalColors = decals.map((decal) => {
+      const { x, y, z } = colorVector(decal.color);
+      return new Vector4(x, y, z, decal.emissive);
+    });
+    this.decalDraw = decals.map((decal, kind) => {
+      if (decal.crackLayer >= 0) {
+        return decal.crackLayer;
+      }
+      const category = categoryOf(kind);
+      return category === 'moss' || category === 'glowMoss'
+        ? DECAL_GROWN
+        : DECAL_PAINTED;
+    });
+    this.frameLengths = [0];
+    for (const style of DOOR_STYLES) {
+      this.frameLengths[style] = doorOutline(style).length;
+    }
 
     this.gemMaterial = new ShaderMaterial({
       uniforms: this.lighting,
@@ -275,6 +339,23 @@ export class MazeView {
     this.lighting.uLight.value = light;
     this.lighting.uLightSize.value.set(image.worldWidth, image.worldHeight);
 
+    const directions = new DataTexture(
+      buildTorchDirections(level.torchLight, wallTorches),
+      level.torchLight.columns,
+      level.torchLight.rows,
+      RGBAFormat,
+      UnsignedByteType,
+    );
+    directions.magFilter = LinearFilter;
+    directions.minFilter = LinearFilter;
+    directions.needsUpdate = true;
+    this.own(directions);
+    const brickUniforms = {
+      uBrick: { value: this.brick },
+      uTorchDirection: { value: directions },
+      uWallColor: { value: colorVector(palette.wall) },
+    };
+
     const visited = new DataTexture(
       new Uint8Array(maze.width * maze.height),
       maze.width,
@@ -311,11 +392,11 @@ export class MazeView {
     add(
       buildWallGeometry(maze, map, decor),
       lit(WALL_VERTEX, WALL_FRAGMENT, {
-        uBrick: { value: this.brick },
+        ...brickUniforms,
         uDecals: { value: this.decals },
+        uCracks: { value: this.cracks },
         uDecalColor: { value: this.decalColors },
-        uDecalGlow: { value: this.decalGlow },
-        uWallColor: { value: colorVector(palette.wall) },
+        uDecalDraw: { value: this.decalDraw },
       }),
     );
     const slabUniforms = (color: Rgb): Record<string, IUniform> => ({
@@ -335,9 +416,9 @@ export class MazeView {
       lit(SLAB_VERTEX, SLAB_FRAGMENT, slabUniforms(palette.ceiling)),
     );
     const solidUniforms = {
-      uBrick: { value: this.brick },
+      ...brickUniforms,
       uFrames: { value: this.frames },
-      uWallColor: { value: colorVector(palette.wall) },
+      uFrameLength: { value: this.frameLengths },
     };
     add(
       buildDoorGeometry(maze, decor, palette.wall),
@@ -357,6 +438,14 @@ export class MazeView {
         }),
       ),
     );
+    // Drawn after the walls they hang in front of, and blended over them.
+    const cobwebs = lit(COBWEB_VERTEX, COBWEB_FRAGMENT, {
+      uCobwebs: { value: this.cobwebs },
+    });
+    cobwebs.transparent = true;
+    cobwebs.depthWrite = false;
+    cobwebs.side = DoubleSide;
+    add(buildCobwebGeometry(maze, decor), cobwebs);
     const flames = add(
       buildFlameGeometry(wallTorches),
       this.own(
@@ -421,7 +510,12 @@ export class MazeView {
       const texels = this.visitedTexture.image.data as Uint8Array;
       let changed = false;
       for (let i = 0; i < texels.length; i++) {
-        const value = frame.visited[i] === 0 ? 0 : BYTE_MAX;
+        const value =
+          i === frame.arrival?.cell
+            ? Math.round(frame.arrival.progress * BYTE_MAX)
+            : frame.visited[i] === 0
+              ? 0
+              : BYTE_MAX;
         if (texels[i] !== value) {
           texels[i] = value;
           changed = true;
