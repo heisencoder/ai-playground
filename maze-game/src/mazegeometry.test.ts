@@ -13,6 +13,8 @@ import { createGame } from './game';
 import { East, North, South, West, type Maze } from './maze';
 import {
   buildCobwebGeometry,
+  COBWEB_SHADOW_PLAYER,
+  COBWEB_SHADOW_TORCH,
   buildDoorGeometry,
   buildFlameGeometry,
   buildPortalGeometry,
@@ -407,6 +409,9 @@ describe('buildDoorGeometry', () => {
   });
 });
 
+/** Three triangles of web, and the same again for each of four shadows. */
+const WEB_VERTICES = 9 * 5;
+
 describe('buildCobwebGeometry', () => {
   it('builds nothing without cobwebs', () => {
     const maze = corridor();
@@ -414,7 +419,7 @@ describe('buildCobwebGeometry', () => {
     expect(geometry.getAttribute('position').count).toBe(0);
   });
 
-  it('strings each web across its corner, with a shadow on both walls', () => {
+  it('strings each web across its corner, clear of the walls in the middle', () => {
     const maze = corridor();
     const decor = emptyDecor(maze);
     // On the west wall of the dead end at the top, in its north corner.
@@ -426,16 +431,12 @@ describe('buildCobwebGeometry', () => {
     const geometry = buildCobwebGeometry(maze, decor);
     const positions = values(geometry, 'position');
     const shadows = values(geometry, 'shadow');
-    const layers = values(geometry, 'layer');
-    const uvs = values(geometry, 'uv');
-    // Three triangles of web meeting at its middle, and two of shadow.
-    expect(positions).toHaveLength(15);
-    expect(shadows.filter(([shadow]) => shadow === 0)).toHaveLength(9);
-    for (const [layer] of layers) {
+    expect(positions).toHaveLength(WEB_VERTICES);
+    for (const [layer] of values(geometry, 'layer')) {
       expect(layer).toBe(1);
       expect(layer).toBeLessThan(COBWEB_LAYERS);
     }
-    for (const [u, v] of uvs) {
+    for (const [u, v] of values(geometry, 'uv')) {
       expect(u).toBeGreaterThanOrEqual(0);
       expect(u).toBeLessThanOrEqual(1);
       expect(v).toBeGreaterThanOrEqual(0);
@@ -454,13 +455,11 @@ describe('buildCobwebGeometry', () => {
       expect(z).toBeLessThan(northWall + CELL_SIZE / 2);
       expect(y).toBeGreaterThan(WALL_HEIGHT / 2);
       expect(y).toBeLessThan(WALL_HEIGHT);
-      const nearWest = x - westWall < 0.01;
-      const nearNorth = z - northWall < 0.01;
-      if (shadows[index][0] === 1) {
-        // A shadow lies flat against one wall or the other.
-        expect(nearWest || nearNorth).toBe(true);
+      if (shadows[index][0] !== 0) {
         return;
       }
+      const nearWest = x - westWall < 0.01;
+      const nearNorth = z - northWall < 0.01;
       onWest += nearWest ? 1 : 0;
       onNorth += nearNorth ? 1 : 0;
       hanging += nearWest || nearNorth ? 0 : 1;
@@ -471,12 +470,56 @@ describe('buildCobwebGeometry', () => {
     expect(hanging).toBe(3);
   });
 
+  it('follows each web with a copy for its shadow on each wall, in each light', () => {
+    const maze = corridor();
+    const decor = emptyDecor(maze);
+    decor.walls[decorIndex(maze, 0, 0, West)] = patternsOf('cobweb')[0];
+    const geometry = buildCobwebGeometry(maze, decor);
+    const positions = values(geometry, 'position');
+    const normals = values(geometry, 'normal');
+    const shadows = values(geometry, 'shadow');
+    const planes = values(geometry, 'plane');
+    const anchors = values(geometry, 'anchor');
+    const web = positions.slice(0, 9);
+    const copies = new Set<string>();
+    for (let start = 9; start < positions.length; start += 9) {
+      // The same points as the web: the shader moves them onto the wall.
+      expect(positions.slice(start, start + 9)).toEqual(web);
+      const [source] = shadows[start];
+      const normal = normals[start];
+      expect([COBWEB_SHADOW_PLAYER, COBWEB_SHADOW_TORCH]).toContain(source);
+      for (let i = start; i < start + 9; i++) {
+        expect(shadows[i][0]).toBe(source);
+        expect(normals[i]).toEqual(normal);
+        expect(planes[i][0]).toBe(planes[start][0]);
+        // The middle of the web, where its light is looked up.
+        expect(anchors[i]).toEqual(web[2]);
+        // The wall is behind every point of the web.
+        const out = normal[0] * positions[i][0] + normal[2] * positions[i][2];
+        expect(out - planes[i][0]).toBeGreaterThanOrEqual(-1e-6);
+        expect(out - planes[i][0]).toBeLessThan(CELL_SIZE / 2);
+      }
+      copies.add(`${source}:${normal.join(',')}`);
+    }
+    // The west wall faces east and the north wall faces south.
+    expect([...copies].sort()).toEqual(
+      [
+        `${COBWEB_SHADOW_PLAYER}:0,0,1`,
+        `${COBWEB_SHADOW_PLAYER}:1,0,0`,
+        `${COBWEB_SHADOW_TORCH}:0,0,1`,
+        `${COBWEB_SHADOW_TORCH}:1,0,0`,
+      ].sort(),
+    );
+  });
+
   it('builds a web for every cobweb of a generated maze', () => {
     const { maze, decor } = createGame({ width: 16, height: 16, seed: 'web' });
     const webs = cobwebsOf(maze, decor);
     expect(webs.length).toBeGreaterThan(0);
     const geometry = buildCobwebGeometry(maze, decor);
-    expect(geometry.getAttribute('position').count).toBe(webs.length * 15);
+    expect(geometry.getAttribute('position').count).toBe(
+      webs.length * WEB_VERTICES,
+    );
   });
 });
 

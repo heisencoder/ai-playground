@@ -59,8 +59,9 @@ Features:
   cell and the ones next to it a dim yellow, more common toward the north
   and never near a wall torch; cracks that break across bricks and follow
   the mortar between them; water stains; the odd set of tally marks; and
-  cobwebs strung across top corners, fixed unevenly to both walls, with a
-  faint shadow behind them. No pattern appears twice in the same cell or
+  cobwebs strung across top corners, fixed unevenly to both walls. A web
+  casts a shadow only in real light, your torch's or a wall torch's, thrown
+  away from that light, and the shadow shifts as the light flickers. No pattern appears twice in the same cell or
   in cells that touch.
 - Doorways where a corridor leaves a long hallway and at the entrances of
   dead ends, in four styles: a round arch, a square lintel and a pointed

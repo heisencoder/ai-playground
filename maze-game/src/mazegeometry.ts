@@ -700,15 +700,20 @@ const COBWEB_DROP = 0.4;
 const COBWEB_SAG = 0.3;
 /** Gap between a web or its shadow and the walls, to keep them apart. */
 const COBWEB_GAP = 0.004;
-/** How far a web's shadow falls from the web, along the wall and down. */
-const COBWEB_SHADOW_SHIFT = 0.025;
+/** Values of `shadow` for a web's shadow in each kind of light. */
+export const COBWEB_SHADOW_PLAYER = 1;
+export const COBWEB_SHADOW_TORCH = 2;
 
 /**
  * The cobwebs: each is strung across a top corner of its cell, from one
  * wall to the other and down the corner, with its middle hanging in toward
- * the corner. On each of the two walls behind it lies its shadow.
- * Attributes: `uv` into the web's image, `layer`, which image, and
- * `shadow`, 1 for the shadows and 0 for the web itself.
+ * the corner. Attributes: `uv` into the web's image; `layer`, which image;
+ * `shadow`, 0 for the web itself; `anchor`, the middle of the web; and
+ * `plane`. Each web is followed by copies of itself that the shader
+ * flattens into its shadows: one for each of the two walls behind it and
+ * for each kind of light, the player's torch and the wall torches. On
+ * those `shadow` names the light, `normal` is the wall's, pointing into
+ * the cell, and `plane` is where the wall is along that normal.
  */
 export function buildCobwebGeometry(maze: Maze, decor: Decor): BufferGeometry {
   const builder = new MeshBuilder();
@@ -747,6 +752,8 @@ export function buildCobwebGeometry(maze: Maze, decor: Decor): BufferGeometry {
     const web = {
       layer: [[variant], [variant], [variant]],
       shadow: [[0], [0], [0]],
+      anchor: [hub, hub, hub],
+      plane: [[0], [0], [0]],
     };
     builder.triangle([onA, onB, hub], outward, {
       uv: [uvA, uvB, hubUv],
@@ -760,22 +767,38 @@ export function buildCobwebGeometry(maze: Maze, decor: Decor): BufferGeometry {
       uv: [uvC, uvA, hubUv],
       ...web,
     });
-    // The shadows: the web seen flat against each wall, moved a little
-    // along the wall and down.
-    const shade = { layer: web.layer, shadow: [[1], [1], [1]] };
-    const moved = (point: Vec3, along: Vec3): Vec3 => [
-      point[0] + along[0] * COBWEB_SHADOW_SHIFT,
-      point[1] - COBWEB_SHADOW_SHIFT,
-      point[2] + along[2] * COBWEB_SHADOW_SHIFT,
+    // The shadows: the web again, for each wall behind it and each kind
+    // of light. The shader moves every point to where the light throws
+    // its shadow on that wall.
+    const triangles: [[Vec3, Vec3, Vec3], number[][]][] = [
+      [
+        [onA, onB, hub],
+        [uvA, uvB, hubUv],
+      ],
+      [
+        [onB, down, hub],
+        [uvB, uvC, hubUv],
+      ],
+      [
+        [down, onA, hub],
+        [uvC, uvA, hubUv],
+      ],
     ];
-    builder.triangle([moved(peak, a), moved(onA, a), moved(down, a)], b, {
-      uv: [uvB, uvA, uvC],
-      ...shade,
-    });
-    builder.triangle([moved(peak, b), moved(onB, b), moved(down, b)], a, {
-      uv: [uvA, uvB, uvC],
-      ...shade,
-    });
+    for (const wall of [a, b]) {
+      // The wall is the plane through the corner that `wall` points out of.
+      const plane = wall[0] * px + wall[2] * pz;
+      for (const source of [COBWEB_SHADOW_PLAYER, COBWEB_SHADOW_TORCH]) {
+        for (const [corners, uv] of triangles) {
+          builder.triangle(corners, wall, {
+            uv,
+            layer: web.layer,
+            shadow: [[source], [source], [source]],
+            anchor: [hub, hub, hub],
+            plane: [[plane], [plane], [plane]],
+          });
+        }
+      }
+    }
   }
   return builder.build();
 }
