@@ -1,0 +1,325 @@
+import type { BufferGeometry } from 'three';
+import { describe, expect, it } from 'vitest';
+import { DECAL_MOSS_PATCH } from './decals';
+import {
+  DECAL_FLIP,
+  decorIndex,
+  DOOR_STYLES,
+  doorClearance,
+  emptyDecor,
+} from './decor';
+import { createGame } from './game';
+import { East, North, South, West, type Maze } from './maze';
+import {
+  buildDoorGeometry,
+  buildFlameGeometry,
+  buildPortalGeometry,
+  buildSlabGeometry,
+  buildTorchBodyGeometry,
+  buildWallGeometry,
+  HANDLE_TOP,
+  WALL_HEIGHT,
+} from './mazegeometry';
+import { PALETTES } from './palette';
+import { buildMaze, type Opening } from './testing';
+import { wallTorchAnchor, wallTorchPosition } from './walltorch';
+import {
+  buildTileMap,
+  cellCenter,
+  CELL_SIZE,
+  tileStart,
+  WALL_THICKNESS,
+} from './world';
+
+/** A corridor of three cells running north from the start. */
+const CORRIDOR: Opening[] = [
+  [0, 2, North],
+  [0, 1, North],
+];
+
+function corridor(): Maze {
+  return buildMaze(2, 3, CORRIDOR, { x: 0, y: 2 }, { x: 1, y: 0 });
+}
+
+interface Face {
+  readonly corners: number[][];
+  readonly normal: number[];
+  readonly center: number[];
+}
+
+function values(geometry: BufferGeometry, name: string): number[][] {
+  const attribute = geometry.getAttribute(name);
+  const out: number[][] = [];
+  for (let i = 0; i < attribute.count; i++) {
+    const value: number[] = [];
+    for (let k = 0; k < attribute.itemSize; k++) {
+      value.push(attribute.getComponent(i, k));
+    }
+    out.push(value);
+  }
+  return out;
+}
+
+/** The quads of a geometry, four vertices each. */
+function faces(geometry: BufferGeometry): Face[] {
+  const positions = values(geometry, 'position');
+  const normals = values(geometry, 'normal');
+  const out: Face[] = [];
+  for (let i = 0; i < positions.length; i += 4) {
+    const corners = positions.slice(i, i + 4);
+    out.push({
+      corners,
+      normal: normals[i],
+      center: [0, 1, 2].map(
+        (axis) => corners.reduce((sum, c) => sum + c[axis], 0) / 4,
+      ),
+    });
+  }
+  return out;
+}
+
+/** Checks that every triangle is wound to face the way its normal points. */
+function expectOutwardWinding(geometry: BufferGeometry): void {
+  const positions = values(geometry, 'position');
+  const normals = values(geometry, 'normal');
+  const index = geometry.getIndex();
+  expect(index).not.toBeNull();
+  const indices = Array.from(index?.array ?? []);
+  for (let i = 0; i < indices.length; i += 3) {
+    const [a, b, c] = [0, 1, 2].map((k) => positions[indices[i + k]]);
+    const ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+    const ac = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+    const facing = [
+      ab[1] * ac[2] - ab[2] * ac[1],
+      ab[2] * ac[0] - ab[0] * ac[2],
+      ab[0] * ac[1] - ab[1] * ac[0],
+    ];
+    const normal = normals[indices[i]];
+    const agreement =
+      facing[0] * normal[0] + facing[1] * normal[1] + facing[2] * normal[2];
+    expect(agreement).toBeGreaterThanOrEqual(0);
+  }
+}
+
+describe('buildWallGeometry', () => {
+  const maze = corridor();
+  const map = buildTileMap(maze);
+
+  it('has a face on every wall around open floor, facing into it', () => {
+    const geometry = buildWallGeometry(maze, map, emptyDecor(maze));
+    const all = faces(geometry);
+    expectOutwardWinding(geometry);
+    for (const face of all) {
+      // Full height, upright, and with open floor just in front.
+      const heights = face.corners.map((corner) => corner[1]).sort();
+      expect(heights).toEqual([0, 0, WALL_HEIGHT, WALL_HEIGHT]);
+      expect(face.normal[1]).toBe(0);
+    }
+    // The east wall of the start cell faces west, into the cell.
+    const eastWall = all.filter(
+      (face) =>
+        Math.abs(face.center[0] - tileStart(2)) < 1e-6 &&
+        Math.abs(face.center[2] - cellCenter(2)) < 1e-6,
+    );
+    expect(eastWall).toHaveLength(1);
+    expect(eastWall[0].normal).toEqual([-1, 0, 0]);
+    // The closed-off cell (1, 2) is walled on all four sides.
+    const inRoom = all.filter(
+      (face) =>
+        Math.abs(face.center[0] - cellCenter(1)) <= CELL_SIZE / 2 + 1e-6 &&
+        Math.abs(face.center[2] - cellCenter(2)) <= CELL_SIZE / 2 + 1e-6 &&
+        Math.abs(
+          (face.center[0] - cellCenter(1)) * face.normal[0] +
+            (face.center[2] - cellCenter(2)) * face.normal[2] +
+            CELL_SIZE / 2,
+        ) < 1e-6,
+    );
+    expect(inRoom).toHaveLength(4);
+  });
+
+  it('leaves the exit open for the portal', () => {
+    const geometry = buildWallGeometry(maze, map, emptyDecor(maze));
+    const exitX = cellCenter(maze.exit.x);
+    const blocking = faces(geometry).filter(
+      (face) =>
+        Math.abs(face.center[0] - exitX) < 1e-6 &&
+        Math.abs(face.center[2] - WALL_THICKNESS) < 1e-6,
+    );
+    expect(blocking).toHaveLength(0);
+    const portal = faces(buildPortalGeometry(maze));
+    expect(portal).toHaveLength(1);
+    expect(portal[0].center[0]).toBeCloseTo(exitX);
+    expect(portal[0].center[2]).toBeCloseTo(WALL_THICKNESS);
+    expect(portal[0].normal).toEqual([0, 0, 1]);
+  });
+
+  it('marks only the face a decal is on', () => {
+    const decor = emptyDecor(maze);
+    decor.walls[decorIndex(maze, 0, 2, West)] = DECAL_MOSS_PATCH;
+    decor.walls[decorIndex(maze, 0, 1, East)] = DECAL_MOSS_PATCH | DECAL_FLIP;
+    const geometry = buildWallGeometry(maze, map, decor);
+    const all = faces(geometry);
+    const kinds = values(geometry, 'decal');
+    const across = values(geometry, 'decalUv');
+    const marked: number[] = [];
+    all.forEach((_, index) => {
+      if (kinds[index * 4][0] !== 0) {
+        marked.push(index);
+      }
+    });
+    expect(marked).toHaveLength(2);
+    for (const index of marked) {
+      expect(kinds[index * 4][0]).toBe(DECAL_MOSS_PATCH);
+      const us = across.slice(index * 4, index * 4 + 4).map((uv) => uv[0]);
+      expect(Math.min(...us)).toBeCloseTo(0);
+      expect(Math.max(...us)).toBeCloseTo(1);
+    }
+    const [west, east] = marked
+      .map((index) => ({ face: all[index], index }))
+      .sort((a, b) => a.face.center[0] - b.face.center[0]);
+    // The west wall of cell (0, 2) faces east; the east wall of (0, 1), west.
+    expect(west.face.normal).toEqual([1, 0, 0]);
+    expect(west.face.center[2]).toBeCloseTo(cellCenter(2));
+    expect(east.face.normal).toEqual([-1, 0, 0]);
+    expect(east.face.center[2]).toBeCloseTo(cellCenter(1));
+    // A flipped decal runs the other way along the wall.
+    const southEnd = (index: number): number => {
+      const corner = all[index].corners.findIndex(
+        (c) => Math.abs(c[2] - tileStart(index === west.index ? 6 : 4)) < 1e-6,
+      );
+      return across[index * 4 + corner][0];
+    };
+    expect(southEnd(west.index)).toBeCloseTo(1);
+    expect(southEnd(east.index)).toBeCloseTo(0);
+  });
+});
+
+describe('buildSlabGeometry', () => {
+  it('covers the maze, the floor facing up and the ceiling down', () => {
+    const map = buildTileMap(corridor());
+    const floor = buildSlabGeometry(map, 0, true);
+    const ceiling = buildSlabGeometry(map, WALL_HEIGHT, false);
+    expectOutwardWinding(floor);
+    expectOutwardWinding(ceiling);
+    expect(faces(floor)[0].normal).toEqual([0, 1, 0]);
+    expect(faces(ceiling)[0].normal).toEqual([0, -1, 0]);
+    floor.computeBoundingBox();
+    expect(floor.boundingBox?.max.x).toBeCloseTo(tileStart(map.width));
+    expect(floor.boundingBox?.max.z).toBeCloseTo(tileStart(map.height));
+    expect(faces(ceiling)[0].center[1]).toBe(WALL_HEIGHT);
+  });
+});
+
+describe('buildDoorGeometry', () => {
+  const maze = corridor();
+
+  it('builds nothing without doorways', () => {
+    const geometry = buildDoorGeometry(maze, emptyDecor(maze), [1, 2, 3]);
+    expect(geometry.getAttribute('position').count).toBe(0);
+  });
+
+  it('keeps every frame overhead and inside its opening', () => {
+    for (const style of DOOR_STYLES) {
+      const decor = emptyDecor(maze);
+      decor.doors[decorIndex(maze, 0, 2, North)] = style;
+      decor.doors[decorIndex(maze, 0, 1, South)] = style;
+      const geometry = buildDoorGeometry(maze, decor, PALETTES[0].wall);
+      expectOutwardWinding(geometry);
+      const x0 = tileStart(1);
+      const z0 = tileStart(4);
+      const positions = values(geometry, 'position');
+      expect(positions.length).toBeGreaterThan(0);
+      for (const [x, y, z] of positions) {
+        expect(x).toBeGreaterThanOrEqual(x0 - 1e-6);
+        expect(x).toBeLessThanOrEqual(x0 + CELL_SIZE + 1e-6);
+        expect(z).toBeGreaterThanOrEqual(z0 - 1e-6);
+        expect(z).toBeLessThanOrEqual(z0 + WALL_THICKNESS + 1e-6);
+        // Nothing hangs below the clearance of the style at that point,
+        // which is always above eye level.
+        const clearance = doorClearance(style, (x - x0) / CELL_SIZE);
+        expect(y).toBeGreaterThanOrEqual(clearance - 1e-3);
+        expect(y).toBeGreaterThan(0.5);
+        expect(y).toBeLessThanOrEqual(WALL_HEIGHT);
+      }
+      // Faces look out of both ends of the passage and down from the top.
+      const normals = faces(geometry).map((face) => face.normal);
+      expect(normals.some((n) => n[2] === -1)).toBe(true);
+      expect(normals.some((n) => n[2] === 1)).toBe(true);
+      expect(normals.some((n) => n[1] < -0.3)).toBe(true);
+      expect(normals.every((n) => n[1] <= 0)).toBe(true);
+    }
+  });
+
+  it('builds a frame once for an opening recorded from both sides', () => {
+    const one = emptyDecor(maze);
+    one.doors[decorIndex(maze, 0, 1, South)] = DOOR_STYLES[0];
+    const both = emptyDecor(maze);
+    both.doors[decorIndex(maze, 0, 1, South)] = DOOR_STYLES[0];
+    both.doors[decorIndex(maze, 0, 2, North)] = DOOR_STYLES[0];
+    const count = (decor: typeof one): number =>
+      buildDoorGeometry(maze, decor, PALETTES[0].wall).getAttribute('position')
+        .count;
+    expect(count(both)).toBe(count(one));
+    expect(count(one)).toBeGreaterThan(0);
+  });
+
+  it('builds a frame for every doorway of a generated maze', () => {
+    const { maze: big, decor } = createGame({
+      width: 12,
+      height: 12,
+      seed: 'doors',
+    });
+    let doorways = 0;
+    for (let y = 0; y < big.height; y++) {
+      for (let x = 0; x < big.width; x++) {
+        for (const dir of [East, South]) {
+          if (decor.doors[decorIndex(big, x, y, dir)] !== 0) {
+            doorways++;
+          }
+        }
+      }
+    }
+    expect(doorways).toBeGreaterThan(0);
+    const geometry = buildDoorGeometry(big, decor, PALETTES[0].wall);
+    const perDoorway = geometry.getAttribute('position').count / doorways;
+    expect(Number.isInteger(perDoorway)).toBe(true);
+    expect(perDoorway).toBeGreaterThan(0);
+  });
+});
+
+describe('wall torches', () => {
+  const torch = { x: 0, y: 1, dir: West } as const;
+
+  it('have a fixed body running from the wall up to the flame', () => {
+    const geometry = buildTorchBodyGeometry([torch]);
+    expectOutwardWinding(geometry);
+    geometry.computeBoundingBox();
+    const box = geometry.boundingBox;
+    const anchor = wallTorchAnchor(torch);
+    const body = wallTorchPosition(torch);
+    expect(box?.min.x).toBeCloseTo(anchor.x, 1);
+    expect(box?.max.x).toBeGreaterThan(body.x);
+    expect(box?.max.x).toBeLessThan(body.x + 0.05);
+    expect(box?.max.y).toBeCloseTo(HANDLE_TOP);
+    expect(box?.min.y).toBeGreaterThan(0.4);
+    expect((box?.min.z ?? 0) + (box?.max.z ?? 0)).toBeCloseTo(2 * body.y);
+  });
+
+  it('have one flame quad each, anchored at the top of the handle', () => {
+    const other = { x: 1, y: 2, dir: North } as const;
+    const geometry = buildFlameGeometry([torch, other]);
+    const positions = values(geometry, 'position');
+    const corners = values(geometry, 'corner');
+    const phases = values(geometry, 'phase');
+    expect(positions).toHaveLength(8);
+    const body = wallTorchPosition(torch);
+    for (let i = 0; i < 4; i++) {
+      expect(positions[i][0]).toBeCloseTo(body.x);
+      expect(positions[i][1]).toBeCloseTo(HANDLE_TOP);
+      expect(positions[i][2]).toBeCloseTo(body.y);
+    }
+    expect(new Set(corners.slice(0, 4).map(String)).size).toBe(4);
+    // Each flame flickers to its own rhythm.
+    expect(phases[0][0]).not.toBe(phases[4][0]);
+  });
+});

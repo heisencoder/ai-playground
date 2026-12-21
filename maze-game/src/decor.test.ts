@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { restingCamera } from './camera';
 import {
   createDecals,
   DECAL_COUNT,
   DECAL_CRACK_LONG,
+  DECAL_SIZE,
   DECAL_GLOW_MOSS,
   DECAL_MOSS_CREEPING,
   DECAL_MOSS_PATCH,
@@ -18,35 +18,26 @@ import {
   DOOR_SQUARE,
   DOOR_STYLES,
   doorClearance,
-  emptyDecor,
   placeDecor,
   type Decor,
 } from './decor';
-import { buildExitLight } from './exitlight';
 import { createGame } from './game';
-import { buildGemLight } from './gemlight';
 import { sampleLight } from './lightmap';
 import {
   DIRECTIONS,
   DX,
   DY,
-  East,
   generateMaze,
   hasWall,
   North,
   opposite,
-  South,
   West,
   type Maze,
 } from './maze';
-import { PALETTES } from './palette';
-import { castRay, createRayHit } from './raycaster';
-import { createFrameBuffer, renderScene, type Scene } from './renderer';
 import { createRng } from './rng';
 import { buildMaze, type Opening } from './testing';
-import { TEXTURE_SIZE } from './textures';
-import { buildTorchLight, WALL_TORCH_RANGE_CELLS } from './walltorch';
-import { buildTileMap, cellCenter, PERIOD, WALL_THICKNESS } from './world';
+import { WALL_TORCH_RANGE_CELLS } from './walltorch';
+import { buildTileMap, cellCenter } from './world';
 
 const SIZE = 24;
 
@@ -84,12 +75,12 @@ describe('decals', () => {
   const decals = createDecals();
   const coverage = (kind: number): number =>
     decals[kind].alpha.filter((value) => value > 0.5).length /
-    (TEXTURE_SIZE * TEXTURE_SIZE);
+    (DECAL_SIZE * DECAL_SIZE);
 
   it('builds a texture with some coverage for every kind', () => {
     expect(decals).toHaveLength(DECAL_COUNT);
     for (let kind = 1; kind < DECAL_COUNT; kind++) {
-      expect(decals[kind].alpha).toHaveLength(TEXTURE_SIZE * TEXTURE_SIZE);
+      expect(decals[kind].alpha).toHaveLength(DECAL_SIZE * DECAL_SIZE);
       expect(decals[kind].alpha.some((value) => value > 0.3)).toBe(true);
       for (const value of decals[kind].alpha) {
         expect(value).toBeGreaterThanOrEqual(0);
@@ -260,169 +251,17 @@ const CORRIDOR: Opening[] = [
   [0, 1, North],
 ];
 
-function corridor(): Maze {
-  return buildMaze(2, LENGTH, CORRIDOR, { x: 0, y: 3 }, { x: 1, y: 0 });
-}
+describe('glowing moss', () => {
+  const maze = buildMaze(2, LENGTH, CORRIDOR, { x: 0, y: 3 }, { x: 1, y: 0 });
 
-/** Decor with a doorway between rows 2 and 1 of the corridor. */
-function withDoor(maze: Maze, style: number): Decor {
-  const decor = emptyDecor(maze);
-  decor.doors[decorIndex(maze, 0, 2, North)] = style;
-  decor.doors[decorIndex(maze, 0, 1, South)] = style;
-  return decor;
-}
-
-function sceneFor(maze: Maze, decor: Decor, extra: Partial<Scene> = {}): Scene {
-  const map = buildTileMap(maze, decor.doors);
-  return {
-    maze,
-    map,
-    decor,
-    exitLight: buildExitLight(maze, map),
-    camera: restingCamera({ ...maze.start, dir: North }),
-    gems: [],
-    visited: new Uint8Array(maze.width * maze.height),
-    torchRange: 5,
-    wallTorches: [],
-    torchLight: buildTorchLight(map, []),
-    gemLight: buildGemLight(maze, map, []),
-    mossLight: buildMossLight(map, decor.glowMoss),
-    palette: PALETTES[0],
-    time: 1.5,
-    ...extra,
-  };
-}
-
-describe('doorways', () => {
-  const maze = corridor();
-
-  it('do not block rays, and report where each ray crosses them', () => {
-    const plain = buildTileMap(maze);
-    const doored = buildTileMap(maze, withDoor(maze, DOOR_ARCH).doors);
-    expect(doored.tiles).toEqual(plain.tiles);
-    const a = createRayHit();
-    const b = createRayHit();
-    castRay(plain, cellCenter(0), cellCenter(3), 0.1, -1, a);
-    castRay(doored, cellCenter(0), cellCenter(3), 0.1, -1, b);
-    expect(b.distance).toBe(a.distance);
-    expect(a.doorCount).toBe(0);
-    expect(b.doorCount).toBe(1);
-    // The doorway is the gap between rows 2 and 1: half a cell to the edge
-    // of row 3, then a wall, a cell and the doorway itself.
-    expect(b.doorEntry[0]).toBeCloseTo(PERIOD + 0.5);
-    expect(b.doorExit[0]).toBeCloseTo(PERIOD + 0.5 + WALL_THICKNESS);
-  });
-
-  it('let light through', () => {
-    const torch = [{ x: 0, y: 1, dir: West }] as const;
-    const plain = buildTorchLight(buildTileMap(maze), torch);
-    const doored = buildTorchLight(
-      buildTileMap(maze, withDoor(maze, DOOR_SQUARE).doors),
-      torch,
-    );
-    expect(doored.data).toEqual(plain.data);
-    expect(sampleLight(doored, cellCenter(0), cellCenter(2))).toBeGreaterThan(
-      0.2,
-    );
-  });
-
-  it('draw a frame above the opening and leave the rest of the view alone', () => {
-    const WIDTH = 96;
-    const HEIGHT = 54;
-    const plain = createFrameBuffer(WIDTH, HEIGHT);
-    renderScene(plain, sceneFor(maze, emptyDecor(maze)));
-    for (const style of DOOR_STYLES) {
-      const fb = createFrameBuffer(WIDTH, HEIGHT);
-      renderScene(fb, sceneFor(maze, withDoor(maze, style)));
-      let above = 0;
-      for (let i = 0; i < fb.pixels.length; i++) {
-        if (fb.pixels[i] !== plain.pixels[i]) {
-          // Frames are overhead: nothing at or below the horizon changes.
-          expect(Math.floor(i / WIDTH)).toBeLessThan(HEIGHT / 2);
-          above++;
-        }
-      }
-      expect(above).toBeGreaterThan(20);
-    }
-  });
-
-  it('are lit by a wall torch on their far side', () => {
-    const WIDTH = 96;
-    const HEIGHT = 54;
-    const decor = withDoor(maze, DOOR_SQUARE);
-    const brightness = (wallTorches: Scene['wallTorches']): number => {
-      const scene = sceneFor(maze, decor, { torchRange: 0 });
-      const fb = createFrameBuffer(WIDTH, HEIGHT);
-      renderScene(fb, {
-        ...scene,
-        wallTorches,
-        torchLight: buildTorchLight(scene.map, wallTorches),
-      });
-      // Total red in the upper middle of the view, where the frame is.
-      let total = 0;
-      for (let y = 0; y < HEIGHT / 2; y++) {
-        for (let x = WIDTH / 2 - 6; x < WIDTH / 2 + 6; x++) {
-          total += fb.pixels[y * WIDTH + x] & 0xff;
-        }
-      }
-      return total;
-    };
-    expect(brightness([{ x: 0, y: 1, dir: East }])).toBeGreaterThan(
-      brightness([]) + 500,
-    );
-  });
-});
-
-describe('wall decals and glowing moss', () => {
-  const maze = corridor();
-  const WIDTH = 96;
-  const HEIGHT = 54;
-
-  it('change the look of the wall they are on', () => {
-    const decor = emptyDecor(maze);
-    decor.walls[decorIndex(maze, 0, 3, West)] = DECAL_MOSS_CREEPING;
-    const plain = createFrameBuffer(WIDTH, HEIGHT);
-    const mossy = createFrameBuffer(WIDTH, HEIGHT);
-    renderScene(plain, sceneFor(maze, emptyDecor(maze)));
-    renderScene(mossy, sceneFor(maze, decor));
-    let changed = 0;
-    for (let i = 0; i < plain.pixels.length; i++) {
-      if (plain.pixels[i] !== mossy.pixels[i]) {
-        // Only the left wall is different.
-        expect(i % WIDTH).toBeLessThan(WIDTH / 2);
-        changed++;
-      }
-    }
-    expect(changed).toBeGreaterThan(20);
-  });
-
-  it('light the cell glowing moss is in with dim yellowish light', () => {
-    const decor: Decor = {
-      ...emptyDecor(maze),
-      glowMoss: [{ x: 0, y: 1, dir: West }],
-    };
-    decor.walls[decorIndex(maze, 0, 1, West)] = DECAL_GLOW_MOSS;
-    const light = buildMossLight(buildTileMap(maze), decor.glowMoss);
+  it('lights the cell it is in and nothing beyond a wall', () => {
+    const light = buildMossLight(buildTileMap(maze), [
+      { x: 0, y: 1, dir: West },
+    ]);
     expect(sampleLight(light, cellCenter(0), cellCenter(1))).toBeGreaterThan(
       0.9,
     );
     expect(sampleLight(light, cellCenter(0), cellCenter(3))).toBe(0);
     expect(sampleLight(light, cellCenter(1), cellCenter(1))).toBe(0);
-
-    // With the player's torch out, the floor of that cell is lit yellow.
-    const fb = createFrameBuffer(WIDTH, HEIGHT);
-    renderScene(fb, sceneFor(maze, decor, { torchRange: 0 }));
-    let brightest = 0;
-    for (let y = HEIGHT / 2 + 1; y < HEIGHT - 8; y++) {
-      const pixel = fb.pixels[y * WIDTH + WIDTH / 2];
-      const red = pixel & 0xff;
-      const blue = (pixel >> 16) & 0xff;
-      if (red > brightest) {
-        brightest = red;
-        expect(red).toBeGreaterThan(blue);
-      }
-    }
-    expect(brightest).toBeGreaterThan(10);
-    expect(brightest).toBeLessThan(80);
   });
 });

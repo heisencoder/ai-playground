@@ -29,12 +29,7 @@ function room(): TileMap {
     W, O, O, O, W,
     W, W, W, W, W,
   ];
-  return {
-    width: 5,
-    height: 5,
-    tiles: Uint8Array.from(tiles),
-    doors: new Uint8Array(tiles.length),
-  };
+  return { width: 5, height: 5, tiles: Uint8Array.from(tiles) };
 }
 
 describe('castRay', () => {
@@ -84,12 +79,7 @@ describe('castRay', () => {
   });
 
   it('reports a miss when the ray leaves the map', () => {
-    const open: TileMap = {
-      width: 3,
-      height: 3,
-      tiles: new Uint8Array(9),
-      doors: new Uint8Array(9),
-    };
+    const open: TileMap = { width: 3, height: 3, tiles: new Uint8Array(9) };
     const hit = createRayHit();
     castRay(open, cellCenter(0), cellCenter(0), 1, 0.3, hit);
     expect(hit.kind).toBe(TILE_OPEN);

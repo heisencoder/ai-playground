@@ -1,5 +1,5 @@
 import type { Rgb } from './palette';
-import { hash2, TEXTURE_SIZE } from './textures';
+import { hash2 } from './textures';
 
 /** Kinds of marks that can be on a wall face. 0 means a bare wall. */
 export const DECAL_NONE = 0;
@@ -23,7 +23,7 @@ export const MOSS_DECALS: readonly number[] = [
 ];
 
 export interface Decal {
-  /** Coverage 0..1 per texel, row-major, TEXTURE_SIZE square. */
+  /** Coverage 0..1 per texel, row-major, DECAL_SIZE square. */
   readonly alpha: Float32Array;
   /** Color the wall is blended toward where the decal covers it. */
   readonly color: Rgb;
@@ -37,7 +37,12 @@ const CRACK_COLOR: Rgb = [18, 14, 12];
 const STAIN_COLOR: Rgb = [30, 26, 22];
 const COBWEB_COLOR: Rgb = [204, 204, 210];
 const TALLY_COLOR: Rgb = [206, 196, 180];
-const SIZE = TEXTURE_SIZE;
+/** Texels along each side of a decal; one side is a wall high. */
+export const DECAL_SIZE = 128;
+const SIZE = DECAL_SIZE;
+/** Line art is laid out on a grid this fine and scaled up to the decal. */
+const DRAWING_SIZE = 64;
+const DRAWING_SCALE = SIZE / DRAWING_SIZE;
 
 function clamp01(value: number): number {
   return Math.min(1, Math.max(0, value));
@@ -117,7 +122,10 @@ function glowMoss(): Float32Array {
   });
 }
 
-/** Draws a line segment into a texture, keeping the larger coverage. */
+/**
+ * Draws a line segment into a texture, keeping the larger coverage. The
+ * coordinates are on the drawing grid.
+ */
 function stroke(
   alpha: Float32Array,
   x0: number,
@@ -126,13 +134,19 @@ function stroke(
   y1: number,
   strength: number,
 ): void {
-  const steps = Math.ceil(Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)) * 2);
+  const steps = Math.ceil(
+    Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)) * 2 * DRAWING_SCALE,
+  );
   for (let i = 0; i <= steps; i++) {
     const t = steps === 0 ? 0 : i / steps;
-    const x = Math.round(x0 + (x1 - x0) * t);
-    const y = Math.round(y0 + (y1 - y0) * t);
-    if (x >= 0 && y >= 0 && x < SIZE && y < SIZE) {
-      alpha[y * SIZE + x] = Math.max(alpha[y * SIZE + x], strength);
+    const left = Math.round((x0 + (x1 - x0) * t) * DRAWING_SCALE);
+    const top = Math.round((y0 + (y1 - y0) * t) * DRAWING_SCALE);
+    for (let y = top; y < top + DRAWING_SCALE; y++) {
+      for (let x = left; x < left + DRAWING_SCALE; x++) {
+        if (x >= 0 && y >= 0 && x < SIZE && y < SIZE) {
+          alpha[y * SIZE + x] = Math.max(alpha[y * SIZE + x], strength);
+        }
+      }
     }
   }
 }
@@ -176,13 +190,13 @@ function crack(
 
 function crackLong(): Float32Array {
   const alpha = new Float32Array(SIZE * SIZE);
-  crack(alpha, SIZE * 0.42, 0, Math.PI * 0.52, 20, 7);
+  crack(alpha, DRAWING_SIZE * 0.42, 0, Math.PI * 0.52, 20, 7);
   return alpha;
 }
 
 function crackShort(): Float32Array {
   const alpha = new Float32Array(SIZE * SIZE);
-  crack(alpha, SIZE * 0.92, SIZE * 0.3, Math.PI * 0.82, 9, 23);
+  crack(alpha, DRAWING_SIZE * 0.92, DRAWING_SIZE * 0.3, Math.PI * 0.82, 9, 23);
   return alpha;
 }
 
@@ -209,7 +223,7 @@ function stain(): Float32Array {
 /** A web spun across the top corner where the wall meets its neighbor. */
 function cobweb(): Float32Array {
   const alpha = new Float32Array(SIZE * SIZE);
-  const reach = SIZE * 0.46;
+  const reach = DRAWING_SIZE * 0.46;
   const spokes = 6;
   const ends: [number, number][] = [];
   for (let i = 0; i < spokes; i++) {
@@ -239,9 +253,9 @@ function cobweb(): Float32Array {
 /** Scratched tally marks: four strokes and one across. */
 function tally(): Float32Array {
   const alpha = new Float32Array(SIZE * SIZE);
-  const left = SIZE * 0.4;
-  const top = SIZE * 0.5;
-  const tall = SIZE * 0.13;
+  const left = DRAWING_SIZE * 0.4;
+  const top = DRAWING_SIZE * 0.5;
+  const tall = DRAWING_SIZE * 0.13;
   for (let i = 0; i < 4; i++) {
     const x = left + i * 3;
     stroke(alpha, x, top + hash2(i, 41) * 2, x + 1, top + tall, 0.7);

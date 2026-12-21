@@ -16,12 +16,6 @@ export interface TileMap {
   readonly width: number;
   readonly height: number;
   readonly tiles: Uint8Array;
-  /**
-   * Doorway style of each tile, 0 for none. Doorway tiles are open: they do
-   * not stop rays, light or the player, and only change how the opening is
-   * drawn.
-   */
-  readonly doors: Uint8Array;
 }
 
 /** World coordinate where tile `index` begins. */
@@ -52,16 +46,10 @@ export function worldToCell(coord: number): number {
 }
 
 /** Expands the cell/wall model into a solid-tile grid for ray casting. */
-export function buildTileMap(
-  maze: Maze,
-  doorStyles: Uint8Array | null = null,
-): TileMap {
+export function buildTileMap(maze: Maze): TileMap {
   const width = maze.width * 2 + 1;
   const height = maze.height * 2 + 1;
   const tiles = new Uint8Array(width * height).fill(TILE_WALL);
-  const doors = new Uint8Array(width * height);
-  const doorAt = (x: number, y: number, dir: number): number =>
-    doorStyles === null ? 0 : doorStyles[cellIndex(maze, x, y) * 4 + dir];
   for (let y = 0; y < maze.height; y++) {
     for (let x = 0; x < maze.width; x++) {
       const tx = x * 2 + 1;
@@ -69,16 +57,14 @@ export function buildTileMap(
       tiles[ty * width + tx] = TILE_OPEN;
       if (!hasWall(maze, x, y, East)) {
         tiles[ty * width + tx + 1] = TILE_OPEN;
-        doors[ty * width + tx + 1] = doorAt(x, y, East);
       }
       if (!hasWall(maze, x, y, South)) {
         tiles[(ty + 1) * width + tx] = TILE_OPEN;
-        doors[(ty + 1) * width + tx] = doorAt(x, y, South);
       }
     }
   }
   tiles[maze.exit.x * 2 + 1] = TILE_EXIT;
-  return { width, height, tiles, doors };
+  return { width, height, tiles };
 }
 
 /** Looks up which maze cell (if any) a world position falls in; -1 if none. */
