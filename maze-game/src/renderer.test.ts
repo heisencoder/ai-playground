@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { restingCamera } from './camera';
+import { restingCamera, sampleCamera } from './camera';
 import { createConfetti, updateConfetti } from './confetti';
 import { buildExitLight } from './exitlight';
 import { createGame } from './game';
+import { buildGemLight } from './gemlight';
 import { cellIndex, East, North, South, West, type Direction } from './maze';
 import { PALETTES, pickPalette } from './palette';
 import { createFrameBuffer, renderScene, type Scene } from './renderer';
@@ -29,6 +30,7 @@ function sceneFor(seed: string, overrides: Partial<Scene> = {}): Scene {
     torchRange: TORCH_START,
     wallTorches: state.wallTorches,
     torchLight: buildTorchLight(map, state.wallTorches),
+    gemLight: buildGemLight(state.maze, map, state.gems),
     palette: PALETTES[0],
     time: 1.5,
     ...overrides,
@@ -77,6 +79,7 @@ function corridorScene(): Scene {
     visited: new Uint8Array(maze.width * maze.height),
     wallTorches: [],
     torchLight: buildTorchLight(map, []),
+    gemLight: buildGemLight(maze, map, []),
   };
 }
 
@@ -147,47 +150,111 @@ describe('renderScene', () => {
   it('still shows the wall straight ahead with the torch at its minimum', () => {
     const scene = corridorScene();
     const fb = createFrameBuffer(WIDTH, HEIGHT);
-    const centerRed = (dir: Direction): number => {
+    const centerRed = (dir: Direction, torchRange: number): number => {
       const camera = restingCamera({ ...scene.maze.start, dir });
-      renderScene(fb, { ...scene, camera, torchRange: 0 });
+      renderScene(fb, { ...scene, camera, torchRange });
       return fb.pixels[(HEIGHT / 2 - 1) * WIDTH + WIDTH / 2] & 0xff;
     };
-    // Facing the wall of the start cell: clearly lit.
-    expect(centerRed(East)).toBeGreaterThan(100);
-    // Facing up the corridor: nothing beyond the start cell is lit.
-    expect(centerRed(North)).toBe(0);
+    // Facing the wall of the start cell: visible, but dimmer than with a
+    // good torch.
+    const dim = centerRed(East, 0);
+    expect(dim).toBeGreaterThan(40);
+    expect(dim).toBeLessThan(centerRed(East, TORCH_START) * 0.7);
+    // Facing up the corridor: the far end is not lit.
+    expect(centerRed(North, 0)).toBe(0);
   });
 
-  it('lights the whole cell a gem is in, and nothing more', () => {
+  it('brings a wall into view gradually while stepping toward it', () => {
+    // Two cells: the player walks north from the start into a dead end.
+    const maze = buildMaze(
+      2,
+      2,
+      [[0, 1, North]],
+      { x: 0, y: 1 },
+      { x: 1, y: 0 },
+    );
+    const map = buildTileMap(maze);
+    const scene: Scene = {
+      ...corridorScene(),
+      maze,
+      map,
+      exitLight: buildExitLight(maze, map),
+      torchLight: buildTorchLight(map, []),
+      gemLight: buildGemLight(maze, map, []),
+      visited: new Uint8Array(4),
+      torchRange: 0,
+    };
+    const from = { ...maze.start, dir: North } as const;
+    const event = {
+      kind: 'move',
+      from,
+      to: { ...from, y: 0 },
+      moveDir: North,
+      turn: 0,
+      collectedGem: false,
+    } as const;
+    const fb = createFrameBuffer(WIDTH, HEIGHT);
+    const levels: number[] = [];
+    const frames = 12;
+    for (let frame = 0; frame <= frames; frame++) {
+      const camera = sampleCamera(event, frame / frames);
+      renderScene(fb, { ...scene, camera: { ...camera, bob: 0 } });
+      levels.push(fb.pixels[(HEIGHT / 2 - 1) * WIDTH + WIDTH / 2] & 0xff);
+    }
+    expect(levels[0]).toBe(0);
+    const final = levels[frames];
+    expect(final).toBeGreaterThan(40);
+    // It never dims on the way, and no single frame brings more than a
+    // third of the final brightness.
+    for (let frame = 1; frame <= frames; frame++) {
+      const rise = levels[frame] - levels[frame - 1];
+      expect(rise).toBeGreaterThanOrEqual(0);
+      expect(rise).toBeLessThan(final / 3);
+    }
+  });
+
+  it('casts a dim blue light around a gem that fades with distance', () => {
     const scene = corridorScene();
-    const { maze } = scene;
+    const { maze, map } = scene;
     const gemY = maze.height - 4;
     const fb = createFrameBuffer(WIDTH, HEIGHT);
     // A column just off center, clear of the gem itself.
     const column = WIDTH / 2 + 4;
-    const litRows = (gems: number[]): number[] => {
-      renderScene(fb, { ...scene, torchRange: 0, gems });
-      const rows: number[] = [];
+    /** Floor pixels down that column as [row, red, blue]. */
+    const litRows = (gems: number[]): [number, number, number][] => {
+      const gemLight = buildGemLight(maze, map, gems);
+      renderScene(fb, { ...scene, torchRange: 0, gems, gemLight });
+      const rows: [number, number, number][] = [];
       for (let y = HEIGHT / 2 + 1; y < HEIGHT; y++) {
-        if ((fb.pixels[y * WIDTH + column] & 0xffffff) !== 0) {
-          rows.push(y);
+        const pixel = fb.pixels[y * WIDTH + column];
+        if ((pixel & 0xffffff) !== 0) {
+          rows.push([y, pixel & 0xff, (pixel >> 16) & 0xff]);
         }
       }
       return rows;
     };
-    const without = litRows([]);
-    const withGem = litRows([cellIndex(maze, 0, gemY)]);
-    const extra = withGem.filter((y) => !without.includes(y));
-    expect(extra.length).toBeGreaterThan(0);
-    // The lit rows are one band, separated from the player's own light by
-    // the dark cells in between.
-    expect(extra[extra.length - 1] - extra[0]).toBe(extra.length - 1);
-    expect(extra[extra.length - 1]).toBeLessThan(Math.min(...without) - 1);
-    // A gem one cell farther away lights a different, higher band.
-    const farther = litRows([cellIndex(maze, 0, gemY - 1)]).filter(
-      (y) => !without.includes(y),
+    const without = litRows([]).map(([y]) => y);
+    const extra = litRows([cellIndex(maze, 0, gemY)]).filter(
+      ([y]) => !without.includes(y),
     );
-    expect(farther[farther.length - 1]).toBeLessThan(extra[0]);
+    expect(extra.length).toBeGreaterThan(2);
+    // One band of rows, separated from the player's own light by darkness.
+    const first = extra[0][0];
+    const last = extra[extra.length - 1][0];
+    expect(last - first).toBe(extra.length - 1);
+    expect(last).toBeLessThan(Math.min(...without) - 1);
+    // Blue, and well below the brightness of torch-lit floor.
+    const brightest = Math.max(...extra.map(([, , blue]) => blue));
+    for (const [, red, blue] of extra) {
+      expect(blue).toBeGreaterThan(red);
+    }
+    expect(brightest).toBeGreaterThan(15);
+    expect(brightest).toBeLessThan(70);
+    // It fades toward both ends of the band instead of stopping abruptly.
+    expect(extra[0][2]).toBeLessThan(brightest);
+    expect(extra[extra.length - 1][2]).toBeLessThan(brightest);
+    // With the gem taken, the light is gone.
+    expect(litRows([]).map(([y]) => y)).toEqual(without);
   });
 
   it('keeps the body of a wall torch still while its flame moves', () => {

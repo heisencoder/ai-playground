@@ -18,7 +18,9 @@ import {
   type StepEvent,
 } from './game';
 import { buildExitLight, type ExitLight } from './exitlight';
+import { buildGemLight } from './gemlight';
 import { actionForKey, InputQueue } from './input';
+import type { LightMap } from './lightmap';
 import { drawMinimap } from './minimap';
 import { pickPalette, type Palette } from './palette';
 import { renderScene, type FrameBuffer } from './renderer';
@@ -36,7 +38,7 @@ import {
   readQuery,
   saveBest,
 } from './settings';
-import { buildTorchLight, type TorchLight } from './walltorch';
+import { buildTorchLight } from './walltorch';
 import { buildTileMap, type TileMap } from './world';
 
 const STEP_DURATION_MS = 100;
@@ -82,7 +84,8 @@ class App {
   private state: GameState;
   private map: TileMap;
   private exitLight: ExitLight;
-  private torchLight: TorchLight;
+  private torchLight: LightMap;
+  private gemLight: LightMap;
   private palette: Palette;
   private frameBuffer!: FrameBuffer;
   private image!: ImageData;
@@ -108,6 +111,7 @@ class App {
     this.map = buildTileMap(this.state.maze);
     this.exitLight = buildExitLight(this.state.maze, this.map);
     this.torchLight = buildTorchLight(this.map, this.state.wallTorches);
+    this.gemLight = this.buildGemLight();
     this.palette = this.paletteFor(this.state);
     this.resize();
     this.bindEvents();
@@ -126,11 +130,16 @@ class App {
     return pickPalette(createRng(`${state.config.seed}:palette`));
   }
 
+  private buildGemLight(): LightMap {
+    return buildGemLight(this.state.maze, this.map, this.state.gems);
+  }
+
   private newGame(size: number, seed: string): void {
     this.state = createGame({ width: size, height: size, seed });
     this.map = buildTileMap(this.state.maze);
     this.exitLight = buildExitLight(this.state.maze, this.map);
     this.torchLight = buildTorchLight(this.map, this.state.wallTorches);
+    this.gemLight = this.buildGemLight();
     this.palette = this.paletteFor(this.state);
     this.transition = null;
     this.particles = [];
@@ -313,6 +322,9 @@ class App {
       return;
     }
     this.started = true;
+    if (event.collectedGem) {
+      this.gemLight = this.buildGemLight();
+    }
     this.transition = {
       event,
       start: now,
@@ -435,6 +447,7 @@ class App {
       torchRange: this.state.torch,
       wallTorches: this.state.wallTorches,
       torchLight: this.torchLight,
+      gemLight: this.gemLight,
       palette: this.palette,
       time: this.sceneTime,
     });
