@@ -8,14 +8,14 @@ const originalFetch = globalThis.fetch
 
 beforeAll(() => {
   // Replace fetch with a version that handles relative URLs
-  globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+  globalThis.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
     let url = input
     if (typeof url === 'string' && url.startsWith('/')) {
       // Convert relative URLs to absolute for Node.js fetch
       url = `http://localhost${url}`
     }
     return originalFetch(url, init)
-  }) as typeof fetch
+  }
 
   // Start MSW server
   server.listen({ onUnhandledRequest: 'error' })
