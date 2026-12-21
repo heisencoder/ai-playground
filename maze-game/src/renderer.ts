@@ -1,9 +1,18 @@
 import { CAMERA_SETBACK, type CameraPose } from './camera';
+import { createDecals } from './decals';
+import {
+  DECAL_FLIP,
+  DECAL_KIND_MASK,
+  decorIndex,
+  DOOR_TIMBER,
+  doorClearance,
+  type Decor,
+} from './decor';
 import { sampleExitLight, type ExitLight } from './exitlight';
 import { sampleLight, type LightMap } from './lightmap';
-import type { Maze } from './maze';
+import { East, inBounds, North, South, West, type Maze } from './maze';
 import type { Palette, Rgb } from './palette';
-import { castRay, createRayHit } from './raycaster';
+import { castRay, createRayHit, MAX_DOORS_PER_RAY } from './raycaster';
 import { createBrickTexture, TEXTURE_SIZE } from './textures';
 import {
   wallTorchAnchor,
@@ -11,6 +20,7 @@ import {
   type WallTorch,
 } from './walltorch';
 import {
+  CELL_SIZE,
   cellAtWorld,
   cellCenter,
   PERIOD,
@@ -46,6 +56,10 @@ export interface Scene {
   readonly torchLight: LightMap;
   /** Occlusion-aware light from the gems still in the maze. */
   readonly gemLight: LightMap;
+  /** Occlusion-aware light from glowing moss. */
+  readonly mossLight: LightMap;
+  /** Decals on the walls; doorway styles are in the tile map. */
+  readonly decor: Decor;
   readonly palette: Palette;
   /** Seconds since the scene started; drives flicker and animation. */
   readonly time: number;
@@ -112,7 +126,54 @@ const GEM_RADIUS = 0.13;
 const GEM_DROP = 0.1;
 const GEM_NEAR = 0.15;
 
+/** Color of glowing-moss light, as a multiplier on the surface color. */
+const MOSS_LIGHT_TINT: Rgb = [0.42, 0.4, 0.14];
+/** Stone door frames are the wall color pulled this far toward gray. */
+const FRAME_STONE: Rgb = [168, 164, 158];
+const FRAME_STONE_MIX = 0.45;
+const FRAME_TIMBER: Rgb = [124, 86, 52];
+/** Height of the darker trim along the lower edge of a door frame. */
+const FRAME_TRIM = 0.035;
+const FRAME_TRIM_SHADE = 0.6;
+/** Brightness of the underside of a door frame relative to its face. */
+const FRAME_SOFFIT_SHADE = 0.5;
+
 const brickTexture = createBrickTexture();
+const decals = createDecals();
+
+/** Light on the surface most recently passed to `shadeSurface`. */
+let litR = 0;
+let litG = 0;
+let litB = 0;
+
+/**
+ * Doorway crossings found while casting the wall rays of one frame, drawn
+ * afterward in depth order with the sprites.
+ */
+interface DoorColumns {
+  count: number;
+  column: Int16Array;
+  tile: Int32Array;
+  entry: Float32Array;
+  exit: Float32Array;
+  /** Position across the opening (0..1) where the ray enters and leaves. */
+  entryU: Float32Array;
+  exitU: Float32Array;
+}
+
+function createDoorColumns(capacity: number): DoorColumns {
+  return {
+    count: 0,
+    column: new Int16Array(capacity),
+    tile: new Int32Array(capacity),
+    entry: new Float32Array(capacity),
+    exit: new Float32Array(capacity),
+    entryU: new Float32Array(capacity),
+    exitU: new Float32Array(capacity),
+  };
+}
+
+let doorColumns = createDoorColumns(0);
 const rayHit = createRayHit();
 
 export function createFrameBuffer(width: number, height: number): FrameBuffer {
@@ -148,6 +209,45 @@ function wallTorchFlicker(time: number): number {
   return 0.93 + 0.07 * fireNoise(time, 0);
 }
 
+function mossPulse(time: number): number {
+  return 0.88 + 0.12 * Math.sin(time * 1.3);
+}
+
+/**
+ * Works out the light on a surface at a world position, given the player's
+ * torch light there, and leaves it in litR, litG and litB as multipliers on
+ * the surface color.
+ */
+function shadeSurface(
+  scene: Scene,
+  view: View,
+  wx: number,
+  wy: number,
+  torch: number,
+): void {
+  const warm =
+    sampleLight(scene.torchLight, wx, wy) *
+    view.wallFlicker *
+    (1 - WALL_TORCH_OVERLAP * torch);
+  const cool = sampleLight(scene.gemLight, wx, wy);
+  const moss = sampleLight(scene.mossLight, wx, wy) * view.mossPulse;
+  litR =
+    torch +
+    WALL_TORCH_TINT[0] * warm +
+    GEM_LIGHT_TINT[0] * cool +
+    MOSS_LIGHT_TINT[0] * moss;
+  litG =
+    torch +
+    WALL_TORCH_TINT[1] * warm +
+    GEM_LIGHT_TINT[1] * cool +
+    MOSS_LIGHT_TINT[1] * moss;
+  litB =
+    torch +
+    WALL_TORCH_TINT[2] * warm +
+    GEM_LIGHT_TINT[2] * cool +
+    MOSS_LIGHT_TINT[2] * moss;
+}
+
 function lightAt(distance: number, view: View): number {
   const fade = (view.torchReach - distance) / view.torchFade;
   if (fade <= 0) {
@@ -176,6 +276,7 @@ interface View {
   /** Overall brightness of the player's torch, lower when it is nearly out. */
   readonly torchPower: number;
   readonly wallFlicker: number;
+  readonly mossPulse: number;
 }
 
 function createView(fb: FrameBuffer, scene: Scene): View {
@@ -204,13 +305,13 @@ function createView(fb: FrameBuffer, scene: Scene): View {
       (1 - TORCH_MIN_POWER) *
         Math.min(1, Math.max(0, scene.torchRange) / TORCH_FULL_POWER_RANGE),
     wallFlicker: wallTorchFlicker(scene.time),
+    mossPulse: mossPulse(scene.time),
   };
 }
 
 function drawFloorAndCeiling(fb: FrameBuffer, scene: Scene, view: View): void {
   const { width, height, pixels } = fb;
-  const { camera, exitLight, gemLight, maze, palette, torchLight, visited } =
-    scene;
+  const { camera, exitLight, maze, palette, visited } = scene;
   for (let y = 0; y < height; y++) {
     const offset = y + 0.5 - view.horizon;
     const isFloor = offset > 0;
@@ -245,18 +346,11 @@ function drawFloorAndCeiling(fb: FrameBuffer, scene: Scene, view: View): void {
         b *= checker;
       }
       const glow = sampleExitLight(exitLight, wx, wy);
-      const warm =
-        sampleLight(torchLight, wx, wy) *
-        view.wallFlicker *
-        (1 - WALL_TORCH_OVERLAP * light);
-      const cool = sampleLight(gemLight, wx, wy);
+      shadeSurface(scene, view, wx, wy, light);
       pixels[index] = pack(
-        r * (light + WALL_TORCH_TINT[0] * warm + GEM_LIGHT_TINT[0] * cool) +
-          EXIT_GLOW[0] * glow,
-        g * (light + WALL_TORCH_TINT[1] * warm + GEM_LIGHT_TINT[1] * cool) +
-          EXIT_GLOW[1] * glow,
-        b * (light + WALL_TORCH_TINT[2] * warm + GEM_LIGHT_TINT[2] * cool) +
-          EXIT_GLOW[2] * glow,
+        r * litR + EXIT_GLOW[0] * glow,
+        g * litG + EXIT_GLOW[1] * glow,
+        b * litB + EXIT_GLOW[2] * glow,
       );
     }
   }
@@ -308,49 +402,254 @@ function drawWallColumn(
   const nearY = scene.camera.y + rayY * reach;
   const glow = sampleExitLight(scene.exitLight, nearX, nearY);
   const side = rayHit.side === 1 ? SIDE_SHADE : 1;
-  const light = lightAt(distance, view);
-  const shade = light * side;
-  const warm =
-    sampleLight(scene.torchLight, nearX, nearY) *
-    view.wallFlicker *
-    (1 - WALL_TORCH_OVERLAP * light) *
-    side;
-  const cool = sampleLight(scene.gemLight, nearX, nearY) * side;
-  const wallR =
-    scene.palette.wall[0] *
-    (shade + WALL_TORCH_TINT[0] * warm + GEM_LIGHT_TINT[0] * cool);
-  const wallG =
-    scene.palette.wall[1] *
-    (shade + WALL_TORCH_TINT[1] * warm + GEM_LIGHT_TINT[1] * cool);
-  const wallB =
-    scene.palette.wall[2] *
-    (shade + WALL_TORCH_TINT[2] * warm + GEM_LIGHT_TINT[2] * cool);
+  shadeSurface(scene, view, nearX, nearY, lightAt(distance, view));
+  const lightR = litR * side;
+  const lightG = litG * side;
+  const lightB = litB * side;
+  const [wallR, wallG, wallB] = scene.palette.wall;
   const fraction = rayHit.wallPos - Math.floor(rayHit.wallPos);
   const texX = Math.min(TEXTURE_SIZE - 1, Math.floor(fraction * TEXTURE_SIZE));
+  const decalValue = wallDecal(scene, rayX, rayY);
+  const decal = decals[decalValue & DECAL_KIND_MASK];
+  const decalX = decalValue === 0 ? 0 : decalColumn(decalValue);
   for (let y = yStart; y < yEnd; y++) {
     const v = (y + 0.5 - top) / lineHeight;
     const texY = Math.min(TEXTURE_SIZE - 1, Math.floor(v * TEXTURE_SIZE));
     const level = brickTexture[texY * TEXTURE_SIZE + texX];
     const lit = level * glow;
+    let r = wallR * level;
+    let g = wallG * level;
+    let b = wallB * level;
+    let emitted = 0;
+    if (decalValue !== 0) {
+      const cover = decal.alpha[texY * TEXTURE_SIZE + decalX];
+      if (cover > 0) {
+        // Keep a little of the brick pattern showing through the decal.
+        const grain = 0.6 + 0.4 * level;
+        r += (decal.color[0] * grain - r) * cover;
+        g += (decal.color[1] * grain - g) * cover;
+        b += (decal.color[2] * grain - b) * cover;
+        emitted = cover * decal.emissive * view.mossPulse;
+      }
+    }
     pixels[y * width + x] = pack(
-      wallR * level + EXIT_GLOW[0] * lit,
-      wallG * level + EXIT_GLOW[1] * lit,
-      wallB * level + EXIT_GLOW[2] * lit,
+      r * (lightR + emitted) + EXIT_GLOW[0] * lit,
+      g * (lightG + emitted) + EXIT_GLOW[1] * lit,
+      b * (lightB + emitted) + EXIT_GLOW[2] * lit,
     );
   }
 }
 
+/**
+ * Decal value of the wall face the current ray hit, or 0. Only the faces of
+ * the walls between cells carry decals, not the corner posts.
+ */
+function wallDecal(scene: Scene, rayX: number, rayY: number): number {
+  const { maze } = scene;
+  const { tileX, tileY } = rayHit;
+  let cellX: number;
+  let cellY: number;
+  let dir: number;
+  if (rayHit.side === 0) {
+    if ((tileX & 1) !== 0 || (tileY & 1) === 0) {
+      return 0;
+    }
+    cellX = rayX > 0 ? tileX / 2 - 1 : tileX / 2;
+    cellY = (tileY - 1) / 2;
+    dir = rayX > 0 ? East : West;
+  } else {
+    if ((tileY & 1) !== 0 || (tileX & 1) === 0) {
+      return 0;
+    }
+    cellX = (tileX - 1) / 2;
+    cellY = rayY > 0 ? tileY / 2 - 1 : tileY / 2;
+    dir = rayY > 0 ? South : North;
+  }
+  if (!inBounds(maze, cellX, cellY)) {
+    return 0;
+  }
+  return scene.decor.walls[decorIndex(maze, cellX, cellY, dir)];
+}
+
+/** Texture column of a decal for the current ray hit. */
+function decalColumn(decalValue: number): number {
+  const along = rayHit.side === 0 ? rayHit.tileY : rayHit.tileX;
+  const u = (rayHit.wallPos - tileStart(along)) / CELL_SIZE;
+  const column = Math.min(
+    TEXTURE_SIZE - 1,
+    Math.max(0, Math.floor(u * TEXTURE_SIZE)),
+  );
+  return (decalValue & DECAL_FLIP) !== 0 ? TEXTURE_SIZE - 1 - column : column;
+}
+
 function drawWalls(fb: FrameBuffer, scene: Scene, view: View): void {
   const { camera, map } = scene;
+  if (doorColumns.column.length < fb.width * MAX_DOORS_PER_RAY) {
+    doorColumns = createDoorColumns(fb.width * MAX_DOORS_PER_RAY);
+  }
+  doorColumns.count = 0;
   for (let x = 0; x < fb.width; x++) {
     const cameraX = (2 * (x + 0.5)) / fb.width - 1;
     const rayX = view.dirX + view.planeX * cameraX;
     const rayY = view.dirY + view.planeY * cameraX;
     castRay(map, camera.x, camera.y, rayX, rayY, rayHit);
     fb.depth[x] = rayHit.distance;
+    for (let i = 0; i < rayHit.doorCount; i++) {
+      recordDoorColumn(scene, x, rayX, rayY, i);
+    }
     if (rayHit.kind !== TILE_OPEN) {
       drawWallColumn(fb, scene, view, x, rayX, rayY);
     }
+  }
+}
+
+/** Position (0..1) across a doorway tile of a point along a ray. */
+function acrossDoor(
+  scene: Scene,
+  tile: number,
+  rayX: number,
+  rayY: number,
+  distance: number,
+): number {
+  const { camera, map } = scene;
+  const tileX = tile % map.width;
+  const tileY = Math.floor(tile / map.width);
+  // A doorway between east-west neighbors has an even column and runs
+  // north-south; otherwise it runs east-west.
+  const u =
+    (tileX & 1) === 0
+      ? (camera.y + rayY * distance - tileStart(tileY)) / CELL_SIZE
+      : (camera.x + rayX * distance - tileStart(tileX)) / CELL_SIZE;
+  return Math.min(1, Math.max(0, u));
+}
+
+function recordDoorColumn(
+  scene: Scene,
+  x: number,
+  rayX: number,
+  rayY: number,
+  crossing: number,
+): void {
+  const index = doorColumns.count++;
+  const tile = rayHit.doorTile[crossing];
+  const entry = Math.max(rayHit.doorEntry[crossing], MIN_DISTANCE);
+  const exit = Math.max(rayHit.doorExit[crossing], entry);
+  doorColumns.column[index] = x;
+  doorColumns.tile[index] = tile;
+  doorColumns.entry[index] = entry;
+  doorColumns.exit[index] = exit;
+  doorColumns.entryU[index] = acrossDoor(scene, tile, rayX, rayY, entry);
+  doorColumns.exitU[index] = acrossDoor(scene, tile, rayX, rayY, exit);
+}
+
+/**
+ * Draws one screen column of a doorway frame: the face of the frame above
+ * the opening, and below it the underside of the frame receding from the
+ * near edge to the far edge.
+ */
+function drawDoorColumn(
+  fb: FrameBuffer,
+  scene: Scene,
+  view: View,
+  index: number,
+): void {
+  const { height, pixels, width } = fb;
+  const { camera, map, palette } = scene;
+  const x = doorColumns.column[index];
+  const entry = doorColumns.entry[index];
+  const exit = doorColumns.exit[index];
+  const entryU = doorColumns.entryU[index];
+  const style = map.doors[doorColumns.tile[index]];
+  const cameraX = (2 * (x + 0.5)) / width - 1;
+  const rayX = view.dirX + view.planeX * cameraX;
+  const rayY = view.dirY + view.planeY * cameraX;
+  const scale = view.focal / entry;
+  const rowOf = (h: number, distance: number): number =>
+    view.horizon - ((h - EYE_HEIGHT) * view.focal) / distance;
+  const clearance = doorClearance(style, entryU);
+  const top = rowOf(1, entry);
+  const faceEnd = rowOf(clearance, entry);
+  const trimStart = rowOf(clearance + FRAME_TRIM, entry);
+  const soffitEnd = rowOf(doorClearance(style, doorColumns.exitU[index]), exit);
+
+  shadeSurface(
+    scene,
+    view,
+    camera.x + rayX * entry,
+    camera.y + rayY * entry,
+    lightAt(entry, view),
+  );
+  const timber = style === DOOR_TIMBER;
+  const baseR = timber
+    ? FRAME_TIMBER[0]
+    : palette.wall[0] + (FRAME_STONE[0] - palette.wall[0]) * FRAME_STONE_MIX;
+  const baseG = timber
+    ? FRAME_TIMBER[1]
+    : palette.wall[1] + (FRAME_STONE[1] - palette.wall[1]) * FRAME_STONE_MIX;
+  const baseB = timber
+    ? FRAME_TIMBER[2]
+    : palette.wall[2] + (FRAME_STONE[2] - palette.wall[2]) * FRAME_STONE_MIX;
+  const texX = Math.min(TEXTURE_SIZE - 1, Math.floor(entryU * TEXTURE_SIZE));
+
+  const yStart = Math.max(0, Math.ceil(top - 0.5));
+  const yFace = Math.min(height, Math.max(yStart, Math.ceil(faceEnd - 0.5)));
+  for (let y = yStart; y < yFace; y++) {
+    const v = (y + 0.5 - top) / scale;
+    const texY = Math.min(TEXTURE_SIZE - 1, Math.floor(v * TEXTURE_SIZE));
+    // Timber has grain running along the beam; stone is cut in blocks.
+    const grain = timber
+      ? 0.78 + 0.22 * brickTexture[texX * TEXTURE_SIZE + (texY & 7)]
+      : 0.55 + 0.45 * brickTexture[texY * TEXTURE_SIZE + texX];
+    const level = grain * (y + 0.5 >= trimStart ? FRAME_TRIM_SHADE : 1);
+    pixels[y * width + x] = pack(
+      baseR * level * litR,
+      baseG * level * litG,
+      baseB * level * litB,
+    );
+  }
+  const ySoffit = Math.min(height, Math.ceil(soffitEnd - 0.5));
+  const soffit = pack(
+    baseR * FRAME_SOFFIT_SHADE * litR,
+    baseG * FRAME_SOFFIT_SHADE * litG,
+    baseB * FRAME_SOFFIT_SHADE * litB,
+  );
+  for (let y = Math.max(0, yFace); y < ySoffit; y++) {
+    pixels[y * width + x] = soffit;
+  }
+}
+
+/** A sprite or doorway waiting to be drawn, farthest first. */
+interface Drawable {
+  readonly depth: number;
+  readonly draw: () => void;
+}
+
+/** One drawable per doorway in view, at the depth of its nearest column. */
+function doorDrawables(
+  fb: FrameBuffer,
+  scene: Scene,
+  view: View,
+  out: Drawable[],
+): void {
+  const nearest = new Map<number, number>();
+  for (let i = 0; i < doorColumns.count; i++) {
+    const tile = doorColumns.tile[i];
+    const known = nearest.get(tile);
+    if (known === undefined || doorColumns.entry[i] < known) {
+      nearest.set(tile, doorColumns.entry[i]);
+    }
+  }
+  for (const [tile, depth] of nearest) {
+    out.push({
+      depth,
+      draw: () => {
+        for (let i = 0; i < doorColumns.count; i++) {
+          if (doorColumns.tile[i] === tile) {
+            drawDoorColumn(fb, scene, view, i);
+          }
+        }
+      },
+    });
   }
 }
 
@@ -397,21 +696,26 @@ function drawGem(
   }
 }
 
-function drawGems(fb: FrameBuffer, scene: Scene, view: View): void {
+function gemDrawables(
+  fb: FrameBuffer,
+  scene: Scene,
+  view: View,
+  out: Drawable[],
+): void {
   const { camera, maze } = scene;
-  const visible: { depth: number; across: number; phase: number }[] = [];
   for (const cell of scene.gems) {
     const relX = cellCenter(cell % maze.width) - camera.x;
     const relY = cellCenter(Math.floor(cell / maze.width)) - camera.y;
     const depth = relX * view.dirX + relY * view.dirY;
     if (depth > GEM_NEAR) {
       const across = relX * -view.dirY + relY * view.dirX;
-      visible.push({ depth, across, phase: cell });
+      out.push({
+        depth,
+        draw: () => {
+          drawGem(fb, view, scene.time, depth, across, cell);
+        },
+      });
     }
-  }
-  visible.sort((a, b) => b.depth - a.depth);
-  for (const gem of visible) {
-    drawGem(fb, view, scene.time, gem.depth, gem.across, gem.phase);
   }
 }
 
@@ -548,21 +852,26 @@ function drawWallTorch(
   drawFlame(fb, view, top, scene.time, phase);
 }
 
-function drawWallTorches(fb: FrameBuffer, scene: Scene, view: View): void {
+function wallTorchDrawables(
+  fb: FrameBuffer,
+  scene: Scene,
+  view: View,
+  out: Drawable[],
+): void {
   const { camera } = scene;
-  const visible: { depth: number; torch: WallTorch; phase: number }[] = [];
   scene.wallTorches.forEach((torch, index) => {
     const body = wallTorchPosition(torch);
     const depth =
       (body.x - camera.x) * view.dirX + (body.y - camera.y) * view.dirY;
     if (depth > GEM_NEAR) {
-      visible.push({ depth, torch, phase: index * 1.7 });
+      out.push({
+        depth,
+        draw: () => {
+          drawWallTorch(fb, scene, view, torch, index * 1.7);
+        },
+      });
     }
   });
-  visible.sort((a, b) => b.depth - a.depth);
-  for (const { torch, phase } of visible) {
-    drawWallTorch(fb, scene, view, torch, phase);
-  }
 }
 
 /** Renders the first-person view of the scene into the frame buffer. */
@@ -570,6 +879,14 @@ export function renderScene(fb: FrameBuffer, scene: Scene): void {
   const view = createView(fb, scene);
   drawFloorAndCeiling(fb, scene, view);
   drawWalls(fb, scene, view);
-  drawWallTorches(fb, scene, view);
-  drawGems(fb, scene, view);
+  // Doorway frames, torches and gems overlap each other, so they are drawn
+  // together from the farthest to the nearest.
+  const drawables: Drawable[] = [];
+  doorDrawables(fb, scene, view, drawables);
+  wallTorchDrawables(fb, scene, view, drawables);
+  gemDrawables(fb, scene, view, drawables);
+  drawables.sort((a, b) => b.depth - a.depth);
+  for (const drawable of drawables) {
+    drawable.draw();
+  }
 }

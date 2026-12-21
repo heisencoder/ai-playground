@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { restingCamera, sampleCamera } from './camera';
 import { createConfetti, updateConfetti } from './confetti';
+import { buildMossLight, emptyDecor } from './decor';
 import { buildExitLight } from './exitlight';
 import { createGame } from './game';
 import { buildGemLight } from './gemlight';
@@ -19,7 +20,7 @@ const HEIGHT = 54;
 
 function sceneFor(seed: string, overrides: Partial<Scene> = {}): Scene {
   const state = createGame({ width: 6, height: 6, seed });
-  const map = buildTileMap(state.maze);
+  const map = buildTileMap(state.maze, state.decor.doors);
   return {
     maze: state.maze,
     map,
@@ -31,6 +32,8 @@ function sceneFor(seed: string, overrides: Partial<Scene> = {}): Scene {
     wallTorches: state.wallTorches,
     torchLight: buildTorchLight(map, state.wallTorches),
     gemLight: buildGemLight(state.maze, map, state.gems),
+    mossLight: buildMossLight(map, state.decor.glowMoss),
+    decor: state.decor,
     palette: PALETTES[0],
     time: 1.5,
     ...overrides,
@@ -80,6 +83,8 @@ function corridorScene(): Scene {
     wallTorches: [],
     torchLight: buildTorchLight(map, []),
     gemLight: buildGemLight(maze, map, []),
+    mossLight: buildMossLight(map, []),
+    decor: emptyDecor(maze),
   };
 }
 
