@@ -101,6 +101,7 @@ const LIGHTING_GLSL = /* glsl */ `
   /** Where the player holds the torch, and how strong it is. */
   uniform vec3 uTorchPosition;
   uniform float uTorchIntensity;
+  uniform float uToneMode;
   /** Flicker of the wall torches and pulse of the glowing moss. */
   uniform vec2 uPulse;
   /** Where along x the middle of the exit portal is. */
@@ -116,10 +117,20 @@ const LIGHTING_GLSL = /* glsl */ `
    */
   float torchLight(vec3 normal) {
     vec3 toTorch = uTorchPosition - vWorld;
-    float raw = min(1.0, uTorchIntensity / max(dot(toTorch, toTorch), 0.0001));
+    float full = uTorchIntensity / max(dot(toTorch, toTorch), 0.0001);
+    float raw = min(1.0, full);
     float clear = smoothstep(${f(FOG_END)}, ${f(FOG_START)}, raw);
     float facing = max(0.0, dot(normal, normalize(toTorch)));
-    return raw * clear * mix(${f(GRAZING_LIGHT)}, 1.0, facing);
+    float over = max(full, 1.0);
+    float bright = raw;
+    if (uToneMode > 2.5) {
+      bright = min(1.5, 1.0 + 0.5 * log(over) / log(62.4));
+    } else if (uToneMode > 1.5) {
+      bright = 1.0 + 0.5 * (over - 1.0) / (over - 0.5);
+    } else if (uToneMode > 0.5) {
+      bright = 1.5 - 0.5 * exp(-2.0 * (over - 1.0));
+    }
+    return bright * clear * mix(${f(GRAZING_LIGHT)}, 1.0, facing);
   }
 
   /** Fixed lights at this pixel: wall torches, gems, moss and the exit. */
@@ -160,6 +171,11 @@ const LIGHTING_GLSL = /* glsl */ `
   vec3 dithered(vec3 color) {
     float noise = fract(
       sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+    float peak = max(color.r, max(color.g, color.b));
+    if (uToneMode > 0.5 && peak > 1.0) {
+      float gray = min(1.0, dot(color, vec3(0.2126, 0.7152, 0.0722)));
+      color = gray + (color - gray) * (1.0 - gray) / max(peak - gray, 0.0001);
+    }
     return color + (noise - 0.5) / 255.0;
   }
 `;

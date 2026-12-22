@@ -224,6 +224,7 @@ export class MazeView {
     uEye: { value: new Vector3() },
     uTorchPosition: { value: new Vector3() },
     uTorchIntensity: { value: 0 },
+    uToneMode: { value: 0 },
     uPulse: { value: new Vector2(1, 1) },
     uPortalX: { value: 0 },
   };
