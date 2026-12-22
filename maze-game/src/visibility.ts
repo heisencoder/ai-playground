@@ -32,7 +32,10 @@ export interface Knowledge {
 export interface Sight {
   /** Which walls have barred openings: see Decor.grilles. */
   readonly grilles: Uint8Array;
-  /** Cells that hold something that gives off light of its own. */
+  /**
+   * Cells clearly lit by something other than the player's torch: those
+   * that hold a light, and those next to a wall torch.
+   */
   readonly lit: ReadonlySet<number>;
 }
 
@@ -88,6 +91,7 @@ function markEdge(
  * its wall that points back at the player are in view; its far wall and its
  * near wall are hidden by the corridor's own walls, so they are not recorded.
  * Through a barred opening the neighboring cell's floor is in view too.
+ * With `only`, nothing is seen of a neighboring cell that is not in it.
  */
 function lookSideways(
   maze: Maze,
@@ -98,13 +102,17 @@ function lookSideways(
   forward: Direction,
   peek: boolean,
   grilles: Uint8Array,
+  only?: ReadonlySet<number>,
 ): void {
   markEdge(maze, seen, x, y, side);
-  if (!peek) {
-    return;
-  }
   const sx = x + DX[side];
   const sy = y + DY[side];
+  if (!peek || !inBounds(maze, sx, sy)) {
+    return;
+  }
+  if (only && !only.has(cellIndex(maze, sx, sy))) {
+    return;
+  }
   if (hasWall(maze, x, y, side)) {
     if (isBarred(maze, grilles, x, y, side)) {
       seen.cells[cellIndex(maze, sx, sy)] = 1;
@@ -124,10 +132,11 @@ function lookSideways(
  * 0 only the player's own cell is seen, with its sides and the side ahead.
  *
  * With `sight`, a wall with a barred opening does not end the corridor or
- * hide the cell beside it, and whatever gives off light farther along the
- * corridor than the torch reaches is seen too, though the floor there is
- * not. Only the corridor straight ahead and the cells right beside it count:
- * nothing is seen around a corner or on a diagonal.
+ * hide the cell beside it, and a cell farther along the corridor than the
+ * torch reaches is seen too if something else lights it: its floor, its
+ * sides, its far end, and the lit cells right beside it. The cells between
+ * stay unseen. Only the corridor straight ahead and the cells right beside
+ * it count: nothing is seen around a corner or on a diagonal.
  */
 export function reveal(
   maze: Maze,
@@ -144,16 +153,22 @@ export function reveal(
   const grilles = sight?.grilles ?? new Uint8Array(0);
   for (let distance = 0; ; distance++) {
     const cell = cellIndex(maze, x, y);
-    const inLight = distance <= range;
-    // The far end of the last lit cell is beyond the torch light.
-    const endLit = inLight && !(distance === range && range > 0);
-    if (inLight) {
+    const inTorch = distance <= range;
+    const glows = sight?.lit.has(cell) ?? false;
+    // The far end of the last cell the torch lights is beyond its light.
+    const endLit = glows || (inTorch && !(distance === range && range > 0));
+    if (inTorch) {
       seen.cells[cell] = 1;
       seen.features[cell] = 1;
       lookSideways(maze, seen, x, y, left, forward, peek, grilles);
       lookSideways(maze, seen, x, y, right, forward, peek, grilles);
-    } else if (sight?.lit.has(cell)) {
+    } else if (glows) {
+      // Lit by something else: in view like a cell in the torch light, but
+      // of the cells beside it only those that are lit as well.
+      seen.cells[cell] = 1;
       seen.features[cell] = 1;
+      lookSideways(maze, seen, x, y, left, forward, true, grilles, sight?.lit);
+      lookSideways(maze, seen, x, y, right, forward, true, grilles, sight?.lit);
     }
     if (endLit) {
       markEdge(maze, seen, x, y, forward);

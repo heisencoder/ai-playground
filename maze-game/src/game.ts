@@ -1,10 +1,12 @@
 import {
   cellIndex,
   deadEnds,
+  DIRECTIONS,
   DX,
   DY,
   generateMaze,
   hasWall,
+  inBounds,
   isExitMove,
   North,
   opposite,
@@ -134,8 +136,24 @@ function sightFor(
   decor: Decor,
 ): Sight {
   const lit = new Set(gems);
-  for (const spot of [...wallTorches, ...decor.glowMoss]) {
-    lit.add(cellIndex(maze, spot.x, spot.y));
+  lit.add(cellIndex(maze, maze.exit.x, maze.exit.y));
+  for (const moss of decor.glowMoss) {
+    lit.add(cellIndex(maze, moss.x, moss.y));
+  }
+  for (const torch of wallTorches) {
+    lit.add(cellIndex(maze, torch.x, torch.y));
+    // A torch lights the cells next to its own as well, where the way is
+    // open or barred.
+    for (const dir of DIRECTIONS) {
+      const index = cellIndex(maze, torch.x, torch.y) * 4 + dir;
+      if (!hasWall(maze, torch.x, torch.y, dir) || decor.grilles[index] !== 0) {
+        const x = torch.x + DX[dir];
+        const y = torch.y + DY[dir];
+        if (inBounds(maze, x, y)) {
+          lit.add(cellIndex(maze, x, y));
+        }
+      }
+    }
   }
   return { grilles: decor.grilles, lit };
 }

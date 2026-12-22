@@ -149,6 +149,35 @@ button.primary {
   }
 }
 
+/*
+ * A phone on its side is held in both hands: forward and backward go under
+ * the left thumb, turning under the right.
+ */
+@media (pointer: coarse) and (orientation: landscape) {
+  #touch {
+    left: max(12px, env(safe-area-inset-left));
+    right: max(12px, env(safe-area-inset-right));
+    transform: none;
+    /* The view between the two groups still takes touches. */
+    pointer-events: none;
+  }
+
+  #touch button {
+    pointer-events: auto;
+  }
+
+  #touch .stack {
+    order: -1;
+    margin-right: auto;
+  }
+
+  #toolbar {
+    top: 12px;
+    right: calc(24px + min(180px, 34vw));
+    flex-direction: row;
+  }
+}
+
 .overlay {
   position: fixed;
   inset: 0;

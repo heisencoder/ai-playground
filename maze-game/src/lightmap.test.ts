@@ -1,6 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { buildGemLight } from './gemlight';
-import { LIGHT_MAP_RESOLUTION, sampleLight } from './lightmap';
+import {
+  DOOR_ARCH,
+  DOOR_SQUARE,
+  WINDOW_SQUARE,
+  openingShape,
+} from './doorframe';
+import {
+  LIGHT_MAP_RESOLUTION,
+  sampleLight,
+  traceLight,
+  type LightBand,
+} from './lightmap';
 import { cellIndex, East } from './maze';
 import { castRay, createRayHit } from './raycaster';
 import { buildMaze, type Opening } from './testing';
@@ -10,6 +21,8 @@ import {
   PERIOD,
   TILE_GRILLE,
   TILE_WALL,
+  tileStart,
+  WALL_THICKNESS,
 } from './world';
 
 /** Three cells in a row, open to each other, above a sealed row. */
@@ -104,5 +117,125 @@ describe('a wall with a barred opening', () => {
     expect(hit.distance).toBeGreaterThan(PERIOD);
     castRay(map, cellCenter(1), cellCenter(0), 0, 1, hit);
     expect(hit.distance).toBeLessThan(PERIOD / 2);
+  });
+});
+
+describe('light through an opening', () => {
+  // The gem hangs in cell (1, 0); the wall south of it has an opening.
+  const mapWith = (
+    style: number,
+    door = false,
+  ): ReturnType<typeof buildTileMap> => {
+    const styles = new Uint8Array(maze.width * maze.height * 4);
+    styles[cellIndex(maze, 1, 0) * 4 + 2] = style;
+    styles[cellIndex(maze, 1, 1) * 4 + 0] = style;
+    if (!door) {
+      return buildTileMap(maze, styles);
+    }
+    const open = buildMaze(
+      3,
+      2,
+      [...OPENINGS, [1, 1, 0]],
+      { x: 0, y: 1 },
+      { x: 0, y: 0 },
+    );
+    return buildTileMap(open, undefined, styles);
+  };
+  const x = cellCenter(1);
+  const gemY = cellCenter(0);
+  /** The face of the wall that looks away from the gem. */
+  const back = tileStart(3);
+  const band: LightBand = { low: 0, high: 1 };
+  const GEM = 0.4;
+
+  it('records the style of each opening in the tile map', () => {
+    const barred = mapWith(WINDOW_SQUARE);
+    expect(barred.openings?.[2 * barred.width + 3]).toBe(WINDOW_SQUARE);
+    expect(barred.openings?.[2 * barred.width + 1]).toBe(0);
+    const door = mapWith(DOOR_SQUARE, true);
+    expect(door.openings?.[2 * door.width + 3]).toBe(DOOR_SQUARE);
+    expect(map.openings?.every((style) => style === 0)).toBe(true);
+  });
+
+  it('reaches every height where the source is in plain view', () => {
+    expect(traceLight(map, x, gemY + 0.3, x, gemY, GEM, band)).toBe(true);
+    expect(band).toEqual({ low: 0, high: 1 });
+    expect(traceLight(map, x, cellCenter(1), x, gemY, GEM, band)).toBe(false);
+  });
+
+  it('passes a window only between its sill and its top', () => {
+    const barred = mapWith(WINDOW_SQUARE);
+    const shape = openingShape(WINDOW_SQUARE);
+    // Right behind the window, only at the heights of the window itself.
+    expect(traceLight(barred, x, back + 0.01, x, gemY, GEM, band)).toBe(true);
+    expect(band.low).toBeGreaterThan(shape.sill - 0.02);
+    expect(band.low).toBeLessThanOrEqual(shape.sill + 1e-9);
+    expect(band.high).toBeLessThan(shape.spring + 0.02);
+    expect(band.high).toBeGreaterThanOrEqual(shape.spring - 1e-9);
+    // Farther back the patch of light is taller, and has moved: the gem
+    // hangs near the height of the sill, so its light climbs.
+    const near = { ...band };
+    expect(traceLight(barred, x, back + 0.6, x, gemY, GEM, band)).toBe(true);
+    expect(band.high - band.low).toBeGreaterThan(near.high - near.low);
+    expect(band.high).toBeGreaterThan(near.high);
+    // The floor under the window stays dark, the wall across from it is lit.
+    const light = buildGemLight(maze, barred, [cellIndex(maze, 1, 0)]);
+    const far = cellCenter(1) + 0.45;
+    expect(sampleLight(light, x, far, 0)).toBe(0);
+    expect(sampleLight(light, x, far, 0.5)).toBeGreaterThan(0.03);
+    expect(sampleLight(light, x, far)).toBeGreaterThan(0.03);
+  });
+
+  it('passes only between the sides of the opening', () => {
+    const barred = mapWith(WINDOW_SQUARE);
+    const shape = openingShape(WINDOW_SQUARE);
+    const left = tileStart(3) + shape.left;
+    // Straight behind the solid part of the wall, beside the window.
+    expect(
+      traceLight(barred, left - 0.1, back + 0.01, x, gemY, GEM, band),
+    ).toBe(false);
+    // A point off to the side is lit only if the line to the gem clears
+    // both faces of the wall.
+    expect(traceLight(barred, left + 0.1, back + 0.3, x, gemY, GEM, band)).toBe(
+      true,
+    );
+    expect(traceLight(barred, left - 0.3, back + 0.3, x, gemY, GEM, band)).toBe(
+      false,
+    );
+  });
+
+  it('leaves the back of the wall with the opening dark', () => {
+    for (const style of [WINDOW_SQUARE, DOOR_ARCH]) {
+      const barred = mapWith(style);
+      const light = buildGemLight(maze, barred, [cellIndex(maze, 1, 0)]);
+      const shape = openingShape(style);
+      // Just off the face that looks away from the gem, where the shaders
+      // look the light up, beside the opening and above it.
+      for (const u of [shape.left - 0.08, shape.right + 0.08]) {
+        for (const height of [0.1, 0.5, 0.9]) {
+          const at = sampleLight(light, tileStart(3) + u, back + 0.02, height);
+          expect(at).toBe(0);
+        }
+      }
+      expect(sampleLight(light, x, back + 0.02, 0.95)).toBe(0);
+    }
+  });
+
+  it('lights the floor behind a barred doorway', () => {
+    const barred = mapWith(DOOR_ARCH);
+    const light = buildGemLight(maze, barred, [cellIndex(maze, 1, 0)]);
+    expect(sampleLight(light, x, back + 0.2, 0)).toBeGreaterThan(0.2);
+  });
+
+  it('treats an open doorway like a barred one', () => {
+    const door = mapWith(DOOR_SQUARE, true);
+    const shape = openingShape(DOOR_SQUARE);
+    expect(traceLight(door, x, back + 0.01, x, gemY, GEM, band)).toBe(true);
+    expect(band.low).toBe(0);
+    expect(band.high).toBeLessThan(shape.spring + 0.02);
+    expect(
+      traceLight(door, tileStart(3) + 0.05, back + 0.01, x, gemY, GEM, band),
+    ).toBe(false);
+    expect(WALL_THICKNESS).toBeLessThan(shape.left + 0.1);
   });
 });

@@ -117,6 +117,8 @@ const GLOW_SPACING = 3;
 const GLOW_LIGHT_RADIUS = 1.8;
 /** How far in front of its wall the glow is taken to come from. */
 const GLOW_OFFSET = 0.06;
+/** Height above the floor from which glowing moss is taken to shine. */
+const GLOW_HEIGHT = 0.5;
 
 function apart(ax: number, ay: number, bx: number, by: number): number {
   return Math.max(Math.abs(ax - bx), Math.abs(ay - by));
@@ -496,6 +498,7 @@ export function buildMossLight(
     glowMoss.map((spot) => ({
       x: cellCenter(spot.x) + DX[spot.dir] * reach,
       y: cellCenter(spot.y) + DY[spot.dir] * reach,
+      height: GLOW_HEIGHT,
       centerX: cellCenter(spot.x),
       centerY: cellCenter(spot.y),
       radius: GLOW_LIGHT_RADIUS,

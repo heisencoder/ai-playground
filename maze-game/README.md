@@ -25,7 +25,9 @@ generated in code.
 Each move or turn is animated over 100 ms. One key press is one action:
 holding a key does not repeat, so release and press again to keep going.
 Presses made during an animation are buffered. On touch devices, on-screen
-buttons replace the keyboard.
+buttons replace the keyboard: in a row at the bottom when the screen is
+upright, and when it is on its side, forward and backward at the left and
+the two turns at the right.
 
 Features:
 
@@ -74,15 +76,22 @@ Features:
   timber. Each is built of single stones, like the walls, and fits their
   courses: its sides are half a brick in from the ends of the wall, a round
   arch reaches just under the top course, and a lintel takes the place of
-  one course. The bricks around it are cut to fit, and mortar fills what is
+  one course. The bricks around it are cut to fit, on a slant where they meet an arch, and mortar fills what is
   left. Doorways do not block movement or light. The exit portal stands
   inside a stone arch of its own.
 - Walls you can see through but not walk through: a doorway or a window
   closed with iron bars. They are placed mostly where a gem, a wall torch
   or glowing moss is in view through them, and the light of those passes
   through into the cell on the other side.
+- Light passes a doorway or a barred opening only through the opening
+  itself: between its sides, above its sill and under its top. A window
+  throws a patch of light on the wall across from it and leaves the floor
+  under it dark, and the wall around an opening stays dark on the side
+  away from the light.
 - The floor of a cell you enter for the first time changes to the color of
-  your trail gradually, as you walk in.
+  your trail gradually, as you walk in. The floor of a cell runs to the
+  middle of the walls around it, and the floor tiles meet under the middle
+  of each wall.
 - Every light fades with the square of the distance, and a black fog
   swallows it once it is down to about a tenth of full brightness.
 - An automap that draws what you have seen: the corridor ahead as far as the
@@ -92,11 +101,15 @@ Features:
   Wall torches and glowing moss you have seen are marked. A wall with a
   barred opening is drawn as a gap with dots across it, and you see through
   it: straight on along the corridor, or into the one cell behind it when
-  it is beside you. A gem, a wall torch, glowing moss or the exit farther
-  along the corridor than your torch reaches is added too, since it gives
-  off its own light. Nothing is added around a corner or on a diagonal.
+  it is beside you. A cell farther along the corridor than your torch
+  reaches is added too if something else lights it: the cell of a gem, of
+  glowing moss or of the exit, and the cell of a wall torch with the cells
+  next to it. Its floor, its walls and the lit cells right beside it are
+  drawn; the dark cells before it are not. Nothing is added around a
+  corner or on a diagonal.
 - The exit portal lights nearby floor and walls, but only where there is a
-  clear line of sight to it.
+  clear line of sight to it. It lights the inside of the stone arch it
+  stands in, but not the face of that arch or of the outer wall around it.
 - A replay after you escape: a map of the whole maze with the start and exit
   marked and your route animated along it. The replay bar has back-to-start,
   rewind, play/pause, and fast-forward buttons (rewind and fast-forward run

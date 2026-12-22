@@ -479,7 +479,7 @@ describe('cutBrick', () => {
 
   it('leaves a brick that is clear of the opening whole', () => {
     expect(cutBrick(WINDOW_SQUARE, 0.01, 0.24, bottom, top)).toEqual([
-      { from: 0.01, to: 0.24, bottom, top },
+      { from: 0.01, to: 0.24, bottom, top, leanFrom: 0, leanTo: 0 },
     ]);
   });
 
@@ -491,21 +491,46 @@ describe('cutBrick', () => {
     expect(cutBrick(WINDOW_SQUARE, 0.3, 0.5, bottom, top)).toEqual([]);
   });
 
-  it('leaves the upper part of a brick over the side of an arch', () => {
+  it('cuts a brick on a slant along the side of an arch', () => {
     // Beside the round arch of a doorway, the ring rises under the brick.
     const pieces = cutBrick(DOOR_ARCH, 0.01, 0.24, bottom, top);
     expect(pieces.length).toBeGreaterThan(0);
-    expect(pieces[0].from).toBe(0.01);
-    expect(pieces[pieces.length - 1].to).toBeLessThan(0.2);
+    const [first] = pieces;
+    expect(first.from).toBe(0.01);
+    expect(first.leanFrom).toBe(0);
+    expect(first.bottom).toBeCloseTo(bottom);
+    // Its far end leans out over the arch.
+    expect(first.leanTo).toBeGreaterThan(0.01);
     for (const piece of pieces) {
       expect(piece.top).toBe(top);
-      expect(piece.bottom).toBeGreaterThanOrEqual(bottom);
-      for (const u of [piece.from, piece.to]) {
-        for (const [, high] of openingBlocked(DOOR_ARCH, u)) {
-          expect(piece.bottom).toBeGreaterThan(high);
+      expect(piece.bottom).toBeGreaterThanOrEqual(bottom - 1e-9);
+      // Each end is clear of the opening and its stones all the way up.
+      for (const share of [0, 0.25, 0.5, 0.75, 1]) {
+        const height = piece.bottom + (piece.top - piece.bottom) * share;
+        const ends = [
+          piece.from + piece.leanFrom * (share - 0.5),
+          piece.to + piece.leanTo * (share - 0.5),
+        ];
+        expect(ends[1]).toBeGreaterThan(ends[0]);
+        for (const u of ends) {
+          for (const [low, high] of openingBlocked(DOOR_ARCH, u)) {
+            expect(height <= low || height >= high).toBe(true);
+          }
         }
       }
     }
+  });
+
+  it('covers more of the wall beside an arch than upright cuts would', () => {
+    let slanted = 0;
+    let upright = 0;
+    for (const piece of cutBrick(DOOR_ARCH, 0.01, 0.24, bottom, top)) {
+      const length = piece.to - piece.from;
+      slanted += length * (piece.top - piece.bottom);
+      const shorter = length - Math.abs(piece.leanTo) / 2;
+      upright += shorter * (piece.top - piece.bottom);
+    }
+    expect(slanted).toBeGreaterThan(upright * 1.05);
   });
 });
 

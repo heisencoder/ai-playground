@@ -5,6 +5,8 @@ import { tileIndexAt, tileStart, TILE_OPEN, type TileMap } from './world';
 /**
  * The fixed lights of a maze packed into one RGBA image for the shaders, one
  * light per channel, covering the whole maze at the light-map resolution.
+ * Two more images of the same layout hold the heights between which each
+ * light reaches each sample: see LightMap.
  */
 export const CHANNEL_WALL_TORCH = 0;
 export const CHANNEL_GEM = 1;
@@ -22,6 +24,9 @@ export interface LightImage {
   readonly worldHeight: number;
   /** RGBA bytes, row-major. */
   readonly data: Uint8Array;
+  /** Lowest and highest lit height per light, 0..255 for floor..ceiling. */
+  readonly low: Uint8Array;
+  readonly high: Uint8Array;
 }
 
 export function createLightImage(map: TileMap): LightImage {
@@ -33,6 +38,8 @@ export function createLightImage(map: TileMap): LightImage {
     worldWidth: columns / LIGHT_MAP_RESOLUTION,
     worldHeight: rows / LIGHT_MAP_RESOLUTION,
     data: new Uint8Array(columns * rows * LIGHT_CHANNELS),
+    low: new Uint8Array(columns * rows * LIGHT_CHANNELS),
+    high: new Uint8Array(columns * rows * LIGHT_CHANNELS).fill(BYTE_MAX),
   };
 }
 
@@ -42,7 +49,11 @@ export function createLightImage(map: TileMap): LightImage {
  * Light maps are dark inside walls. The shaders blend between neighboring
  * samples, which would darken every surface where it meets a wall, so each
  * sample inside a wall takes the brightest value next to it. A wall is
- * several samples thick, so light never crosses to its far side.
+ * several samples thick, so light never crosses to its far side. The
+ * heights it reaches come from the same neighbor.
+ *
+ * A dark sample takes the heights of the brightest sample next to it, so
+ * that blending toward it dims the light without changing its shape.
  */
 export function writeLightChannel(
   image: LightImage,
@@ -51,6 +62,8 @@ export function writeLightChannel(
   map: TileMap,
 ): void {
   const { columns, rows, data } = image;
+  const toByte = (value: number): number =>
+    Math.round(Math.min(1, Math.max(0, value)) * BYTE_MAX);
   const tileOfColumn = new Int32Array(columns);
   for (let column = 0; column < columns; column++) {
     tileOfColumn[column] = tileIndexAt((column + 0.5) / LIGHT_MAP_RESOLUTION);
@@ -60,19 +73,29 @@ export function writeLightChannel(
     for (let column = 0; column < columns; column++) {
       const index = row * columns + column;
       let value = light.data[index];
+      let from = index;
       const tile = tileRow * map.width + tileOfColumn[column];
-      if (map.tiles[tile] !== TILE_OPEN) {
+      const inWall = map.tiles[tile] !== TILE_OPEN;
+      if (inWall || value === 0) {
+        let best = value;
         const rowEnd = Math.min(rows - 1, row + 1);
         const columnEnd = Math.min(columns - 1, column + 1);
         for (let y = Math.max(0, row - 1); y <= rowEnd; y++) {
           for (let x = Math.max(0, column - 1); x <= columnEnd; x++) {
-            value = Math.max(value, light.data[y * columns + x]);
+            if (light.data[y * columns + x] > best) {
+              best = light.data[y * columns + x];
+              from = y * columns + x;
+            }
           }
         }
+        if (inWall) {
+          value = best;
+        }
       }
-      data[index * LIGHT_CHANNELS + channel] = Math.round(
-        Math.min(1, Math.max(0, value)) * BYTE_MAX,
-      );
+      const texel = index * LIGHT_CHANNELS + channel;
+      data[texel] = toByte(value);
+      image.low[texel] = toByte(light.low[from]);
+      image.high[texel] = toByte(light.high[from]);
     }
   }
 }
@@ -81,6 +104,8 @@ export function writeLightChannel(
 export function exitLightMap(exit: ExitLight, image: LightImage): LightMap {
   const { columns, rows } = image;
   const data = new Float32Array(columns * rows);
+  const low = new Float32Array(columns * rows);
+  const high = new Float32Array(columns * rows).fill(1);
   const scale = LIGHT_MAP_RESOLUTION / LIGHT_RESOLUTION;
   const left = Math.round(exit.originX * LIGHT_MAP_RESOLUTION);
   const top = Math.round(exit.originY * LIGHT_MAP_RESOLUTION);
@@ -92,10 +117,12 @@ export function exitLightMap(exit: ExitLight, image: LightImage): LightMap {
     for (let column = 0; column < columns; column++) {
       const exitColumn = Math.floor((column - left) / scale);
       if (exitColumn >= 0 && exitColumn < exit.columns) {
-        data[row * columns + column] =
-          exit.data[exitRow * exit.columns + exitColumn];
+        const from = exitRow * exit.columns + exitColumn;
+        data[row * columns + column] = exit.data[from];
+        low[row * columns + column] = exit.low[from];
+        high[row * columns + column] = exit.high[from];
       }
     }
   }
-  return { columns, rows, data };
+  return { columns, rows, data, low, high };
 }

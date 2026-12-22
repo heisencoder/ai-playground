@@ -12,7 +12,8 @@ import {
 } from './lighttexture';
 import { buildGemLight } from './gemlight';
 import { LIGHT_MAP_RESOLUTION, sampleLight } from './lightmap';
-import { cellIndex, East, North } from './maze';
+import { openingShape, WINDOW_SQUARE } from './doorframe';
+import { cellIndex, East, North, West } from './maze';
 import { buildMaze } from './testing';
 import { buildTorchLight } from './walltorch';
 import { buildTileMap, cellCenter, tileStart, WALL_THICKNESS } from './world';
@@ -91,6 +92,62 @@ describe('writeLightChannel', () => {
     expect(at(gems, CHANNEL_GEM, cellCenter(1), y)).toBeGreaterThan(200);
     writeLightChannel(gems, CHANNEL_GEM, buildGemLight(maze, map, []), map);
     expect(at(gems, CHANNEL_GEM, cellCenter(1), y)).toBe(0);
+  });
+});
+
+describe('the heights a light reaches', () => {
+  // A window in the wall between the two rooms, and a gem in the second.
+  const grilles = new Uint8Array(maze.width * maze.height * 4);
+  grilles[cellIndex(maze, 0, 1) * 4 + East] = WINDOW_SQUARE;
+  grilles[cellIndex(maze, 1, 1) * 4 + West] = WINDOW_SQUARE;
+  const barred = buildTileMap(maze, grilles);
+  const image = createLightImage(barred);
+  const gem = buildGemLight(maze, barred, [cellIndex(maze, 1, 1)]);
+  writeLightChannel(image, CHANNEL_GEM, gem, barred);
+  const texel = (x: number, y: number): number =>
+    (Math.floor(y * LIGHT_MAP_RESOLUTION) * image.columns +
+      Math.floor(x * LIGHT_MAP_RESOLUTION)) *
+      LIGHT_CHANNELS +
+    CHANNEL_GEM;
+  const y = cellCenter(1);
+
+  it('are the whole wall where nothing is written', () => {
+    const blank = createLightImage(barred);
+    expect(blank.low.every((value) => value === 0)).toBe(true);
+    expect(blank.high.every((value) => value === 255)).toBe(true);
+  });
+
+  it('are the whole wall in the room of the light', () => {
+    const at = texel(cellCenter(1), y);
+    expect(image.low[at]).toBe(0);
+    expect(image.high[at]).toBe(255);
+  });
+
+  it('are those of the window behind it', () => {
+    const shape = openingShape(WINDOW_SQUARE);
+    const at = texel(tileStart(2) - 0.1, y);
+    expect(image.data[at]).toBeGreaterThan(0);
+    expect(image.low[at] / 255).toBeGreaterThan(shape.sill - 0.15);
+    expect(image.low[at] / 255).toBeLessThan(shape.sill + 0.05);
+    expect(image.high[at] / 255).toBeLessThan(shape.spring + 0.15);
+  });
+
+  it('are taken by a dark sample from the lit one next to it', () => {
+    // Beside the patch of light, behind the solid part of the wall.
+    const shape = openingShape(WINDOW_SQUARE);
+    const edge = tileStart(3) + shape.left;
+    const x = tileStart(2) - 0.03;
+    let found = false;
+    for (let offset = 0; offset < 0.2; offset += 0.01) {
+      const dark = texel(x, edge - offset);
+      const lit = texel(x, edge - offset + 0.05);
+      if (image.data[dark] === 0 && image.data[lit] > 0) {
+        expect(image.low[dark]).toBeGreaterThan(0);
+        expect(image.high[dark]).toBeLessThan(255);
+        found = true;
+      }
+    }
+    expect(found).toBe(true);
   });
 });
 

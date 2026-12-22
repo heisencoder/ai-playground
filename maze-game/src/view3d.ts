@@ -34,6 +34,7 @@ import {
 } from './decals';
 import type { Decor } from './decor';
 import type { ExitLight } from './exitlight';
+import { GEM_HEIGHT } from './gemlight';
 import {
   CHANNEL_EXIT,
   CHANNEL_GEM,
@@ -152,7 +153,6 @@ const PLAYER_SWAY_PHASE = 0;
 const FLAME_SWAY_PHASE = 1.7;
 const GEM_RADIUS = 0.13;
 const GEM_STRETCH = 1.4;
-const GEM_HEIGHT = 0.4;
 const GEM_BOB = 0.04;
 
 /**
@@ -218,11 +218,14 @@ export class MazeView {
   /** Uniforms shared by every lit material. */
   private readonly lighting = {
     uLight: { value: null as Texture | null },
+    uLightLow: { value: null as Texture | null },
+    uLightHigh: { value: null as Texture | null },
     uLightSize: { value: new Vector2(1, 1) },
     uEye: { value: new Vector3() },
     uTorchPosition: { value: new Vector3() },
     uTorchIntensity: { value: 0 },
     uPulse: { value: new Vector2(1, 1) },
+    uPortalX: { value: 0 },
   };
   private readonly time = { value: 0 };
   /** Where the flickering has moved the player's torch and the flames. */
@@ -235,7 +238,7 @@ export class MazeView {
   private levelResources: { dispose: () => void }[] = [];
   private level: Level | null = null;
   private lightImage: LightImage | null = null;
-  private lightTexture: DataTexture | null = null;
+  private lightTextures: DataTexture[] = [];
   private visitedTexture: DataTexture | null = null;
 
   /** Throws if the browser cannot provide a WebGL 2 context. */
@@ -292,6 +295,7 @@ export class MazeView {
     this.clearLevel();
     this.level = level;
     const { maze, map, decor, palette, wallTorches } = level;
+    this.lighting.uPortalX.value = cellCenter(maze.exit.x);
 
     const image = createLightImage(map);
     writeLightChannel(image, CHANNEL_WALL_TORCH, level.torchLight, map);
@@ -304,18 +308,23 @@ export class MazeView {
       map,
     );
     this.lightImage = image;
-    const light = new DataTexture(
-      image.data,
-      image.columns,
-      image.rows,
-      RGBAFormat,
-      UnsignedByteType,
-    );
-    light.magFilter = LinearFilter;
-    light.minFilter = LinearFilter;
-    light.needsUpdate = true;
-    this.lightTexture = this.own(light);
+    this.lightTextures = [image.data, image.low, image.high].map((bytes) => {
+      const texture = new DataTexture(
+        bytes,
+        image.columns,
+        image.rows,
+        RGBAFormat,
+        UnsignedByteType,
+      );
+      texture.magFilter = LinearFilter;
+      texture.minFilter = LinearFilter;
+      texture.needsUpdate = true;
+      return this.own(texture);
+    });
+    const [light, low, high] = this.lightTextures;
     this.lighting.uLight.value = light;
+    this.lighting.uLightLow.value = low;
+    this.lighting.uLightHigh.value = high;
     this.lighting.uLightSize.value.set(image.worldWidth, image.worldHeight);
 
     const directions = new DataTexture(
@@ -458,15 +467,13 @@ export class MazeView {
 
   /** Replaces the light from the gems, after one has been taken. */
   setGemLight(light: LightMap): void {
-    if (
-      this.level === null ||
-      this.lightImage === null ||
-      this.lightTexture === null
-    ) {
+    if (this.level === null || this.lightImage === null) {
       return;
     }
     writeLightChannel(this.lightImage, CHANNEL_GEM, light, this.level.map);
-    this.lightTexture.needsUpdate = true;
+    for (const texture of this.lightTextures) {
+      texture.needsUpdate = true;
+    }
   }
 
   /** Sets the size of the drawing in CSS pixels. */

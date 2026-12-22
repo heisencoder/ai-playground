@@ -1,5 +1,10 @@
 import { DECAL_COUNT, EDGE_FADE } from './decals';
-import { MATERIAL_STONE, MATERIAL_TIMBER } from './doorframe';
+import {
+  EXIT_DOOR_STYLE,
+  MATERIAL_STONE,
+  MATERIAL_TIMBER,
+  openingShape,
+} from './doorframe';
 import { FOG_END, FOG_START } from './falloff';
 import { BRICK_CHAMFER, CORE_INSET, FACE_JITTER } from './bricks';
 import { BRICK_SPAN, MORTAR_WIDTH } from './textures';
@@ -33,6 +38,8 @@ const FLAME_TIP = [226 / 255, 78 / 255, 28 / 255];
 const GRAZING_LIGHT = 0.68;
 /** How far off a surface the light image is sampled, toward its front. */
 const SURFACE_NUDGE = 0.02;
+/** How soft the edge of the light thrown through an opening is. */
+const LIGHT_EDGE = 0.04;
 const CHECKER_SHADE = 0.78;
 /** Floor tiles per maze cell along each axis. */
 const FLOOR_TILES = 2;
@@ -86,6 +93,9 @@ const WORLD_VERTEX = /* glsl */ `
  */
 const LIGHTING_GLSL = /* glsl */ `
   uniform sampler2D uLight;
+  /** The heights between which each fixed light reaches: see LightMap. */
+  uniform sampler2D uLightLow;
+  uniform sampler2D uLightHigh;
   uniform vec2 uLightSize;
   uniform vec3 uEye;
   /** Where the player holds the torch, and how strong it is. */
@@ -93,6 +103,8 @@ const LIGHTING_GLSL = /* glsl */ `
   uniform float uTorchIntensity;
   /** Flicker of the wall torches and pulse of the glowing moss. */
   uniform vec2 uPulse;
+  /** Where along x the middle of the exit portal is. */
+  uniform float uPortalX;
   varying vec3 vWorld;
   varying vec3 vNormal;
 
@@ -112,8 +124,19 @@ const LIGHTING_GLSL = /* glsl */ `
 
   /** Fixed lights at this pixel: wall torches, gems, moss and the exit. */
   vec4 fixedLights(vec3 normal) {
-    vec2 at = vWorld.xz + normal.xz * ${f(SURFACE_NUDGE)};
-    return texture2D(uLight, at / uLightSize);
+    vec2 at = (vWorld.xz + normal.xz * ${f(SURFACE_NUDGE)}) / uLightSize;
+    // Behind a doorway or a window a light reaches some heights only.
+    vec4 low = texture2D(uLightLow, at);
+    vec4 high = texture2D(uLightHigh, at);
+    vec4 height = vec4(vWorld.y);
+    // The edges are soft, except where the light reaches the floor or
+    // the ceiling.
+    vec4 reached =
+      max(smoothstep(low, low + ${f(LIGHT_EDGE)}, height),
+        step(low, vec4(0.004))) *
+      max(1.0 - smoothstep(high - ${f(LIGHT_EDGE)}, high, height),
+        step(vec4(0.996), high));
+    return texture2D(uLight, at) * reached;
   }
 
   /**
@@ -162,8 +185,15 @@ const WALL_TORCH_GLSL = /* glsl */ `
 `;
 
 const NOISE_GLSL = /* glsl */ `
+  /**
+   * A value in 0..1 that differs from point to point with no pattern.
+   * It is built without sin(), whose rounding at large values shows up
+   * as faint slanted stripes.
+   */
   float hash(vec2 point) {
-    return fract(sin(dot(point, vec2(127.1, 311.7))) * 43758.5453);
+    vec3 mixed = fract(point.xyx * vec3(0.1031, 0.1030, 0.0973));
+    mixed += dot(mixed, mixed.yzx + 33.33);
+    return fract((mixed.x + mixed.y) * mixed.z);
   }
 
   /** Smooth noise in 0..1. */
@@ -175,6 +205,16 @@ const NOISE_GLSL = /* glsl */ `
       mix(hash(cell), hash(cell + vec2(1.0, 0.0)), part.x),
       mix(hash(cell + vec2(0.0, 1.0)), hash(cell + vec2(1.0, 1.0)), part.x),
       part.y);
+  }
+
+  /**
+   * Fine grain in 0..1: two layers of noise of different sizes, one of
+   * them turned, so that the grid of neither shows.
+   */
+  float grain(vec2 point) {
+    vec2 askew =
+      vec2(0.8 * point.x - 0.6 * point.y, 0.6 * point.x + 0.8 * point.y);
+    return 0.5 * (noise(askew) + noise(point * 0.73 + 31.7));
   }
 `;
 
@@ -220,6 +260,8 @@ export const BRICK_VERTEX = /* glsl */ `
   #ifdef WHOLE
     /** Cosine and sine of its turn, its material and its taper. */
     attribute vec4 stone;
+    /** How far the top of each end is along from its bottom. */
+    attribute vec2 lean;
     /** Place on the stone, along and across it, and its material. */
     varying vec3 vStone;
 
@@ -241,6 +283,8 @@ export const BRICK_VERTEX = /* glsl */ `
       vec3 lengths = alongX ? size : size.zyx;
       vec3 own = position * (lengths - bevel * ${f(BRICK_CHAMFER)});
       own.x *= 1.0 + stone.w * position.y;
+      own.x +=
+        mix(lean.x, lean.y, position.x * 0.5 + 0.5) * position.y * 0.5;
       vec3 local = turned(own, alongX);
       vNormal = turned(normal, alongX);
       // The face this surface is, or is the slanted edge of: a face in
@@ -297,6 +341,12 @@ export const BRICK_VERTEX = /* glsl */ `
  * drawn over a plain bond, laid along the wall so that they follow its
  * bricks and mortar.
  */
+/** The outline of the doorway of the exit, a little enlarged. */
+const PORTAL_SHAPE = openingShape(EXIT_DOOR_STYLE);
+const PORTAL_OFFSET = (PORTAL_SHAPE.offset ?? 0) * CELL_SIZE;
+const PORTAL_HALF_WIDTH =
+  ((PORTAL_SHAPE.right - PORTAL_SHAPE.left) / 2) * CELL_SIZE + 0.012;
+
 export const WALL_FRAGMENT = /* glsl */ `
   uniform sampler2DArray uDecals;
   uniform sampler2DArray uCracks;
@@ -319,6 +369,14 @@ export const WALL_FRAGMENT = /* glsl */ `
   ${LIGHTING_GLSL}
   ${WALL_TORCH_GLSL}
   ${NOISE_GLSL}
+  /** Whether this point is on the inside of the doorway of the exit. */
+  float insidePortal() {
+    // Its arch, as in archHeight: two arcs for a pointed one.
+    float across = abs(vWorld.x - uPortalX) + ${f(PORTAL_OFFSET)};
+    float up = max(0.0, vWorld.y - ${f(PORTAL_SHAPE.spring)});
+    return 1.0 - step(${f(PORTAL_HALF_WIDTH + PORTAL_OFFSET)}, length(vec2(across, up)));
+  }
+
   void main() {
     vec3 normal = normalize(vNormal);
     vec3 face = normalize(vMain);
@@ -326,14 +384,15 @@ export const WALL_FRAGMENT = /* glsl */ `
       float mortar = 1.0;
       float taken = 1.0;
       float level = ${f(MORTAR_BRIGHTNESS)} *
-        (0.8 + 0.25 * noise(vUv * 90.0) + 0.15 * noise(vUv * 400.0));
+        (0.8 + 0.25 * noise(vUv * 90.0) + 0.15 * grain(vUv * 400.0));
     #else
       float mortar = 0.0;
       float taken = vTone.y;
       // Every brick has its own shade and its own mottling.
       vec2 own = vec2(vTone.x * 53.0, vTone.y * 29.0);
       float level = (0.7 + 0.3 * vTone.x) * (0.84 +
-        0.12 * noise(vUv * 36.0 + own) + 0.09 * noise(vUv * 260.0 + own));
+        0.12 * noise(vUv * 36.0 + own) +
+        0.12 * grain(vUv * 260.0 + own));
     #endif
     vec3 color = uWallColor * level;
     #ifdef WHOLE
@@ -352,7 +411,7 @@ export const WALL_FRAGMENT = /* glsl */ `
         level = (0.82 + 0.18 * vTone.x) * (0.8 +
           0.12 * noise(vStone.xy * 18.0 + own) +
           0.1 * noise(vStone.xy * 70.0 - own) +
-          0.1 * noise(vStone.xy * 320.0 + own.yx));
+          0.1 * grain(vStone.xy * 320.0 + own.yx));
         color = mix(
           uWallColor, ${vec3(STONE_COLOR)}, ${f(STONE_MIX)}) * level;
       }
@@ -411,8 +470,14 @@ export const WALL_FRAGMENT = /* glsl */ `
     }
     vec3 lit =
       surfaceLight(fixedLight, torchLight(normal), relief) + emitted;
+    // The portal stands in the outer wall and shines out of it, so it
+    // does not light the face of that wall or of the stones around it.
+    // It does light the inside of its own doorway.
+    float glow = fixedLight.a * max(
+      step(${f(WALL_THICKNESS + FACE_JITTER * 2)}, vWorld.z),
+      (1.0 - step(0.5, vMain.z)) * insidePortal());
     gl_FragColor = vec4(
-      dithered(color * lit + EXIT_GLOW * level * fixedLight.a), 1.0);
+      dithered(color * lit + EXIT_GLOW * level * glow), 1.0);
   }
 `;
 
@@ -434,15 +499,17 @@ export const SLAB_FRAGMENT = /* glsl */ `
     vec3 normal = normalize(vNormal);
     vec3 color = uColor;
     #ifdef FLOOR
-      vec2 cell = floor(vWorld.xz / ${f(PERIOD)});
+      // A cell's floor runs to the middle of the walls around it.
+      vec2 cell = floor(
+        (vWorld.xz - ${f(WALL_THICKNESS / 2)}) / ${f(PERIOD)});
       float visited = texture2D(uVisited, (cell + 0.5) / uMazeSize).r;
       color = mix(color, uTrailColor, ${f(TRAIL_MIX)} * visited);
       // A checkerboard whose edges are softened over one pixel, so that it
       // does not shimmer in the distance.
-      // Measured from the middle of a cell, so that one tile sits exactly
-      // in the middle of every cell and one under every wall.
+      // Measured from the middle of a cell, so that tiles meet there and
+      // under the middle of every wall.
       vec2 tile = (vWorld.xz - ${f(WALL_THICKNESS + CELL_SIZE / 2)}) *
-        ${f(FLOOR_TILES / PERIOD)} + 0.5;
+        ${f(FLOOR_TILES / PERIOD)};
       vec2 wave = 2.0 * abs(fract(tile * 0.5 - 0.25) - 0.5);
       vec2 width = max(fwidth(tile), 0.0001);
       vec2 even = smoothstep(0.5 - width, 0.5 + width, wave);
