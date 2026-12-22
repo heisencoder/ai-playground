@@ -1,6 +1,6 @@
 import { intensityFor, lightLevel } from './falloff';
 import type { Maze } from './maze';
-import { castRay, createRayHit } from './raycaster';
+import { traceLight, type LightBand } from './lightmap';
 import {
   cellCenter,
   letsLightThrough,
@@ -22,6 +22,9 @@ export interface ExitLight {
   readonly rows: number;
   /** Glow strength 0..1 per sample, row-major. */
   readonly data: Float32Array;
+  /** The heights between which each sample is lit: see LightMap. */
+  readonly low: Float32Array;
+  readonly high: Float32Array;
 }
 
 /** Light-map samples per world unit. */
@@ -31,6 +34,8 @@ const STRENGTH = 0.35;
 /** Offsets along the portal face that are tested for visibility. */
 const PORTAL_SAMPLES = [-0.35, -0.175, 0, 0.175, 0.35];
 const INSIDE_PORTAL = 0.05;
+/** Height above the floor from which the portal is taken to shine. */
+const PORTAL_HEIGHT = 0.4;
 
 export function buildExitLight(maze: Maze, map: TileMap): ExitLight {
   const portalX = cellCenter(maze.exit.x);
@@ -42,7 +47,9 @@ export function buildExitLight(maze: Maze, map: TileMap): ExitLight {
   const columns = Math.ceil(RADIUS * 2 * LIGHT_RESOLUTION);
   const rows = Math.ceil((portalY + RADIUS) * LIGHT_RESOLUTION);
   const data = new Float32Array(columns * rows);
-  const hit = createRayHit();
+  const low = new Float32Array(columns * rows);
+  const high = new Float32Array(columns * rows).fill(1);
+  const band: LightBand = { low: 0, high: 1 };
   const intensity = intensityFor(RADIUS);
 
   for (let row = 0; row < rows; row++) {
@@ -70,19 +77,29 @@ export function buildExitLight(maze: Maze, map: TileMap): ExitLight {
         continue;
       }
       let visible = 0;
+      // Lit at every height at which any part of the portal is in view.
+      let bottom = 1;
+      let top = 0;
       for (const offset of PORTAL_SAMPLES) {
         const targetX = portalX + offset;
         const targetY = portalY - INSIDE_PORTAL;
-        castRay(map, x, y, targetX - x, targetY - y, hit);
-        if (hit.kind === TILE_EXIT) {
+        if (
+          traceLight(map, x, y, targetX, targetY, PORTAL_HEIGHT, band, true)
+        ) {
           visible++;
+          bottom = Math.min(bottom, band.low);
+          top = Math.max(top, band.high);
         }
       }
-      data[row * columns + column] =
-        (visible / PORTAL_SAMPLES.length) * falloff * STRENGTH;
+      if (visible > 0) {
+        const index = row * columns + column;
+        data[index] = (visible / PORTAL_SAMPLES.length) * falloff * STRENGTH;
+        low[index] = Math.max(0, bottom);
+        high[index] = Math.min(1, top);
+      }
     }
   }
-  return { originX, originY, columns, rows, data };
+  return { originX, originY, columns, rows, data, low, high };
 }
 
 /** Portal glow (0..1) at a world position; 0 outside the lit area. */

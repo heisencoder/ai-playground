@@ -33,6 +33,8 @@ const FLAME_TIP = [226 / 255, 78 / 255, 28 / 255];
 const GRAZING_LIGHT = 0.68;
 /** How far off a surface the light image is sampled, toward its front. */
 const SURFACE_NUDGE = 0.02;
+/** How soft the edge of the light thrown through an opening is. */
+const LIGHT_EDGE = 0.04;
 const CHECKER_SHADE = 0.78;
 /** Floor tiles per maze cell along each axis. */
 const FLOOR_TILES = 2;
@@ -86,6 +88,9 @@ const WORLD_VERTEX = /* glsl */ `
  */
 const LIGHTING_GLSL = /* glsl */ `
   uniform sampler2D uLight;
+  /** The heights between which each fixed light reaches: see LightMap. */
+  uniform sampler2D uLightLow;
+  uniform sampler2D uLightHigh;
   uniform vec2 uLightSize;
   uniform vec3 uEye;
   /** Where the player holds the torch, and how strong it is. */
@@ -112,8 +117,19 @@ const LIGHTING_GLSL = /* glsl */ `
 
   /** Fixed lights at this pixel: wall torches, gems, moss and the exit. */
   vec4 fixedLights(vec3 normal) {
-    vec2 at = vWorld.xz + normal.xz * ${f(SURFACE_NUDGE)};
-    return texture2D(uLight, at / uLightSize);
+    vec2 at = (vWorld.xz + normal.xz * ${f(SURFACE_NUDGE)}) / uLightSize;
+    // Behind a doorway or a window a light reaches some heights only.
+    vec4 low = texture2D(uLightLow, at);
+    vec4 high = texture2D(uLightHigh, at);
+    vec4 height = vec4(vWorld.y);
+    // The edges are soft, except where the light reaches the floor or
+    // the ceiling.
+    vec4 reached =
+      max(smoothstep(low, low + ${f(LIGHT_EDGE)}, height),
+        step(low, vec4(0.004))) *
+      max(1.0 - smoothstep(high - ${f(LIGHT_EDGE)}, high, height),
+        step(vec4(0.996), high));
+    return texture2D(uLight, at) * reached;
   }
 
   /**
@@ -434,15 +450,17 @@ export const SLAB_FRAGMENT = /* glsl */ `
     vec3 normal = normalize(vNormal);
     vec3 color = uColor;
     #ifdef FLOOR
-      vec2 cell = floor(vWorld.xz / ${f(PERIOD)});
+      // A cell's floor runs to the middle of the walls around it.
+      vec2 cell = floor(
+        (vWorld.xz - ${f(WALL_THICKNESS / 2)}) / ${f(PERIOD)});
       float visited = texture2D(uVisited, (cell + 0.5) / uMazeSize).r;
       color = mix(color, uTrailColor, ${f(TRAIL_MIX)} * visited);
       // A checkerboard whose edges are softened over one pixel, so that it
       // does not shimmer in the distance.
-      // Measured from the middle of a cell, so that one tile sits exactly
-      // in the middle of every cell and one under every wall.
+      // Measured from the middle of a cell, so that tiles meet there and
+      // under the middle of every wall.
       vec2 tile = (vWorld.xz - ${f(WALL_THICKNESS + CELL_SIZE / 2)}) *
-        ${f(FLOOR_TILES / PERIOD)} + 0.5;
+        ${f(FLOOR_TILES / PERIOD)};
       vec2 wave = 2.0 * abs(fract(tile * 0.5 - 0.25) - 0.5);
       vec2 width = max(fwidth(tile), 0.0001);
       vec2 even = smoothstep(0.5 - width, 0.5 + width, wave);

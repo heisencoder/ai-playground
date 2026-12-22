@@ -181,6 +181,7 @@ export function buildTorchLight(
     map,
     torches.map((torch) => ({
       ...wallTorchPosition(torch),
+      height: WALL_TORCH_FLAME_HEIGHT,
       centerX: cellCenter(torch.x),
       centerY: cellCenter(torch.y),
       radius: LIGHT_RADIUS,
