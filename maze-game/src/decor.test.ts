@@ -232,8 +232,8 @@ describe('placeDecor', () => {
     const config = { width: 12, height: 12, seed: 'same' };
     const a = createGame(config);
     const b = createGame(config);
-    expect(a.decor).toEqual(b.decor);
-    expect(a.decor.walls.some((value) => value !== 0)).toBe(true);
+    expect(a.floors[0].decor).toEqual(b.floors[0].decor);
+    expect(a.floors[0].decor.walls.some((value) => value !== 0)).toBe(true);
   });
 
   it('puts decals only on walls and doorways only in openings', () => {
@@ -407,7 +407,7 @@ describe('placeDecor', () => {
         width: 20,
         height: 20,
         seed: `glow${seed}`,
-      });
+      }).floors[0];
       for (const spot of decor.glowMoss) {
         found++;
         for (const torch of wallTorches) {
@@ -439,8 +439,9 @@ describe('placeDecor', () => {
 });
 
 describe('barred openings', () => {
-  const games = Array.from({ length: 12 }, (_, i) =>
-    createGame({ width: 16, height: 16, seed: `bars${i}` }),
+  const games = Array.from(
+    { length: 12 },
+    (_, i) => createGame({ width: 16, height: 16, seed: `bars${i}` }).floors[0],
   );
 
   it('are only in bare walls between two cells, the same from both sides', () => {

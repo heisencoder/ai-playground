@@ -12,6 +12,10 @@ export interface CameraPose {
   bob: number;
   /** 0..1 white-out used when stepping through the exit. */
   fade: number;
+  /** Height of the ground under the player, with the upper floor at 0. */
+  height: number;
+  /** Tilt of the view in radians, on stairs; negative looks down. */
+  pitch: number;
 }
 
 const QUARTER_TURN = Math.PI / 2;
@@ -60,6 +64,8 @@ export function restingCamera(pose: Pose): CameraPose {
     angle: directionAngle(pose.dir),
     bob: 0,
     fade: 0,
+    height: 0,
+    pitch: 0,
   };
   place(camera, cellCenter(pose.x), cellCenter(pose.y));
   return camera;

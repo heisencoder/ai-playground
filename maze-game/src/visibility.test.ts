@@ -46,9 +46,11 @@ function game(): GameState {
 
 function seenCells(state: GameState): string[] {
   const cells: string[] = [];
-  for (let y = 0; y < state.maze.height; y++) {
-    for (let x = 0; x < state.maze.width; x++) {
-      if (state.seen.cells[cellIndex(state.maze, x, y)] !== 0) {
+  for (let y = 0; y < state.floors[0].maze.height; y++) {
+    for (let x = 0; x < state.floors[0].maze.width; x++) {
+      if (
+        state.floors[0].seen.cells[cellIndex(state.floors[0].maze, x, y)] !== 0
+      ) {
         cells.push(`${x},${y}`);
       }
     }
@@ -58,7 +60,7 @@ function seenCells(state: GameState): string[] {
 
 function seenSides(state: GameState, x: number, y: number): Direction[] {
   return DIRECTIONS.filter((dir) =>
-    isEdgeSeen(state.maze, state.seen, x, y, dir),
+    isEdgeSeen(state.floors[0].maze, state.floors[0].seen, x, y, dir),
   );
 }
 
@@ -69,7 +71,9 @@ describe('reveal', () => {
       expect(seenCells(state)).toContain(cell);
     }
     // The wall that ends the corridor is in view; the cell behind it is not.
-    expect(isEdgeSeen(state.maze, state.seen, 1, 1, North)).toBe(true);
+    expect(
+      isEdgeSeen(state.floors[0].maze, state.floors[0].seen, 1, 1, North),
+    ).toBe(true);
     expect(seenCells(state)).not.toContain('1,0');
   });
 
@@ -100,10 +104,14 @@ describe('reveal', () => {
 
   it('does not map the wall behind the player until they turn', () => {
     const state = game();
-    expect(isEdgeSeen(state.maze, state.seen, 1, 3, South)).toBe(false);
+    expect(
+      isEdgeSeen(state.floors[0].maze, state.floors[0].seen, 1, 3, South),
+    ).toBe(false);
     // Facing west, the south wall is at the player's left side.
     step(state, 'turnLeft');
-    expect(isEdgeSeen(state.maze, state.seen, 1, 3, South)).toBe(true);
+    expect(
+      isEdgeSeen(state.floors[0].maze, state.floors[0].seen, 1, 3, South),
+    ).toBe(true);
   });
 
   it('keeps what was seen and adds to it after moving', () => {
@@ -141,36 +149,40 @@ describe('reveal', () => {
       maze,
       new Set(),
     );
-    const seen = [...state.seen.cells].filter((value) => value !== 0);
+    const seen = [...state.floors[0].seen.cells].filter((value) => value !== 0);
     // And the cell of the exit at the far end, lit by the portal.
     expect(seen).toHaveLength(TORCH_START + 2);
-    expect(state.seen.cells[0]).toBe(1);
+    expect(state.floors[0].seen.cells[0]).toBe(1);
     const farthest = length - 1 - TORCH_START;
-    expect(state.seen.cells[farthest]).toBe(1);
-    expect(state.seen.cells[farthest - 1]).toBe(0);
-    expect(isEdgeSeen(maze, state.seen, 0, farthest, North)).toBe(false);
-    expect(isEdgeSeen(maze, state.seen, 0, farthest, East)).toBe(true);
+    expect(state.floors[0].seen.cells[farthest]).toBe(1);
+    expect(state.floors[0].seen.cells[farthest - 1]).toBe(0);
+    expect(isEdgeSeen(maze, state.floors[0].seen, 0, farthest, North)).toBe(
+      false,
+    );
+    expect(isEdgeSeen(maze, state.floors[0].seen, 0, farthest, East)).toBe(
+      true,
+    );
   });
 
   it('maps only as far as the range it is given', () => {
     const state = game();
-    const seen = createKnowledge(state.maze);
-    reveal(state.maze, seen, state.pose, 1);
-    expect(seen.cells[cellIndex(state.maze, 1, 2)]).toBe(1);
-    expect(seen.cells[cellIndex(state.maze, 1, 1)]).toBe(0);
+    const seen = createKnowledge(state.floors[0].maze);
+    reveal(state.floors[0].maze, seen, state.pose, 1);
+    expect(seen.cells[cellIndex(state.floors[0].maze, 1, 2)]).toBe(1);
+    expect(seen.cells[cellIndex(state.floors[0].maze, 1, 1)]).toBe(0);
     // The side passage off the last cell in range is still looked into.
-    expect(seen.cells[cellIndex(state.maze, 2, 2)]).toBe(1);
+    expect(seen.cells[cellIndex(state.floors[0].maze, 2, 2)]).toBe(1);
   });
 
   it('maps just the current cell with a range of 0', () => {
     const state = game();
     step(state, 'forward');
-    const seen = createKnowledge(state.maze);
-    reveal(state.maze, seen, state.pose, 0);
+    const seen = createKnowledge(state.floors[0].maze);
+    reveal(state.floors[0].maze, seen, state.pose, 0);
     expect([...seen.cells].filter((value) => value !== 0)).toHaveLength(1);
-    expect(seen.cells[cellIndex(state.maze, 1, 2)]).toBe(1);
+    expect(seen.cells[cellIndex(state.floors[0].maze, 1, 2)]).toBe(1);
     const sides = DIRECTIONS.filter((dir) =>
-      isEdgeSeen(state.maze, seen, 1, 2, dir),
+      isEdgeSeen(state.floors[0].maze, seen, 1, 2, dir),
     );
     expect(sides).toEqual([North, East, West]);
   });
@@ -332,16 +344,16 @@ describe('reveal with barred openings and lights', () => {
     const config = { width: 2, height: 5, seed: 'unused' };
     const withGem = createGameFromMaze(config, maze, new Set([at(0, 0)]));
     // Behind the wall across the corridor.
-    expect(withGem.seen.features[at(0, 0)]).toBe(0);
+    expect(withGem.floors[0].seen.features[at(0, 0)]).toBe(0);
     const torches = [{ x: 0, y: 2, dir: West }] as const;
     const state = createGameFromMaze(config, maze, new Set(), torches);
     state.torch = 0;
     step(state, 'turnLeft');
     step(state, 'turnRight');
     // Dark right ahead, but the torch's cell and the one before it show.
-    expect(state.seen.cells[at(0, 3)]).toBe(1);
-    expect(state.seen.cells[at(0, 2)]).toBe(1);
-    expect(isEdgeSeen(maze, state.seen, 0, 2, North)).toBe(true);
-    expect(state.seen.cells[at(1, 2)]).toBe(1);
+    expect(state.floors[0].seen.cells[at(0, 3)]).toBe(1);
+    expect(state.floors[0].seen.cells[at(0, 2)]).toBe(1);
+    expect(isEdgeSeen(maze, state.floors[0].seen, 0, 2, North)).toBe(true);
+    expect(state.floors[0].seen.cells[at(1, 2)]).toBe(1);
   });
 });

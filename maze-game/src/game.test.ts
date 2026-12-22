@@ -70,27 +70,30 @@ function walk(state: GameState, path: readonly Direction[]): void {
 }
 
 function currentCell(state: GameState): number {
-  return cellIndex(state.maze, state.pose.x, state.pose.y);
+  return cellIndex(state.floors[0].maze, state.pose.x, state.pose.y);
 }
 
 describe('createGame', () => {
   it('starts on the bottom row facing north with nothing collected', () => {
     const state = createGame(CONFIG);
-    expect(state.pose).toEqual({ ...state.maze.start, dir: North });
+    expect(state.pose).toMatchObject({
+      ...state.floors[0].maze.start,
+      dir: North,
+    });
     expect(state.pose.y).toBe(9);
-    expect(state.maze.exit.y).toBe(0);
+    expect(state.floors[0].maze.exit.y).toBe(0);
     expect(state.status).toBe('playing');
     expect(state.steps).toBe(0);
     expect(gemsCollected(state)).toBe(0);
-    expect([...state.visited].filter(Boolean)).toHaveLength(1);
+    expect([...state.floors[0].visited].filter(Boolean)).toHaveLength(1);
   });
 
   it('has already looked around from the start cell', () => {
     const state = createGame(CONFIG);
-    const start = cellIndex(state.maze, state.pose.x, state.pose.y);
-    expect(state.seen.cells[start]).toBe(1);
+    const start = cellIndex(state.floors[0].maze, state.pose.x, state.pose.y);
+    expect(state.floors[0].seen.cells[start]).toBe(1);
     // Everything visited has been seen, but not the other way round.
-    const seenCount = [...state.seen.cells].filter(Boolean).length;
+    const seenCount = [...state.floors[0].seen.cells].filter(Boolean).length;
     expect(seenCount).toBeGreaterThanOrEqual(1);
     expect(seenCount).toBeLessThan(CONFIG.width * CONFIG.height);
   });
@@ -98,15 +101,15 @@ describe('createGame', () => {
   it('is reproducible from its config', () => {
     const a = createGame(CONFIG);
     const b = createGame(CONFIG);
-    expect(a.maze).toEqual(b.maze);
-    expect([...a.gems]).toEqual([...b.gems]);
+    expect(a.floors[0].maze).toEqual(b.floors[0].maze);
+    expect([...a.floors[0].gems]).toEqual([...b.floors[0].gems]);
   });
 
   it('places the expected number of gems away from the start', () => {
     const state = createGame(CONFIG);
     expect(state.totalGems).toBe(gemCountFor(10, 10));
-    expect(state.gems.size).toBe(state.totalGems);
-    expect(state.gems.has(currentCell(state))).toBe(false);
+    expect(state.floors[0].gems.size).toBe(state.totalGems);
+    expect(state.floors[0].gems.has(currentCell(state))).toBe(false);
   });
 
   it('scales the gem count with the board', () => {
@@ -127,7 +130,7 @@ describe('step', () => {
     step(state, 'turnLeft');
     expect(state.pose.dir).toBe(rotate(North, -1));
     expect(state.steps).toBe(0);
-    expect(state.pose).toMatchObject(state.maze.start);
+    expect(state.pose).toMatchObject(state.floors[0].maze.start);
   });
 
   it('bumps into walls without moving', () => {
@@ -145,30 +148,36 @@ describe('step', () => {
   it('moves forward and backward through openings', () => {
     const state = createGame(CONFIG);
     const { x, y } = state.pose;
-    const open = DIRECTIONS.find((dir) => !hasWall(state.maze, x, y, dir));
+    const open = DIRECTIONS.find(
+      (dir) => !hasWall(state.floors[0].maze, x, y, dir),
+    );
     if (open === undefined) {
       throw new Error('start cell is sealed');
     }
     face(state, open);
     const event = step(state, 'forward');
     expect(event?.kind).toBe('move');
-    expect(state.pose).toEqual({ x: x + DX[open], y: y + DY[open], dir: open });
+    expect(state.pose).toMatchObject({
+      x: x + DX[open],
+      y: y + DY[open],
+      dir: open,
+    });
     expect(state.steps).toBe(1);
-    expect(state.visited[currentCell(state)]).toBe(1);
+    expect(state.floors[0].visited[currentCell(state)]).toBe(1);
 
     expect(step(state, 'backward')?.kind).toBe('move');
-    expect(state.pose).toEqual({ x, y, dir: open });
+    expect(state.pose).toMatchObject({ x, y, dir: open });
     expect(state.steps).toBe(2);
   });
 
   it('collects each gem once', () => {
     const state = createGame(CONFIG);
-    const [gem] = state.gems;
-    const path = route(state.maze, currentCell(state), gem);
+    const [gem] = state.floors[0].gems;
+    const path = route(state.floors[0].maze, currentCell(state), gem);
     walk(state, path.slice(0, -1));
     face(state, path[path.length - 1]);
     expect(step(state, 'forward')?.collectedGem).toBe(true);
-    expect(state.gems.has(gem)).toBe(false);
+    expect(state.floors[0].gems.has(gem)).toBe(false);
     expect(gemsCollected(state)).toBeGreaterThanOrEqual(1);
     const before = gemsCollected(state);
     step(state, 'backward');
@@ -178,13 +187,13 @@ describe('step', () => {
 
   it('escapes by walking north out of the exit cell', () => {
     const state = createGame(CONFIG);
-    const { exit } = state.maze;
+    const { exit } = state.floors[0].maze;
     walk(
       state,
       route(
-        state.maze,
+        state.floors[0].maze,
         currentCell(state),
-        cellIndex(state.maze, exit.x, exit.y),
+        cellIndex(state.floors[0].maze, exit.x, exit.y),
       ),
     );
     const steps = state.steps;
@@ -280,13 +289,13 @@ describe('torch', () => {
     const farthest = LENGTH - 1 - TORCH_START;
     const bright = corridor(0);
     step(bright, 'forward');
-    expect(bright.seen.cells[farthest - 1]).toBe(1);
+    expect(bright.floors[0].seen.cells[farthest - 1]).toBe(1);
 
     const dim = corridor(0);
     burnTorch(dim, 1e6);
     step(dim, 'forward');
-    expect(dim.seen.cells[farthest]).toBe(1);
-    expect(dim.seen.cells[farthest - 1]).toBe(0);
+    expect(dim.floors[0].seen.cells[farthest]).toBe(1);
+    expect(dim.floors[0].seen.cells[farthest - 1]).toBe(0);
   });
 
   it('stops burning once the player has escaped', () => {

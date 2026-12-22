@@ -84,6 +84,20 @@ body {
   width: min(180px, 34vw);
   height: min(180px, 34vw);
   border-radius: 8px;
+  cursor: pointer;
+}
+
+/* The map over the whole screen, under the buttons. */
+#minimap.full {
+  top: 0;
+  right: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+}
+
+#minimap[hidden] {
+  display: none;
 }
 
 #toolbar {
@@ -233,6 +247,14 @@ label {
   justify-content: space-between;
   gap: 12px;
   margin-bottom: 10px;
+}
+
+label.check {
+  justify-content: flex-start;
+}
+
+label.check input {
+  width: auto;
 }
 
 input {

@@ -1,4 +1,5 @@
-import type { Direction } from './maze';
+import { STAIR_CELLS, stairCell, type Stairway } from './floors';
+import { DX, DY, type Direction } from './maze';
 
 /** Colors and primitives shared by the in-game minimap and the replay map. */
 export const MAP_COLORS = {
@@ -10,6 +11,7 @@ export const MAP_COLORS = {
   start: '#ff6b8b',
   torch: '#ff9a3c',
   glowMoss: '#c9d24a',
+  stairs: '#b9a48c',
 } as const;
 
 export const FULL_TURN = Math.PI * 2;
@@ -115,4 +117,36 @@ export function drawDot(
   ctx.beginPath();
   ctx.arc(cellX * scale, cellY * scale, radiusCells * scale, 0, FULL_TURN);
   ctx.fill();
+}
+
+/** Lines drawn across a stairway, one for every few steps. */
+const STAIR_LINES = 7;
+/** Width of the longest and the shortest of them, in cells. */
+const STAIR_WIDE = 0.8;
+const STAIR_NARROW = 0.2;
+
+/**
+ * Draws a stairway in the current stroke style: lines across its two
+ * cells for the steps, shorter toward the end where it goes down.
+ */
+export function strokeStairs(
+  ctx: CanvasRenderingContext2D,
+  stair: Stairway,
+  scale: number,
+): void {
+  const top = stairCell(stair, 1);
+  const dx = DX[stair.dir];
+  const dy = DY[stair.dir];
+  ctx.beginPath();
+  for (let line = 0; line < STAIR_LINES; line++) {
+    const share = (line + 0.5) / STAIR_LINES;
+    // From the upper edge of the first cell to the lower edge of the last.
+    const along = share * STAIR_CELLS - 0.5;
+    const half = (STAIR_WIDE + (STAIR_NARROW - STAIR_WIDE) * share) / 2;
+    const x = top.x + 0.5 + dx * along;
+    const y = top.y + 0.5 + dy * along;
+    ctx.moveTo((x - dy * half) * scale, (y + dx * half) * scale);
+    ctx.lineTo((x + dy * half) * scale, (y - dx * half) * scale);
+  }
+  ctx.stroke();
 }

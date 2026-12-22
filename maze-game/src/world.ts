@@ -1,4 +1,4 @@
-import { cellIndex, East, hasWall, South, type Maze } from './maze';
+import { cellIndex, East, hasWall, isPlaced, South, type Maze } from './maze';
 
 /**
  * World geometry. The maze is laid out on a non-uniform tile grid: even tile
@@ -93,7 +93,9 @@ export function buildTileMap(
       }
     }
   }
-  tiles[maze.exit.x * 2 + 1] = TILE_EXIT;
+  if (isPlaced(maze.exit)) {
+    tiles[maze.exit.x * 2 + 1] = TILE_EXIT;
+  }
   return { width, height, tiles, openings };
 }
 

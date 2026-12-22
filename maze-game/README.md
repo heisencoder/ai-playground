@@ -17,6 +17,7 @@ generated in code.
 | `A` / `←`             | Turn left 90°          |
 | `D` / `→`             | Turn right 90°         |
 | `M`                   | Toggle the map         |
+| `F`, or tap the map   | Full-screen map        |
 | `Esc`                 | Open or close the menu |
 | `Enter` (after win)   | Next level             |
 | `Space` (after win)   | Play or pause replay   |
@@ -31,8 +32,17 @@ the two turns at the right.
 
 Features:
 
-- Board size from 2×2 to 40×40 (default 10×10), set in the menu or with
+- Board size from 4×4 to 40×40 (default 10×10), set in the menu or with
   `?size=`.
+- Two floors, one under the other, joined by stairways (on by default; turn
+  it off in the menu or with `?floors=1`). The floors are one maze: there is
+  one route between any two cells, so each floor is in separate parts that
+  only the stairways join. The start and the exit are each on a floor chosen
+  at random, placed so that the way out takes at least one stairway. A board
+  gets about a quarter of its size in stairways (two or three on 10×10).
+- A stairway takes up two cells on both floors, between a landing on each.
+  Its walls are solid, and the way in has a doorway on both floors. More
+  moss grows on the lower floor, about twice as much.
 - Seeded mazes: the URL is updated to `?size=N&seed=...`, so a maze can be
   shared or replayed. Leave the seed blank for a random one.
 - Gems to collect, placed mostly in dead ends. A gem casts a blue light
@@ -123,7 +133,10 @@ Features:
   at 4x) and a slider for scrubbing to any step.
 - Up to three stars per run: escaping, collecting every gem, and beating the
   par time (1.2 s per cell).
-- Best time per board size, kept in `localStorage`.
+- A full-screen map of every floor, side by side (one above the other on a
+  tall screen); the small map shows the floor you are on. Stairways are
+  drawn as lines for the steps, shorter toward the end that goes down.
+- Best time per board size and number of floors, kept in `localStorage`.
 - "Next level" grows the board by one cell per side.
 - Four color themes, chosen by the seed, and synthesized sound effects.
 
@@ -169,7 +182,8 @@ Individual scripts: `format`, `format:check`, `lint`, `typecheck`, `test`,
 | `src/input.ts`        | Key mapping and input buffering                       |
 | `src/settings.ts`     | Size/seed parsing, best times, time formatting        |
 | `src/score.ts`        | Par time and star rating                              |
-| `src/minimap.ts`      | Map overlay                                           |
+| `src/minimap.ts`      | Map overlay and full-screen map                       |
+| `src/floors.ts`       | Two-floor maze generation, stairways, footing         |
 | `src/audio.ts`        | Sound effects (Web Audio)                             |
 | `src/confetti.ts`     | Win celebration particles                             |
 | `src/main.ts`         | DOM wiring and the frame loop                         |
