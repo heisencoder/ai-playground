@@ -9,6 +9,7 @@ export const MAP_COLORS = {
   player: '#ffc45a',
   start: '#ff6b8b',
   torch: '#ff9a3c',
+  glowMoss: '#c9d24a',
 } as const;
 
 export const FULL_TURN = Math.PI * 2;
@@ -34,6 +35,48 @@ export function strokeWall(
   ctx.moveTo((x + x0) * scale, (y + y0) * scale);
   ctx.lineTo((x + x1) * scale, (y + y1) * scale);
   ctx.stroke();
+}
+
+/** How much of each end of a barred wall is drawn solid, in cells. */
+const BARRED_END = 0.2;
+/** The bars across its opening. */
+const BAR_COUNT = 3;
+const BAR_RADIUS = 0.035;
+
+/**
+ * Draws the wall on the `dir` side of cell (x, y) as one with a barred
+ * opening: a short piece of wall at each end and a row of dots between,
+ * all in the current stroke style.
+ */
+export function strokeBarredWall(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  dir: Direction,
+  scale: number,
+): void {
+  const [x0, y0, x1, y1] = WALL_SEGMENTS[dir];
+  const at = (share: number): [number, number] => [
+    (x + x0 + (x1 - x0) * share) * scale,
+    (y + y0 + (y1 - y0) * share) * scale,
+  ];
+  ctx.beginPath();
+  ctx.moveTo(...at(0));
+  ctx.lineTo(...at(BARRED_END));
+  ctx.moveTo(...at(1 - BARRED_END));
+  ctx.lineTo(...at(1));
+  ctx.stroke();
+  ctx.save();
+  ctx.fillStyle = ctx.strokeStyle;
+  const radius = Math.max(0.5, BAR_RADIUS * scale);
+  for (let bar = 1; bar <= BAR_COUNT; bar++) {
+    const share = BARRED_END + ((1 - 2 * BARRED_END) * bar) / (BAR_COUNT + 1);
+    const [px, py] = at(share);
+    ctx.beginPath();
+    ctx.arc(px, py, radius, 0, FULL_TURN);
+    ctx.fill();
+  }
+  ctx.restore();
 }
 
 /**

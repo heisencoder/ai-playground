@@ -1,8 +1,14 @@
 import { cameraFocus, type CameraPose } from './camera';
 import type { GameState } from './game';
 import { cellIndex, DIRECTIONS, DX, DY, hasWall, North } from './maze';
-import { drawArrow, drawDot, MAP_COLORS, strokeWall } from './mapdraw';
-import { isEdgeSeen } from './visibility';
+import {
+  drawArrow,
+  drawDot,
+  MAP_COLORS,
+  strokeBarredWall,
+  strokeWall,
+} from './mapdraw';
+import { isBarred, isEdgeSeen } from './visibility';
 import { worldToCell } from './world';
 
 const PADDING = 6;
@@ -10,13 +16,17 @@ const FLOOR_SEEN = 'rgba(255, 255, 255, 0.1)';
 const FLOOR_VISITED = 'rgba(255, 255, 255, 0.22)';
 const GEM_RADIUS = 0.18;
 const TORCH_RADIUS = 0.14;
+const MOSS_RADIUS = 0.1;
 /** How far from the cell center a wall torch is drawn, in cells. */
 const TORCH_OFFSET = 0.32;
+const MOSS_OFFSET = 0.38;
 
 /**
  * Draws what the player has seen: floors of seen cells (brighter where they
- * have walked), walls whose faces have been in view, and gems and wall
- * torches in seen cells.
+ * have walked), walls whose faces have been in view (those with barred
+ * openings as a gap with dots across it), and the gems, wall torches and
+ * glowing moss that have been in view, whether or not the floor of their
+ * cell has.
  */
 export function drawMinimap(
   ctx: CanvasRenderingContext2D,
@@ -54,17 +64,33 @@ export function drawMinimap(
         }
         const isExit = x === maze.exit.x && y === maze.exit.y && dir === North;
         ctx.strokeStyle = isExit ? MAP_COLORS.exit : MAP_COLORS.wall;
-        strokeWall(ctx, x, y, dir, scale);
+        if (isBarred(maze, state.decor.grilles, x, y, dir)) {
+          strokeBarredWall(ctx, x, y, dir, scale);
+        } else {
+          strokeWall(ctx, x, y, dir, scale);
+        }
       }
-      if (floorSeen && state.gems.has(index)) {
+      if (state.seen.features[index] !== 0 && state.gems.has(index)) {
         ctx.fillStyle = MAP_COLORS.gem;
         drawDot(ctx, x + 0.5, y + 0.5, GEM_RADIUS, scale);
       }
     }
   }
+  ctx.fillStyle = MAP_COLORS.glowMoss;
+  for (const moss of state.decor.glowMoss) {
+    if (state.seen.features[cellIndex(maze, moss.x, moss.y)] !== 0) {
+      drawDot(
+        ctx,
+        moss.x + 0.5 + DX[moss.dir] * MOSS_OFFSET,
+        moss.y + 0.5 + DY[moss.dir] * MOSS_OFFSET,
+        MOSS_RADIUS,
+        scale,
+      );
+    }
+  }
   ctx.fillStyle = MAP_COLORS.torch;
   for (const torch of state.wallTorches) {
-    if (state.seen.cells[cellIndex(maze, torch.x, torch.y)] !== 0) {
+    if (state.seen.features[cellIndex(maze, torch.x, torch.y)] !== 0) {
       drawDot(
         ctx,
         torch.x + 0.5 + DX[torch.dir] * TORCH_OFFSET,
