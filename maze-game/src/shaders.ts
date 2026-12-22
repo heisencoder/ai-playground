@@ -1,5 +1,10 @@
 import { DECAL_COUNT, EDGE_FADE } from './decals';
-import { MATERIAL_STONE, MATERIAL_TIMBER } from './doorframe';
+import {
+  EXIT_DOOR_STYLE,
+  MATERIAL_STONE,
+  MATERIAL_TIMBER,
+  openingShape,
+} from './doorframe';
 import { FOG_END, FOG_START } from './falloff';
 import { BRICK_CHAMFER, CORE_INSET, FACE_JITTER } from './bricks';
 import { BRICK_SPAN, MORTAR_WIDTH } from './textures';
@@ -98,6 +103,8 @@ const LIGHTING_GLSL = /* glsl */ `
   uniform float uTorchIntensity;
   /** Flicker of the wall torches and pulse of the glowing moss. */
   uniform vec2 uPulse;
+  /** Where along x the middle of the exit portal is. */
+  uniform float uPortalX;
   varying vec3 vWorld;
   varying vec3 vNormal;
 
@@ -253,6 +260,8 @@ export const BRICK_VERTEX = /* glsl */ `
   #ifdef WHOLE
     /** Cosine and sine of its turn, its material and its taper. */
     attribute vec4 stone;
+    /** How far the top of each end is along from its bottom. */
+    attribute vec2 lean;
     /** Place on the stone, along and across it, and its material. */
     varying vec3 vStone;
 
@@ -274,6 +283,8 @@ export const BRICK_VERTEX = /* glsl */ `
       vec3 lengths = alongX ? size : size.zyx;
       vec3 own = position * (lengths - bevel * ${f(BRICK_CHAMFER)});
       own.x *= 1.0 + stone.w * position.y;
+      own.x +=
+        mix(lean.x, lean.y, position.x * 0.5 + 0.5) * position.y * 0.5;
       vec3 local = turned(own, alongX);
       vNormal = turned(normal, alongX);
       // The face this surface is, or is the slanted edge of: a face in
@@ -330,6 +341,12 @@ export const BRICK_VERTEX = /* glsl */ `
  * drawn over a plain bond, laid along the wall so that they follow its
  * bricks and mortar.
  */
+/** The outline of the doorway of the exit, a little enlarged. */
+const PORTAL_SHAPE = openingShape(EXIT_DOOR_STYLE);
+const PORTAL_OFFSET = (PORTAL_SHAPE.offset ?? 0) * CELL_SIZE;
+const PORTAL_HALF_WIDTH =
+  ((PORTAL_SHAPE.right - PORTAL_SHAPE.left) / 2) * CELL_SIZE + 0.012;
+
 export const WALL_FRAGMENT = /* glsl */ `
   uniform sampler2DArray uDecals;
   uniform sampler2DArray uCracks;
@@ -352,6 +369,14 @@ export const WALL_FRAGMENT = /* glsl */ `
   ${LIGHTING_GLSL}
   ${WALL_TORCH_GLSL}
   ${NOISE_GLSL}
+  /** Whether this point is on the inside of the doorway of the exit. */
+  float insidePortal() {
+    // Its arch, as in archHeight: two arcs for a pointed one.
+    float across = abs(vWorld.x - uPortalX) + ${f(PORTAL_OFFSET)};
+    float up = max(0.0, vWorld.y - ${f(PORTAL_SHAPE.spring)});
+    return 1.0 - step(${f(PORTAL_HALF_WIDTH + PORTAL_OFFSET)}, length(vec2(across, up)));
+  }
+
   void main() {
     vec3 normal = normalize(vNormal);
     vec3 face = normalize(vMain);
@@ -446,8 +471,11 @@ export const WALL_FRAGMENT = /* glsl */ `
     vec3 lit =
       surfaceLight(fixedLight, torchLight(normal), relief) + emitted;
     // The portal stands in the outer wall and shines out of it, so it
-    // does not light that wall or the stones around itself.
-    float glow = fixedLight.a * step(${f(WALL_THICKNESS + FACE_JITTER * 2)}, vWorld.z);
+    // does not light the face of that wall or of the stones around it.
+    // It does light the inside of its own doorway.
+    float glow = fixedLight.a * max(
+      step(${f(WALL_THICKNESS + FACE_JITTER * 2)}, vWorld.z),
+      (1.0 - step(0.5, vMain.z)) * insidePortal());
     gl_FragColor = vec4(
       dithered(color * lit + EXIT_GLOW * level * glow), 1.0);
   }

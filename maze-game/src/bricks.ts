@@ -3,7 +3,6 @@ import {
   EXIT_DOOR_STYLE,
   MATERIAL_BRICK,
   openingBlocked,
-  openingEdges,
   openingStones,
 } from './doorframe';
 import {
@@ -59,8 +58,18 @@ const JOINT_JITTER = 0.018;
 const MORTAR_JITTER = 0.004;
 /** A piece of brick cut to fit around an opening is at least this long. */
 const MIN_CUT = 0.035;
-/** Bricks are cut around an opening in steps of about this length. */
-const CUT_STEP = 0.02;
+/** The narrower of the top and the bottom of such a piece is this long. */
+const MIN_CUT_END = 0.016;
+/** How finely the outline of an opening is followed when cutting. */
+const CUT_STEP = 0.004;
+/**
+ * How far the top of a slanted cut may be along from its bottom, as a
+ * share of the height of the piece: a cut is at most this far from
+ * upright.
+ */
+const MAX_LEAN = 1.3;
+/** A cut that would lean less than this is made upright. */
+const MIN_LEAN = 0.003;
 /** A cut brick keeps this many equal parts of its height, or fewer. */
 const CUT_HEIGHTS = 3;
 /** How far into a brick's course something may reach and not cut it. */
@@ -109,6 +118,12 @@ export interface Brick {
    */
   readonly turn: number;
   readonly taper: number;
+  /**
+   * How much farther along its wall the top of each of its two ends is
+   * than the bottom of that end, for a brick cut on a slant; `min` and
+   * `max` are its ends halfway up.
+   */
+  readonly lean: readonly [number, number];
   /** What it is made of: one of the MATERIAL values. */
   readonly material: number;
 }
@@ -190,10 +205,92 @@ export function openingStyle(
 
 /** A piece of a brick that is left when it is cut around an opening. */
 export interface BrickPiece {
+  /** Where its ends are across the wall, halfway up it. */
   readonly from: number;
   readonly to: number;
   readonly bottom: number;
   readonly top: number;
+  /**
+   * How much farther across the wall the top of each end is than its
+   * bottom: 0 for an upright end, as all ends that are not cut are.
+   */
+  readonly leanFrom: number;
+  readonly leanTo: number;
+}
+
+/** Whether an opening or its stones are in the way at a point. */
+function isBlocked(style: number, u: number, height: number): boolean {
+  const reach = MORTAR_WIDTH / 2 - CUT_SLACK;
+  // The joints vary a little, so what only just reaches a height is not
+  // in the way there.
+  return openingBlocked(style, u).some(
+    ([low, high]) => low < height + reach && high > height - reach,
+  );
+}
+
+/** The stretches between `from` and `to` that are clear at a height. */
+function clearRuns(
+  style: number,
+  from: number,
+  to: number,
+  height: number,
+): [number, number][] {
+  const runs: [number, number][] = [];
+  if (to - from < 1e-6) {
+    return runs;
+  }
+  const steps = Math.max(1, Math.ceil((to - from) / CUT_STEP));
+  const at = (step: number): number =>
+    step === 0
+      ? from + 1e-6
+      : step === steps
+        ? to - 1e-6
+        : from + ((to - from) * step) / steps;
+  /** Where between a clear place and a blocked one the edge is. */
+  const edge = (clear: number, blocked: number): number => {
+    let [inside, outside] = [clear, blocked];
+    for (let round = 0; round < 12; round++) {
+      const middle = (inside + outside) / 2;
+      if (isBlocked(style, middle, height)) {
+        outside = middle;
+      } else {
+        inside = middle;
+      }
+    }
+    return inside;
+  };
+  let start: number | null = null;
+  for (let step = 0; step <= steps; step++) {
+    const clear = !isBlocked(style, at(step), height);
+    if (clear && start === null) {
+      start = step === 0 ? from : edge(at(step), at(step - 1));
+    } else if (!clear && start !== null) {
+      runs.push([start, edge(at(step - 1), at(step))]);
+      start = null;
+    }
+  }
+  if (start !== null) {
+    runs.push([start, to]);
+  }
+  return runs;
+}
+
+/** The run that shares the most with a stretch, or nothing. */
+function widestWithin(
+  runs: readonly [number, number][],
+  from: number,
+  to: number,
+): [number, number] | null {
+  let best: [number, number] | null = null;
+  let most = 0;
+  for (const run of runs) {
+    const shared = Math.min(run[1], to) - Math.max(run[0], from);
+    if (shared > most) {
+      most = shared;
+      best = run;
+    }
+  }
+  return best;
 }
 
 /**
@@ -201,7 +298,8 @@ export interface BrickPiece {
  * opening (both as positions across the wall, 0..1) and from `bottom` to
  * `top`: the pieces of it that are clear of the opening and its stones
  * by half a joint. A piece is as high as the brick, or the upper one or
- * two thirds of it.
+ * two thirds of it. Where the outline of the opening slants, as that of
+ * an arch does, the end of the piece is cut on a slant to follow it.
  */
 export function cutBrick(
   style: number,
@@ -212,60 +310,94 @@ export function cutBrick(
 ): BrickPiece[] {
   const half = MORTAR_WIDTH / 2;
   const third = (top - bottom) / CUT_HEIGHTS;
-  const stops = [
-    from,
-    ...openingEdges(style)
-      .filter((edge) => edge > from + 1e-6 && edge < to - 1e-6)
-      .sort((a, b) => a - b),
-    to,
-  ];
-  // How many thirds of its height are left of each short length of the
-  // brick, counted from its top.
-  const runs: { state: number; from: number; to: number }[] = [];
-  for (let stop = 0; stop + 1 < stops.length; stop++) {
-    const length = stops[stop + 1] - stops[stop];
-    const steps = Math.max(1, Math.ceil(length / CUT_STEP));
-    for (let step = 0; step < steps; step++) {
-      const a = stops[stop] + (length * step) / steps;
-      const b = stops[stop] + (length * (step + 1)) / steps;
-      let state = CUT_HEIGHTS;
-      for (const at of [a + 1e-6, (a + b) / 2, b - 1e-6]) {
-        for (const [low, high] of openingBlocked(style, at)) {
-          // The joints vary a little, so one that only just reaches into
-          // the brick's course is not in its way.
-          if (
-            low >= top + half - CUT_SLACK ||
-            high <= bottom - half + CUT_SLACK
-          ) {
-            continue;
-          }
-          const left =
-            low > bottom ? 0 : Math.floor((top - high - half) / third + 1e-6);
-          state = Math.max(0, Math.min(state, left));
-        }
-      }
-      const last = runs[runs.length - 1];
-      if (runs.length > 0 && last.state === state) {
-        runs[runs.length - 1] = { ...last, to: b };
-      } else {
-        runs.push({ state, from: a, to: b });
-      }
-    }
-  }
   const pieces: BrickPiece[] = [];
-  runs.forEach((run, index) => {
-    // An end made by a cut leaves half a joint to whatever is beside it.
-    const start = run.from + (index === 0 ? 0 : half);
-    const end = run.to - (index === runs.length - 1 ? 0 : half);
-    if (run.state > 0 && end - start >= MIN_CUT) {
-      pieces.push({
-        from: start,
-        to: end,
-        bottom: top - run.state * third,
-        top,
-      });
+  /** Cuts the best piece out of a stretch that is clear along the top. */
+  const cut = (a: number, b: number): void => {
+    if (b - a < MIN_CUT_END) {
+      return;
     }
-  });
+    let best: { piece: BrickPiece; area: number; ends: number[] } | null = null;
+    for (let kept = CUT_HEIGHTS; kept >= 1; kept--) {
+      const low = top - kept * third;
+      const height = top - low;
+      const base = widestWithin(clearRuns(style, a, b, low), a, b);
+      if (base === null) {
+        continue;
+      }
+      const middle = widestWithin(
+        clearRuns(style, a, b, (low + top) / 2),
+        base[0],
+        base[1],
+      );
+      if (middle === null) {
+        continue;
+      }
+      // Each end: where it is at the bottom and at the top. The top is
+      // as far out as the stretch goes, unless that leans too far.
+      const limit = MAX_LEAN * height;
+      let [startLow, startHigh] = [base[0], Math.max(a, base[0] - limit)];
+      let [endLow, endHigh] = [base[1], Math.min(b, base[1] + limit)];
+      // The outline bulges toward the brick between the bottom and the
+      // top, so the cut is moved clear of it halfway up as well.
+      const startOver = middle[0] - (startLow + startHigh) / 2;
+      if (startOver > 0) {
+        startLow += startOver;
+        startHigh += startOver;
+      }
+      const endOver = (endLow + endHigh) / 2 - middle[1];
+      if (endOver > 0) {
+        endLow -= endOver;
+        endHigh -= endOver;
+      }
+      // An end made by a cut leaves half a joint to whatever is beside it.
+      if (startLow > from + 1e-6 || startHigh > from + 1e-6) {
+        startLow += half;
+        startHigh += half;
+      }
+      if (endLow < to - 1e-6 || endHigh < to - 1e-6) {
+        endLow -= half;
+        endHigh -= half;
+      }
+      if (Math.abs(startHigh - startLow) < MIN_LEAN) {
+        startLow = startHigh = Math.max(startLow, startHigh);
+      }
+      if (Math.abs(endHigh - endLow) < MIN_LEAN) {
+        endLow = endHigh = Math.min(endLow, endHigh);
+      }
+      const lengths = [endLow - startLow, endHigh - startHigh];
+      if (
+        Math.min(...lengths) < MIN_CUT_END ||
+        Math.max(...lengths) < MIN_CUT
+      ) {
+        continue;
+      }
+      const area = ((lengths[0] + lengths[1]) / 2) * height;
+      if (best === null || area > best.area + 1e-9) {
+        best = {
+          piece: {
+            from: (startLow + startHigh) / 2,
+            to: (endLow + endHigh) / 2,
+            bottom: low,
+            top,
+            leanFrom: startHigh - startLow,
+            leanTo: endHigh - endLow,
+          },
+          area,
+          ends: [startHigh, endHigh],
+        };
+      }
+    }
+    if (best === null) {
+      return;
+    }
+    // What is left of the stretch on either side may hold smaller pieces.
+    cut(a, best.ends[0] - 2 * half);
+    pieces.push(best.piece);
+    cut(best.ends[1] + 2 * half, b);
+  };
+  for (const [a, b] of clearRuns(style, from, to, top)) {
+    cut(a, b);
+  }
   return pieces;
 }
 
@@ -380,7 +512,13 @@ export function layBricks(maze: Maze, map: TileMap, decor: Decor): BrickWork {
   const setBack = (a: number, b: number, c: number): number =>
     hash2(a * 5 + c * 11, b * 3 + c) * FACE_JITTER;
   const isOpen = (x: number, y: number): boolean => !isSolid(x, y);
-  const whole = { whole: false, turn: 0, taper: 0, material: MATERIAL_BRICK };
+  const whole = {
+    whole: false,
+    turn: 0,
+    taper: 0,
+    lean: [0, 0] as const,
+    material: MATERIAL_BRICK,
+  };
 
   for (let tileY = 0; tileY < height; tileY++) {
     for (let tileX = 0; tileX < width; tileX++) {
@@ -447,7 +585,7 @@ export function layBricks(maze: Maze, map: TileMap, decor: Decor): BrickWork {
         seed: number,
         course: number,
         depth: number,
-        shape: Pick<Brick, 'whole' | 'turn' | 'taper' | 'material'>,
+        shape: Pick<Brick, 'whole' | 'turn' | 'taper' | 'lean' | 'material'>,
       ): void => {
         const inset = (WALL_THICKNESS * (1 - depth)) / 2;
         const a0 = tileStart(acrossTile) + inset + setBack(seed, 1, 4);
@@ -538,7 +676,11 @@ export function layBricks(maze: Maze, map: TileMap, decor: Decor): BrickWork {
               own + n * 7,
               course,
               1,
-              { ...whole, whole: true },
+              {
+                ...whole,
+                whole: true,
+                lean: [piece.leanFrom * CELL_SIZE, piece.leanTo * CELL_SIZE],
+              },
             );
           });
         }
@@ -558,6 +700,7 @@ export function layBricks(maze: Maze, map: TileMap, decor: Decor): BrickWork {
             whole: true,
             turn: stone.angle,
             taper: stone.taper,
+            lean: [0, 0],
             material: stone.material,
           },
         );

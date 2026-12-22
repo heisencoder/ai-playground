@@ -570,7 +570,7 @@ export interface BrickBlock {
  * the decal values of the wall's two faces) and `tone` (its brightness,
  * how well moss takes to it, and where the crack images start). Blocks of
  * `whole` bricks also hold `stone`: the cosine and sine of the angle each
- * is turned by, what it is made of, and its taper.
+ * is turned by, what it is made of, and its taper; and `lean`: see Brick.
  */
 export function buildBrickGeometries(
   map: TileMap,
@@ -614,6 +614,7 @@ export function buildBrickGeometries(
     const wall = new Float32Array(bricks.length * 4);
     const tone = new Float32Array(bricks.length * 3);
     const stone = new Float32Array(bricks.length * 4);
+    const lean = new Float32Array(bricks.length * 2);
     const { whole } = bricks[0];
     const low = [Infinity, Infinity, Infinity];
     const high = [-Infinity, -Infinity, -Infinity];
@@ -629,6 +630,7 @@ export function buildBrickGeometries(
         i * 4,
       );
       tone.set([brick.shade, brick.moss, brick.pattern], i * 3);
+      lean.set(brick.lean, i * 2);
       stone.set(
         [
           Math.cos(brick.turn),
@@ -654,6 +656,7 @@ export function buildBrickGeometries(
     };
     if (whole) {
       own.stone = new InstancedBufferAttribute(stone, 4);
+      own.lean = new InstancedBufferAttribute(lean, 2);
     }
     const [detailed, plain] = templates[whole ? 1 : 0].map((template) => {
       const geometry = new InstancedBufferGeometry();

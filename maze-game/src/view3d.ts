@@ -225,6 +225,7 @@ export class MazeView {
     uTorchPosition: { value: new Vector3() },
     uTorchIntensity: { value: 0 },
     uPulse: { value: new Vector2(1, 1) },
+    uPortalX: { value: 0 },
   };
   private readonly time = { value: 0 };
   /** Where the flickering has moved the player's torch and the flames. */
@@ -294,6 +295,7 @@ export class MazeView {
     this.clearLevel();
     this.level = level;
     const { maze, map, decor, palette, wallTorches } = level;
+    this.lighting.uPortalX.value = cellCenter(maze.exit.x);
 
     const image = createLightImage(map);
     writeLightChannel(image, CHANNEL_WALL_TORCH, level.torchLight, map);

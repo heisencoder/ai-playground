@@ -76,7 +76,7 @@ Features:
   timber. Each is built of single stones, like the walls, and fits their
   courses: its sides are half a brick in from the ends of the wall, a round
   arch reaches just under the top course, and a lintel takes the place of
-  one course. The bricks around it are cut to fit, and mortar fills what is
+  one course. The bricks around it are cut to fit, on a slant where they meet an arch, and mortar fills what is
   left. Doorways do not block movement or light. The exit portal stands
   inside a stone arch of its own.
 - Walls you can see through but not walk through: a doorway or a window
@@ -108,8 +108,8 @@ Features:
   drawn; the dark cells before it are not. Nothing is added around a
   corner or on a diagonal.
 - The exit portal lights nearby floor and walls, but only where there is a
-  clear line of sight to it. It does not light the stone arch it stands in
-  or the rest of the outer wall around it.
+  clear line of sight to it. It lights the inside of the stone arch it
+  stands in, but not the face of that arch or of the outer wall around it.
 - A replay after you escape: a map of the whole maze with the start and exit
   marked and your route animated along it. The replay bar has back-to-start,
   rewind, play/pause, and fast-forward buttons (rewind and fast-forward run
