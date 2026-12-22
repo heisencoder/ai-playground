@@ -61,30 +61,32 @@ function drawMarker(
   }
 }
 
+/** A floor of the replay: its maze and its walls with barred openings. */
+export interface ReplayFloor {
+  readonly maze: Maze;
+  /** See Decor.grilles. */
+  readonly grilles: Uint8Array;
+}
+
+const LABEL_PX = 13;
+const LABEL_COLOR = 'rgba(232, 228, 220, 0.6)';
+const FLOOR_NAMES = ['Upper floor', 'Lower floor'];
+
 /**
- * Draws one whole floor with the start and exit marked where it has them,
- * its stairways, the route the player took on it (bright up to `position`,
- * faint beyond it), and the player's marker if `position` is on it.
- * `grilles` (see Decor.grilles) says which walls have barred openings.
+ * Draws one whole floor, `scale` pixels to the cell, with the start and
+ * exit marked where it has them, its stairways, the route the player took
+ * on it (bright up to `position`, faint beyond it), and the player's
+ * marker if `position` is on it.
  */
-export function drawReplayMap(
+function drawReplayFloor(
   ctx: CanvasRenderingContext2D,
-  maze: Maze,
+  { maze, grilles }: ReplayFloor,
   points: readonly ReplayPoint[],
   position: number,
-  sizePx: number,
-  grilles: Uint8Array = new Uint8Array(0),
-  stairs: readonly Stairway[] = [],
-  floor = 0,
+  scale: number,
+  stairs: readonly Stairway[],
+  floor: number,
 ): void {
-  const span = Math.max(maze.width, maze.height) + PADDING_CELLS * 2;
-  const scale = sizePx / span;
-  ctx.clearRect(0, 0, sizePx, sizePx);
-  ctx.save();
-  ctx.translate(
-    (sizePx - maze.width * scale) / 2,
-    (sizePx - maze.height * scale) / 2,
-  );
   ctx.fillStyle = FLOOR;
   ctx.fillRect(0, 0, maze.width * scale, maze.height * scale);
   ctx.lineCap = 'round';
@@ -141,5 +143,56 @@ export function drawReplayMap(
       drawArrow(ctx, head.x, head.y, head.angle, scale);
     }
   }
-  ctx.restore();
+}
+
+/**
+ * Draws every floor of the maze with the route the player took: side by
+ * side on a wide canvas, one above the other on a tall one.
+ */
+export function drawReplayMap(
+  ctx: CanvasRenderingContext2D,
+  floors: readonly ReplayFloor[],
+  points: readonly ReplayPoint[],
+  position: number,
+  widthPx: number,
+  heightPx: number,
+  stairs: readonly Stairway[] = [],
+): void {
+  ctx.clearRect(0, 0, widthPx, heightPx);
+  if (floors.length === 0) {
+    return;
+  }
+  const { maze } = floors[0];
+  const wide = widthPx >= heightPx;
+  const across = wide ? floors.length : 1;
+  const down = wide ? 1 : floors.length;
+  const slotWidth = widthPx / across;
+  const slotHeight = heightPx / down;
+  const labeled = floors.length > 1;
+  const scale = Math.min(
+    slotWidth / (maze.width + PADDING_CELLS * 2),
+    (slotHeight - (labeled ? LABEL_PX : 0)) / (maze.height + PADDING_CELLS * 2),
+  );
+  const here = sampleReplay(points, position).floor ?? 0;
+  floors.forEach((floor, index) => {
+    ctx.save();
+    ctx.translate(
+      (wide ? index * slotWidth : 0) + (slotWidth - maze.width * scale) / 2,
+      (wide ? 0 : index * slotHeight) +
+        (slotHeight - (labeled ? LABEL_PX : 0) - maze.height * scale) / 2,
+    );
+    drawReplayFloor(ctx, floor, points, position, scale, stairs, index);
+    if (labeled) {
+      ctx.fillStyle = index === here ? MAP_COLORS.player : LABEL_COLOR;
+      ctx.font = `${LABEL_PX}px system-ui, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      ctx.fillText(
+        FLOOR_NAMES[index] ?? `Floor ${index + 1}`,
+        (maze.width * scale) / 2,
+        (maze.height + PADDING_CELLS * 0.45) * scale,
+      );
+    }
+    ctx.restore();
+  });
 }

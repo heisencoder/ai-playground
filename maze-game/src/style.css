@@ -304,7 +304,7 @@ input {
   justify-content: center;
   gap: 24px;
   width: fit-content;
-  max-width: min(100%, 1100px);
+  max-width: min(100%, 1400px);
   max-height: 100%;
   overflow: auto;
 }
@@ -321,6 +321,25 @@ input {
   aspect-ratio: 1;
   border-radius: 10px;
   background: #0b0d14;
+}
+
+/* Two floors: side by side, or one above the other on a tall screen. */
+.replay:has(#replay-map.two) {
+  width: min(120vh, 100%, 1000px);
+}
+
+#replay-map.two {
+  aspect-ratio: 2;
+}
+
+@media (orientation: portrait) {
+  .replay:has(#replay-map.two) {
+    width: min(42vh, 100%);
+  }
+
+  #replay-map.two {
+    aspect-ratio: 1 / 2;
+  }
 }
 
 .replay-bar {

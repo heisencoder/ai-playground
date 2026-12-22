@@ -10,7 +10,6 @@ import {
   togglePlay,
   toggleRate,
   type Playback,
-  sampleReplay,
   type ReplayPoint,
 } from './replay';
 import { drawReplayMap } from './replaymap';
@@ -28,7 +27,8 @@ export class ReplayView {
   private floors: readonly FloorState[] = [];
   private stairs: readonly Stairway[] = [];
   private points: ReplayPoint[] = [];
-  private sizePx = 0;
+  private widthPx = 0;
+  private heightPx = 0;
 
   constructor() {
     this.slider.step = String(SLIDER_STEP);
@@ -61,6 +61,8 @@ export class ReplayView {
   ): void {
     this.floors = floors;
     this.stairs = stairs;
+    // Two floors are shown side by side, or one above the other.
+    this.canvas.classList.toggle('two', floors.length > 1);
     this.points = buildReplayPath(history, true);
     this.playback.position = 0;
     this.playback.rate = 1;
@@ -70,10 +72,11 @@ export class ReplayView {
 
   /** Matches the canvas backing store to its displayed size. */
   resize(): void {
-    this.sizePx = this.canvas.clientWidth;
+    this.widthPx = this.canvas.clientWidth;
+    this.heightPx = this.canvas.clientHeight;
     const ratio = devicePixelRatio;
-    this.canvas.width = Math.round(this.sizePx * ratio);
-    this.canvas.height = Math.round(this.sizePx * ratio);
+    this.canvas.width = Math.round(this.widthPx * ratio);
+    this.canvas.height = Math.round(this.heightPx * ratio);
     this.ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
   }
 
@@ -103,30 +106,22 @@ export class ReplayView {
 
   /** Advances playback by `dt` seconds and redraws. */
   update(dt: number): void {
-    if (this.floors.length === 0 || this.sizePx === 0) {
+    if (this.floors.length === 0 || this.widthPx === 0) {
       return;
     }
     advancePlayback(this.playback, dt, this.length);
     const { position, rate } = this.playback;
-    // The map shows the floor the player was on at this point of the run.
-    const floor = sampleReplay(this.points, position).floor ?? 0;
-    const { maze, decor } = this.floors[floor] ?? this.floors[0];
     drawReplayMap(
       this.ctx,
-      maze,
+      this.floors.map(({ maze, decor }) => ({ maze, grilles: decor.grilles })),
       this.points,
       position,
-      this.sizePx,
-      decor.grilles,
+      this.widthPx,
+      this.heightPx,
       this.stairs,
-      floor,
     );
     this.slider.value = String(position);
     this.playButton.textContent = rate === 0 ? '▶' : '⏸';
-    const where =
-      this.floors.length > 1
-        ? ` · ${floor === 0 ? 'upper' : 'lower'} floor`
-        : '';
-    this.label.textContent = `${Math.round(position)} / ${this.length}${where}`;
+    this.label.textContent = `${Math.round(position)} / ${this.length}`;
   }
 }

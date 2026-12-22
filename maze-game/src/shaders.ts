@@ -512,15 +512,37 @@ export const WALL_FRAGMENT = /* glsl */ `
   }
 `;
 
+/** Define STEPS for the bricks of the stairs, which have `brick`. */
 export const SLAB_VERTEX = /* glsl */ `
+  ${WORLD_VERTEX}
+  #ifdef STEPS
+    attribute vec2 brick;
+    varying vec2 vBrick;
+  #endif
+  void main() {
+    #ifdef STEPS
+      vBrick = brick;
+    #endif
+    passWorld();
+  }
+`;
+
+/** Same as SLAB_VERTEX: the gems have no attributes of their own. */
+const PLAIN_VERTEX = /* glsl */ `
   ${WORLD_VERTEX}
   void main() {
     passWorld();
   }
 `;
 
-/** Floor and ceiling. Define FLOOR for the checkered floor with its trail. */
+/**
+ * Floor and ceiling. Define FLOOR for the checkered floor with its trail,
+ * STEPS for the bricks of the stairs.
+ */
 export const SLAB_FRAGMENT = /* glsl */ `
+  #ifdef STEPS
+    varying vec2 vBrick;
+  #endif
   uniform vec3 uColor;
   uniform vec3 uTrailColor;
   uniform sampler2D uVisited;
@@ -529,12 +551,19 @@ export const SLAB_FRAGMENT = /* glsl */ `
   void main() {
     vec3 normal = normalize(vNormal);
     vec3 color = uColor;
-    #ifdef FLOOR
+    #if defined(FLOOR) || defined(STEPS)
       // A cell's floor runs to the middle of the walls around it.
       vec2 cell = floor(
         (vWorld.xz - ${f(WALL_THICKNESS / 2)}) / ${f(PERIOD)});
       float visited = texture2D(uVisited, (cell + 0.5) / uMazeSize).r;
+      #ifdef STEPS
+        // Each brick has its own shade; only those walked on change color.
+        visited *= vBrick.y;
+        color *= vBrick.x;
+      #endif
       color = mix(color, uTrailColor, ${f(TRAIL_MIX)} * visited);
+    #endif
+    #ifdef FLOOR
       // A checkerboard whose edges are softened over one pixel, so that it
       // does not shimmer in the distance.
       // Measured from the middle of a cell, so that tiles meet there and
@@ -701,7 +730,7 @@ export const COBWEB_FRAGMENT = /* glsl */ `
   }
 `;
 
-export const GEM_VERTEX = SLAB_VERTEX;
+export const GEM_VERTEX = PLAIN_VERTEX;
 
 export const GEM_FRAGMENT = /* glsl */ `
   ${LIGHTING_GLSL}

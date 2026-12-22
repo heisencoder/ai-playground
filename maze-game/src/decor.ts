@@ -1,5 +1,5 @@
 import { categoryOf, patternsOf, type DecalCategory } from './decals';
-import { DOOR_STYLES, GRILLE_STYLES } from './doorframe';
+import { DOOR_STYLES, GRILLE_STYLES, TALL_DOOR_STYLES } from './doorframe';
 import { buildLightMap, type LightMap } from './lightmap';
 import {
   cellIndex,
@@ -246,7 +246,12 @@ function pickUnused(
   return free.length === 0 ? null : free[Math.floor(roll * free.length)];
 }
 
-function placeDoors(maze: Maze, rng: Rng, doors: Uint8Array): number {
+function placeDoors(
+  maze: Maze,
+  rng: Rng,
+  doors: Uint8Array,
+  tallDoors: readonly WallSpot[],
+): number {
   let unplaced = 0;
   for (let y = 0; y < maze.height; y++) {
     for (let x = 0; x < maze.width; x++) {
@@ -266,8 +271,11 @@ function placeDoors(maze: Maze, rng: Rng, doors: Uint8Array): number {
           const cells: number[] = [];
           forNeighborhood(maze, x, y, (cell) => cells.push(cell));
           forNeighborhood(maze, nx, ny, (cell) => cells.push(cell));
-          const style =
-            pickUnused(rng, DOOR_STYLES, doors, cells) ?? DOOR_STYLES[0];
+          const tall = tallDoors.some(
+            (spot) => spot.x === x && spot.y === y && spot.dir === dir,
+          );
+          const styles = tall ? TALL_DOOR_STYLES : DOOR_STYLES;
+          const style = pickUnused(rng, styles, doors, cells) ?? styles[0];
           doors[decorIndex(maze, x, y, dir)] = style;
           doors[decorIndex(maze, nx, ny, opposite(dir))] = style;
           continue;
@@ -389,6 +397,18 @@ function placeGrilles(
   return unplaced;
 }
 
+/** Ways a floor's decor differs from the usual. */
+export interface DecorOptions {
+  /** Scales how much moss of both kinds grows: 1 unless given. */
+  readonly mossFactor?: number;
+  /**
+   * Openings into stairways that get a tall doorway, each named by its
+   * east or south side of a cell: those at the foot of the stairs, where
+   * the player comes up under them.
+   */
+  readonly tallDoors?: readonly WallSpot[];
+}
+
 const PATTERNS: Readonly<Record<DecalCategory, readonly number[]>> = {
   moss: patternsOf('moss'),
   glowMoss: patternsOf('glowMoss'),
@@ -406,8 +426,7 @@ const PATTERNS: Readonly<Record<DecalCategory, readonly number[]>> = {
  * ends. No pattern or doorway style is used twice in the same cell or in
  * cells next to each other, diagonally included. Barred openings go in
  * walls through which one of the `gems` (cell indices), a wall torch or
- * glowing moss can be seen. `mossFactor` scales how much moss of both
- * kinds grows. In a stairway (see Maze.shaft) the walls are left bare and
+ * glowing moss can be seen. In a stairway (see Maze.shaft) the walls are left bare and
  * whole, and the way in always has a doorway.
  */
 export function placeDecor(
@@ -415,11 +434,12 @@ export function placeDecor(
   rng: Rng,
   wallTorches: readonly WallTorch[] = [],
   gems: ReadonlySet<number> = new Set(),
-  mossFactor = 1,
+  options: DecorOptions = {},
 ): Decor {
+  const { mossFactor = 1, tallDoors = [] } = options;
   const decor = emptyDecor(maze);
   const glowMoss: WallSpot[] = [];
-  let unplaced = placeDoors(maze, rng, decor.doors);
+  let unplaced = placeDoors(maze, rng, decor.doors, tallDoors);
   const glowAllowed = (x: number, y: number): boolean =>
     wallTorches.every(
       (torch) => apart(torch.x, torch.y, x, y) > WALL_TORCH_RANGE_CELLS,

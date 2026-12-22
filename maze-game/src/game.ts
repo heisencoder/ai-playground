@@ -4,6 +4,7 @@ import {
   DIRECTIONS,
   DX,
   DY,
+  East,
   generateMaze,
   hasWall,
   inBounds,
@@ -13,16 +14,19 @@ import {
   North,
   opposite,
   rotate,
+  South,
   type Cell,
   type Direction,
   type Maze,
 } from './maze';
-import { emptyDecor, placeDecor, type Decor } from './decor';
+import { emptyDecor, placeDecor, type Decor, type WallSpot } from './decor';
 import {
   floorAfterMove,
   generateBuilding,
   LOWER,
   MIN_STAIR_SIZE,
+  STAIR_CELLS,
+  stairCell,
   type Stairway,
 } from './floors';
 import { createRng, shuffle, type Rng } from './rng';
@@ -294,6 +298,18 @@ export function floorCountFor(config: GameConfig): number {
   return config.floors === 2 && fits ? 2 : 1;
 }
 
+/** The openings at the foot of each stairway, on the lower floor. */
+function stairFeet(stairs: readonly Stairway[]): WallSpot[] {
+  return stairs.map((stair) => {
+    const last = stairCell(stair, STAIR_CELLS);
+    const landing = stairCell(stair, STAIR_CELLS + 1);
+    // Doorways are recorded from the cell to their north or west.
+    return stair.dir === East || stair.dir === South
+      ? { ...last, dir: stair.dir }
+      : { ...landing, dir: opposite(stair.dir) };
+  });
+}
+
 export function createGame(config: GameConfig): GameState {
   const count = floorCountFor(config);
   const size = `${config.width}x${config.height}`;
@@ -333,7 +349,9 @@ export function createGame(config: GameConfig): GameState {
       createRng(`${config.seed}:decor${tag}`),
       wallTorches,
       gems,
-      index === LOWER ? LOWER_FLOOR_MOSS : 1,
+      index === LOWER
+        ? { mossFactor: LOWER_FLOOR_MOSS, tallDoors: stairFeet(stairs) }
+        : {},
     );
     return createFloor(maze, gems, wallTorches, decor);
   });
@@ -381,7 +399,10 @@ function travel(state: GameState, moveDir: Direction): StepEvent {
   const collectedGem = arrived.gems.delete(index);
   state.pose = to;
   state.steps += 1;
-  arrived.visited[index] = 1;
+  // A stairway is the same place on both floors.
+  for (const floor of isShaft(maze, to.x, to.y) ? state.floors : [arrived]) {
+    floor.visited[index] = 1;
+  }
   state.torch = clampTorch(
     clampTorch(state.torch - cost) + (collectedGem ? TORCH_GEM_BOOST : 0),
   );
