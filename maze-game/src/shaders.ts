@@ -6,6 +6,7 @@ import {
   openingShape,
 } from './doorframe';
 import { FOG_END, FOG_START } from './falloff';
+import { PEAK_FLICKER, TORCH_PEAK, TORCH_SHOULDER } from './torchlight';
 import { BRICK_CHAMFER, CORE_INSET, FACE_JITTER } from './bricks';
 import { BRICK_SPAN, MORTAR_WIDTH } from './textures';
 import { TORCH_DIRECTION_RANGE, WALL_TORCH_FLAME_HEIGHT } from './walltorch';
@@ -101,7 +102,7 @@ const LIGHTING_GLSL = /* glsl */ `
   /** Where the player holds the torch, and how strong it is. */
   uniform vec3 uTorchPosition;
   uniform float uTorchIntensity;
-  uniform float uToneMode;
+  uniform float uTorchFlicker;
   /** Flicker of the wall torches and pulse of the glowing moss. */
   uniform vec2 uPulse;
   /** Where along x the middle of the exit portal is. */
@@ -112,27 +113,24 @@ const LIGHTING_GLSL = /* glsl */ `
   const vec3 EXIT_GLOW = ${vec3(EXIT_GLOW)};
 
   /**
-   * Light from the player's torch: inverse-square with distance, swallowed
-   * by fog as it gets weak. Matches lightLevel in falloff.ts.
+   * Light from the player's torch: inverse-square with distance, eased
+   * toward a peak where that passes 1, and swallowed by fog as it gets
+   * weak. Matches torchBrightness in torchlight.ts.
    */
   float torchLight(vec3 normal) {
     vec3 toTorch = uTorchPosition - vWorld;
     float full = uTorchIntensity / max(dot(toTorch, toTorch), 0.0001);
     float raw = min(1.0, full);
     float clear = smoothstep(${f(FOG_END)}, ${f(FOG_START)}, raw);
+    float over = 1.0 - pow(
+      1.0 + (max(full, 1.0) - 1.0) / ${f((TORCH_PEAK - 1) * TORCH_SHOULDER)},
+      ${f(-TORCH_SHOULDER)});
+    // The flicker scales the light and leaves the fog where it is.
+    float share = 1.0 - ${f(1 - PEAK_FLICKER)} * over;
+    float steady = (raw + ${f(TORCH_PEAK - 1)} * over) * clear;
     float facing = max(0.0, dot(normal, normalize(toTorch)));
-    float over = max(full, 1.0);
-    float bright = raw;
-    if (full <= 1.0) {
-      bright = raw;
-    } else if (uToneMode > 2.5) {
-      bright = min(1.5, 1.0 + 0.5 * log(over) / log(62.4));
-    } else if (uToneMode > 1.5) {
-      bright = 1.0 + 0.5 * (over - 1.0) / (over - 0.5);
-    } else if (uToneMode > 0.5) {
-      bright = 1.5 - 0.5 * exp(-2.0 * (over - 1.0));
-    }
-    return bright * clear * mix(${f(GRAZING_LIGHT)}, 1.0, facing);
+    return steady * (1.0 - (1.0 - uTorchFlicker) * share) *
+      mix(${f(GRAZING_LIGHT)}, 1.0, facing);
   }
 
   /** Fixed lights at this pixel: wall torches, gems, moss and the exit. */
@@ -169,12 +167,17 @@ const LIGHTING_GLSL = /* glsl */ `
     return surfaceLight(fixedLight, torch, 1.0);
   }
 
-  /** Breaks up the bands that slow gradients show in dark scenes. */
+  /**
+   * The color as shown: kept within range without a shift of hue, and
+   * with the bands broken up that slow gradients show in dark scenes.
+   */
   vec3 dithered(vec3 color) {
     float noise = fract(
       sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+    // Light past what a color can show fades the color toward white,
+    // which keeps its hue; clipping each part would shift it.
     float peak = max(color.r, max(color.g, color.b));
-    if (uToneMode > 0.5 && peak > 1.0) {
+    if (peak > 1.0) {
       float gray = min(1.0, dot(color, vec3(0.2126, 0.7152, 0.0722)));
       color = gray + (color - gray) * (1.0 - gray) / max(peak - gray, 0.0001);
     }
