@@ -386,7 +386,11 @@ class App {
       stats.append(term, detail);
     }
     this.win.hidden = false;
-    this.replay.show(this.state.maze, this.state.history);
+    this.replay.show(
+      this.state.maze,
+      this.state.history,
+      this.state.decor.grilles,
+    );
     this.particles = createConfetti(
       CONFETTI_COUNT,
       innerWidth,

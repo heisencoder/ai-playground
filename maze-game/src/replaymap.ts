@@ -1,6 +1,13 @@
 import { DIRECTIONS, hasWall, North, type Maze } from './maze';
-import { drawArrow, drawDot, MAP_COLORS, strokeWall } from './mapdraw';
+import {
+  drawArrow,
+  drawDot,
+  MAP_COLORS,
+  strokeBarredWall,
+  strokeWall,
+} from './mapdraw';
 import { sampleReplay, type ReplayPoint } from './replay';
+import { isBarred } from './visibility';
 
 const PADDING_CELLS = 0.9;
 const FLOOR = 'rgba(255, 255, 255, 0.07)';
@@ -49,6 +56,7 @@ function drawMarker(
 /**
  * Draws the whole maze with the start and exit marked, the route the player
  * took (bright up to `position`, faint beyond it), and the player's marker.
+ * `grilles` (see Decor.grilles) says which walls have barred openings.
  */
 export function drawReplayMap(
   ctx: CanvasRenderingContext2D,
@@ -56,6 +64,7 @@ export function drawReplayMap(
   points: readonly ReplayPoint[],
   position: number,
   sizePx: number,
+  grilles: Uint8Array = new Uint8Array(0),
 ): void {
   const span = Math.max(maze.width, maze.height) + PADDING_CELLS * 2;
   const scale = sizePx / span;
@@ -79,7 +88,11 @@ export function drawReplayMap(
         }
         const isExit = x === maze.exit.x && y === maze.exit.y && dir === North;
         ctx.strokeStyle = isExit ? MAP_COLORS.exit : MAP_COLORS.wall;
-        strokeWall(ctx, x, y, dir, scale);
+        if (isBarred(maze, grilles, x, y, dir)) {
+          strokeBarredWall(ctx, x, y, dir, scale);
+        } else {
+          strokeWall(ctx, x, y, dir, scale);
+        }
       }
     }
   }

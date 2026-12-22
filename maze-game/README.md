@@ -89,7 +89,12 @@ Features:
   torch reaches, the sides of each of those cells, and one cell into each
   side passage. Only walls whose faces have been in view are drawn. Cells
   you have walked on are brighter, and leave a faint trail on the floor.
-  Wall torches you have seen are marked.
+  Wall torches and glowing moss you have seen are marked. A wall with a
+  barred opening is drawn as a gap with dots across it, and you see through
+  it: straight on along the corridor, or into the one cell behind it when
+  it is beside you. A gem, a wall torch, glowing moss or the exit farther
+  along the corridor than your torch reaches is added too, since it gives
+  off its own light. Nothing is added around a corner or on a diagonal.
 - The exit portal lights nearby floor and walls, but only where there is a
   clear line of sight to it.
 - A replay after you escape: a map of the whole maze with the start and exit

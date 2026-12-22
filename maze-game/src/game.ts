@@ -23,7 +23,12 @@ import {
   TORCH_START,
   type TorchRates,
 } from './torch';
-import { createKnowledge, reveal, type Knowledge } from './visibility';
+import {
+  createKnowledge,
+  reveal,
+  type Knowledge,
+  type Sight,
+} from './visibility';
 import { placeWallTorches, type WallTorch } from './walltorch';
 
 export type Action = 'forward' | 'backward' | 'turnLeft' | 'turnRight';
@@ -121,6 +126,20 @@ export function placeGems(maze: Maze, rng: Rng, count: number): Set<number> {
   return gems;
 }
 
+/** What the player can see by, apart from the torch: see reveal. */
+function sightFor(
+  maze: Maze,
+  gems: ReadonlySet<number>,
+  wallTorches: readonly WallTorch[],
+  decor: Decor,
+): Sight {
+  const lit = new Set(gems);
+  for (const spot of [...wallTorches, ...decor.glowMoss]) {
+    lit.add(cellIndex(maze, spot.x, spot.y));
+  }
+  return { grilles: decor.grilles, lit };
+}
+
 /** Builds the initial state for a given maze; used directly by tests. */
 export function createGameFromMaze(
   config: GameConfig,
@@ -133,7 +152,13 @@ export function createGameFromMaze(
   visited[cellIndex(maze, maze.start.x, maze.start.y)] = 1;
   const pose: Pose = { x: maze.start.x, y: maze.start.y, dir: North };
   const seen = createKnowledge(maze);
-  reveal(maze, seen, pose, torchCells(TORCH_START));
+  reveal(
+    maze,
+    seen,
+    pose,
+    torchCells(TORCH_START),
+    sightFor(maze, gems, wallTorches, decor),
+  );
   return {
     config,
     maze,
@@ -232,7 +257,13 @@ export function step(state: GameState, action: Action): StepEvent | null {
   if (event.kind === 'move' || event.kind === 'turn') {
     state.history.push(state.pose);
   }
-  reveal(state.maze, state.seen, state.pose, torchCells(state.torch));
+  reveal(
+    state.maze,
+    state.seen,
+    state.pose,
+    torchCells(state.torch),
+    sightFor(state.maze, state.gems, state.wallTorches, state.decor),
+  );
   return event;
 }
 

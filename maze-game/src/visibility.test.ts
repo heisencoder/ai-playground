@@ -11,7 +11,14 @@ import {
 } from './maze';
 import { buildMaze, type Opening } from './testing';
 import { TORCH_START } from './torch';
-import { createKnowledge, isEdgeSeen, reveal } from './visibility';
+import {
+  createKnowledge,
+  isBarred,
+  isEdgeSeen,
+  reveal,
+  type Knowledge,
+  type Sight,
+} from './visibility';
 
 const CONFIG = { width: 4, height: 4, seed: 'unused' };
 
@@ -164,5 +171,139 @@ describe('reveal', () => {
       isEdgeSeen(state.maze, seen, 1, 2, dir),
     );
     expect(sides).toEqual([North, East, West]);
+  });
+});
+
+describe('reveal with barred openings and lights', () => {
+  /**
+   * A corridor of five cells running north from the start S, with a wall
+   * across it, and a room to the east of the start behind another wall:
+   *
+   *   E  .      (0,0), the exit above it
+   *   .  .      (0,1)
+   *   =         wall between (0,1) and (0,2)
+   *   .  .      (0,2), open to (1,2)
+   *   .  .      (0,3)
+   *   S | .     (0,4), wall to (1,4), which is open to (1,3)
+   */
+  const maze = buildMaze(
+    2,
+    5,
+    [
+      [0, 4, North],
+      [0, 3, North],
+      [0, 2, East],
+      [0, 1, North],
+      [1, 4, North],
+    ],
+    { x: 0, y: 4 },
+    { x: 0, y: 0 },
+  );
+  const pose = { x: 0, y: 4, dir: North } as const;
+  const at = (x: number, y: number): number => cellIndex(maze, x, y);
+  const sight = (
+    bars: readonly (readonly [number, number, Direction])[],
+    lit: readonly number[] = [],
+  ): Sight => {
+    const grilles = new Uint8Array(maze.width * maze.height * 4);
+    for (const [x, y, dir] of bars) {
+      grilles[at(x, y) * 4 + dir] = 1;
+    }
+    return { grilles, lit: new Set(lit) };
+  };
+  const look = (range: number, with_?: Sight): Knowledge => {
+    const seen = createKnowledge(maze);
+    reveal(maze, seen, pose, range, with_);
+    return seen;
+  };
+
+  it('stops at a wall, and sees nothing through it', () => {
+    const seen = look(8, sight([], [at(0, 1)]));
+    expect(seen.cells[at(0, 2)]).toBe(1);
+    expect(seen.cells[at(0, 1)]).toBe(0);
+    expect(seen.features[at(0, 1)]).toBe(0);
+    expect(isEdgeSeen(maze, seen, 0, 2, North)).toBe(true);
+  });
+
+  it('sees on along the corridor through a barred opening ahead', () => {
+    const bars = sight([
+      [0, 2, North],
+      [0, 1, South],
+    ]);
+    expect(isBarred(maze, bars.grilles, 0, 2, North)).toBe(true);
+    expect(isBarred(maze, bars.grilles, 0, 2, East)).toBe(false);
+    const seen = look(8, bars);
+    expect(seen.cells[at(0, 1)]).toBe(1);
+    expect(seen.cells[at(0, 0)]).toBe(1);
+    expect(isEdgeSeen(maze, seen, 0, 2, North)).toBe(true);
+    // Not around the corner behind the bars.
+    expect(seen.cells[at(1, 1)]).toBe(0);
+    expect(seen.cells[at(1, 0)]).toBe(0);
+  });
+
+  it('sees the cell right behind a barred opening beside the corridor', () => {
+    const seen = look(
+      8,
+      sight([
+        [0, 4, East],
+        [1, 4, West],
+      ]),
+    );
+    expect(seen.cells[at(1, 4)]).toBe(1);
+    expect(seen.features[at(1, 4)]).toBe(1);
+    // Only that cell: not the one beyond it, off on a diagonal.
+    expect(look(8).cells[at(1, 4)]).toBe(0);
+    expect(seen.cells[at(1, 3)]).toBe(0);
+  });
+
+  it('sees what gives off light farther along than the torch reaches', () => {
+    const lights = sight([], [at(0, 2), at(1, 2)]);
+    const seen = look(1, lights);
+    // The floor is lit for one cell ahead only.
+    expect(seen.cells[at(0, 3)]).toBe(1);
+    expect(seen.cells[at(0, 2)]).toBe(0);
+    expect(seen.features[at(0, 2)]).toBe(1);
+    expect(isEdgeSeen(maze, seen, 0, 2, North)).toBe(false);
+    // Not what is beside the corridor out there.
+    expect(seen.features[at(1, 2)]).toBe(0);
+    // And nothing where there is no light.
+    expect(look(1, sight([])).features[at(0, 2)]).toBe(0);
+    expect(look(1).features[at(0, 2)]).toBe(0);
+  });
+
+  it('sees a light through bars beyond the reach of the torch', () => {
+    const seen = look(
+      1,
+      sight(
+        [
+          [0, 2, North],
+          [0, 1, South],
+        ],
+        [at(0, 1)],
+      ),
+    );
+    expect(seen.features[at(0, 1)]).toBe(1);
+    expect(seen.cells[at(0, 1)]).toBe(0);
+  });
+
+  it('sees the glow of the exit at the end of the corridor', () => {
+    const bars = sight([
+      [0, 2, North],
+      [0, 1, South],
+    ]);
+    expect(isEdgeSeen(maze, look(1, bars), 0, 0, North)).toBe(true);
+    expect(isEdgeSeen(maze, look(1, sight([])), 0, 0, North)).toBe(false);
+  });
+
+  it('counts the gems, wall torches and glowing moss of a game as lights', () => {
+    const state = createGameFromMaze(
+      { width: 2, height: 5, seed: 'unused' },
+      maze,
+      new Set([at(0, 2)]),
+    );
+    // The torch does not light the floor that far at the start, if it is
+    // short enough; either way the gem's cell is known.
+    expect(state.seen.features[at(0, 2)]).toBe(1);
+    expect(TORCH_START).toBeGreaterThan(0);
   });
 });

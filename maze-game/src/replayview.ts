@@ -25,6 +25,7 @@ export class ReplayView {
   private readonly label = byId('replay-step', HTMLElement);
   private readonly playback: Playback = { position: 0, rate: 0 };
   private maze: Maze | null = null;
+  private grilles: Uint8Array = new Uint8Array(0);
   private points: ReplayPoint[] = [];
   private sizePx = 0;
 
@@ -51,9 +52,13 @@ export class ReplayView {
     return replayLength(this.points);
   }
 
-  /** Loads a finished run and starts playing it from the beginning. */
-  show(maze: Maze, history: readonly Pose[]): void {
+  /**
+   * Loads a finished run and starts playing it from the beginning.
+   * `grilles` (see Decor.grilles) says which walls have barred openings.
+   */
+  show(maze: Maze, history: readonly Pose[], grilles: Uint8Array): void {
     this.maze = maze;
+    this.grilles = grilles;
     this.points = buildReplayPath(history, true);
     this.playback.position = 0;
     this.playback.rate = 1;
@@ -101,7 +106,14 @@ export class ReplayView {
     }
     advancePlayback(this.playback, dt, this.length);
     const { position, rate } = this.playback;
-    drawReplayMap(this.ctx, this.maze, this.points, position, this.sizePx);
+    drawReplayMap(
+      this.ctx,
+      this.maze,
+      this.points,
+      position,
+      this.sizePx,
+      this.grilles,
+    );
     this.slider.value = String(position);
     this.playButton.textContent = rate === 0 ? '▶' : '⏸';
     this.label.textContent = `${Math.round(position)} / ${this.length}`;
