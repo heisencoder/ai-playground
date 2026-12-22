@@ -1,6 +1,7 @@
 import {
   tileEnd,
   tileIndexAt,
+  letsLightThrough,
   tileStart,
   TILE_OPEN,
   type TileMap,
@@ -36,7 +37,7 @@ function boundary(tile: number, step: number): number {
 
 /**
  * Walks a ray through the tile grid (DDA over non-uniform tiles) until it
- * hits a solid tile, writing the result into `out` to avoid allocation.
+ * hits a tile that light does not pass through, writing the result into `out` to avoid allocation.
  */
 export function castRay(
   map: TileMap,
@@ -79,7 +80,7 @@ export function castRay(
       return;
     }
     const kind = map.tiles[tileY * map.width + tileX];
-    if (kind !== TILE_OPEN) {
+    if (!letsLightThrough(kind)) {
       out.kind = kind;
       out.distance = distance;
       out.side = side;

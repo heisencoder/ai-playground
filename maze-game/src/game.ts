@@ -160,7 +160,7 @@ export function createGame(config: GameConfig): GameState {
   const torchRng = createRng(`${config.seed}:torches`);
   const wallTorches = placeWallTorches(maze, torchRng);
   const decorRng = createRng(`${config.seed}:decor`);
-  const decor = placeDecor(maze, decorRng, wallTorches);
+  const decor = placeDecor(maze, decorRng, wallTorches, gems);
   return createGameFromMaze(config, maze, gems, wallTorches, decor);
 }
 

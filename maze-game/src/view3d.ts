@@ -33,7 +33,6 @@ import {
   DECAL_SIZE,
 } from './decals';
 import type { Decor } from './decor';
-import { createDoorFrames, DOOR_STYLES, doorOutline } from './doorframe';
 import type { ExitLight } from './exitlight';
 import {
   CHANNEL_EXIT,
@@ -51,7 +50,7 @@ import { layBricks } from './bricks';
 import {
   buildCobwebGeometry,
   buildBrickGeometries,
-  buildDoorGeometry,
+  buildBarGeometry,
   buildFlameGeometry,
   buildPortalGeometry,
   buildSlabGeometry,
@@ -148,8 +147,6 @@ const BYTE_MAX = 255;
 const BRICK_DETAIL_RANGE = 4;
 /** World height the camera rises per unit of head bob. */
 const BOB_HEIGHT = 2;
-/** Texels along each side of a doorway frame image. */
-const FRAME_SIZE = 256;
 /** The player's torch and the wall torches sway out of step. */
 const PLAYER_SWAY_PHASE = 0;
 const FLAME_SWAY_PHASE = 1.7;
@@ -214,10 +211,8 @@ export class MazeView {
   private readonly decals: DataArrayTexture;
   private readonly cracks: DataArrayTexture;
   private readonly cobwebs: DataArrayTexture;
-  private readonly frames: DataArrayTexture;
   private readonly decalColors: Vector4[];
   private readonly decalDraw: number[];
-  private readonly frameLengths: number[];
   private readonly gemGeometry = new OctahedronGeometry(GEM_RADIUS);
   private readonly gemMaterial: ShaderMaterial;
   /** Uniforms shared by every lit material. */
@@ -270,13 +265,6 @@ export class MazeView {
       COBWEB_SIZE,
       RedFormat,
     );
-    this.frames = layeredTexture(
-      createDoorFrames(FRAME_SIZE),
-      FRAME_SIZE,
-      FRAME_SIZE,
-      RGBAFormat,
-      false,
-    );
 
     this.decalColors = decals.map((decal) => {
       const { x, y, z } = colorVector(decal.color);
@@ -291,10 +279,6 @@ export class MazeView {
         ? DECAL_GROWN
         : DECAL_PAINTED;
     });
-    this.frameLengths = [0];
-    for (const style of DOOR_STYLES) {
-      this.frameLengths[style] = doorOutline(style).length;
-    }
 
     this.gemMaterial = new ShaderMaterial({
       uniforms: this.lighting,
@@ -396,10 +380,15 @@ export class MazeView {
       lit(WALL_VERTEX, WALL_FRAGMENT, wallUniforms, { MORTAR: '' }),
     );
     const brickMaterial = lit(BRICK_VERTEX, WALL_FRAGMENT, wallUniforms);
+    // The bricks and stones around openings.
+    const stoneMaterial = lit(BRICK_VERTEX, WALL_FRAGMENT, wallUniforms, {
+      WHOLE: '',
+    });
     for (const block of buildBrickGeometries(map, work)) {
+      const material = block.whole ? stoneMaterial : brickMaterial;
       this.brickBlocks.push({
-        detailed: add(block.detailed, brickMaterial),
-        plain: add(block.plain, brickMaterial),
+        detailed: add(block.detailed, material),
+        plain: add(block.plain, material),
         sphere: block.detailed.boundingSphere ?? new Sphere(),
       });
     }
@@ -419,18 +408,13 @@ export class MazeView {
       buildSlabGeometry(map, WALL_HEIGHT, false),
       lit(SLAB_VERTEX, SLAB_FRAGMENT, slabUniforms(palette.ceiling)),
     );
-    const solidUniforms = {
-      ...brickUniforms,
-      uFrames: { value: this.frames },
-      uFrameLength: { value: this.frameLengths },
-    };
     add(
-      buildDoorGeometry(maze, decor, palette.wall),
-      lit(SOLID_VERTEX, SOLID_FRAGMENT, solidUniforms),
+      buildBarGeometry(maze, map, decor),
+      lit(SOLID_VERTEX, SOLID_FRAGMENT, {}),
     );
     add(
       buildTorchBodyGeometry(wallTorches),
-      lit(SOLID_VERTEX, SOLID_FRAGMENT, solidUniforms, { NEAR_CLIP: '' }),
+      lit(SOLID_VERTEX, SOLID_FRAGMENT, {}, { NEAR_CLIP: '' }),
     );
     add(
       buildPortalGeometry(maze),

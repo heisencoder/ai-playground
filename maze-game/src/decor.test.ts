@@ -21,11 +21,13 @@ import {
   DECAL_KIND_MASK,
   decorIndex,
   doorwayFits,
+  emptyDecor,
+  inViewThrough,
   LONG_HALLWAY,
   placeDecor,
   type Decor,
 } from './decor';
-import { DOOR_STYLES } from './doorframe';
+import { DOOR_STYLES, GRILLE_STYLES } from './doorframe';
 import { createGame } from './game';
 import { sampleLight } from './lightmap';
 import {
@@ -40,12 +42,13 @@ import {
   opposite,
   South,
   West,
+  type Direction,
   type Maze,
 } from './maze';
 import { createRng } from './rng';
 import { buildMaze, type Opening } from './testing';
 import { hallwayLength, WALL_TORCH_RANGE_CELLS } from './walltorch';
-import { buildTileMap, cellCenter } from './world';
+import { buildTileMap, cellCenter, TILE_GRILLE, TILE_WALL } from './world';
 
 const SIZE = 24;
 
@@ -432,6 +435,195 @@ describe('placeDecor', () => {
       });
       expect(listed).toEqual(marked);
     }
+  });
+});
+
+describe('barred openings', () => {
+  const games = Array.from({ length: 12 }, (_, i) =>
+    createGame({ width: 16, height: 16, seed: `bars${i}` }),
+  );
+
+  it('are only in bare walls between two cells, the same from both sides', () => {
+    let count = 0;
+    for (const { maze, decor, wallTorches } of games) {
+      const webs = cobwebsOf(maze, decor);
+      for (let y = 0; y < maze.height; y++) {
+        for (let x = 0; x < maze.width; x++) {
+          for (const dir of DIRECTIONS) {
+            const index = decorIndex(maze, x, y, dir);
+            const style = decor.grilles[index];
+            if (style === 0) {
+              continue;
+            }
+            count++;
+            expect(GRILLE_STYLES).toContain(style);
+            expect(hasWall(maze, x, y, dir)).toBe(true);
+            const nx = x + DX[dir];
+            const ny = y + DY[dir];
+            expect(inBounds(maze, nx, ny)).toBe(true);
+            expect(decor.grilles[decorIndex(maze, nx, ny, opposite(dir))]).toBe(
+              style,
+            );
+            expect(decor.walls[index]).toBe(0);
+            expect(decor.doors[index]).toBe(0);
+            expect(
+              wallTorches.some(
+                (torch) => torch.x === x && torch.y === y && torch.dir === dir,
+              ),
+            ).toBe(false);
+            // No cobweb is strung to the wall either.
+            expect(
+              webs.some(
+                (web) =>
+                  web.spot.x === x && web.spot.y === y && web.corner === dir,
+              ),
+            ).toBe(false);
+          }
+        }
+      }
+    }
+    expect(count).toBeGreaterThan(40);
+  });
+
+  it('mostly have a gem, a wall torch or glowing moss in view through them', () => {
+    let withView = 0;
+    let total = 0;
+    let wallsWithView = 0;
+    let walls = 0;
+    for (const { maze, decor, wallTorches, gems } of games) {
+      const lit = new Set(gems);
+      for (const spot of [...wallTorches, ...decor.glowMoss]) {
+        lit.add(spot.y * maze.width + spot.x);
+      }
+      for (let y = 0; y < maze.height; y++) {
+        for (let x = 0; x < maze.width; x++) {
+          for (const dir of [East, South] as const) {
+            const nx = x + DX[dir];
+            const ny = y + DY[dir];
+            if (!hasWall(maze, x, y, dir) || !inBounds(maze, nx, ny)) {
+              continue;
+            }
+            const view =
+              inViewThrough(maze, lit, x, y, dir) ||
+              inViewThrough(maze, lit, nx, ny, opposite(dir));
+            walls++;
+            wallsWithView += view ? 1 : 0;
+            if (decor.grilles[decorIndex(maze, x, y, dir)] !== 0) {
+              total++;
+              withView += view ? 1 : 0;
+            }
+          }
+        }
+      }
+    }
+    // Far more often than a wall picked at random would.
+    expect(withView / total).toBeGreaterThan(0.6);
+    expect(withView / total).toBeGreaterThan((2 * wallsWithView) / walls);
+  });
+
+  it('never repeat a style in the same cell or in cells that touch', () => {
+    // One wall, named the same from the cells on both sides of it.
+    const wallOf = (x: number, y: number, dir: Direction): string =>
+      dir === East || dir === South
+        ? `${x},${y},${dir}`
+        : `${x + DX[dir]},${y + DY[dir]},${opposite(dir)}`;
+    for (const { maze, decor } of games) {
+      for (let y = 0; y < maze.height; y++) {
+        for (let x = 0; x < maze.width; x++) {
+          for (const dir of DIRECTIONS) {
+            const style = decor.grilles[decorIndex(maze, x, y, dir)];
+            if (style === 0) {
+              continue;
+            }
+            for (let ny = y - 1; ny <= y + 1; ny++) {
+              for (let nx = x - 1; nx <= x + 1; nx++) {
+                if (!inBounds(maze, nx, ny)) {
+                  continue;
+                }
+                for (const other of DIRECTIONS) {
+                  if (
+                    decor.grilles[decorIndex(maze, nx, ny, other)] === style
+                  ) {
+                    expect(wallOf(nx, ny, other)).toBe(wallOf(x, y, dir));
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  });
+
+  it('change nothing else that a seed places', () => {
+    const maze = generateMaze(SIZE, SIZE, createRng('same maze'));
+    const plain = placeDecor(maze, createRng('same decor'));
+    const withGems = placeDecor(
+      maze,
+      createRng('same decor'),
+      [],
+      new Set([5, 77, 130, 300]),
+    );
+    expect(withGems.walls).toEqual(plain.walls);
+    expect(withGems.doors).toEqual(plain.doors);
+    expect(withGems.glowMoss).toEqual(plain.glowMoss);
+    expect(withGems.grilles).not.toEqual(plain.grilles);
+  });
+
+  it('turn their walls into tiles that stop the player but not light', () => {
+    const { maze, decor } = games[0];
+    const map = buildTileMap(maze, decor.grilles);
+    const plain = buildTileMap(maze);
+    let count = 0;
+    map.tiles.forEach((tile, index) => {
+      if (tile === TILE_GRILLE) {
+        count++;
+        expect(plain.tiles[index]).toBe(TILE_WALL);
+      } else {
+        expect(tile).toBe(plain.tiles[index]);
+      }
+    });
+    expect(count).toBe(decor.grilles.filter((style) => style !== 0).length / 2);
+  });
+});
+
+describe('inViewThrough', () => {
+  // A row of four cells: a wall between the first two, then open.
+  const maze = buildMaze(
+    4,
+    1,
+    [
+      [1, 0, East],
+      [2, 0, East],
+    ],
+    { x: 0, y: 0 },
+    { x: 3, y: 0 },
+  );
+
+  it('sees straight ahead past the wall, as far as the way is open', () => {
+    expect(inViewThrough(maze, new Set([1]), 0, 0, East)).toBe(true);
+    expect(inViewThrough(maze, new Set([3]), 0, 0, East)).toBe(true);
+    expect(inViewThrough(maze, new Set([0]), 1, 0, West)).toBe(true);
+    expect(inViewThrough(maze, new Set([2]), 0, 0, East)).toBe(true);
+    expect(inViewThrough(maze, new Set([0]), 0, 0, East)).toBe(false);
+    expect(inViewThrough(maze, new Set<number>(), 0, 0, East)).toBe(false);
+    expect(emptyDecor(maze).grilles).toHaveLength(16);
+  });
+
+  it('sees nothing past a second wall, or off the board', () => {
+    const walled = buildMaze(
+      4,
+      1,
+      [[2, 0, East]],
+      { x: 0, y: 0 },
+      {
+        x: 3,
+        y: 0,
+      },
+    );
+    expect(inViewThrough(walled, new Set([2, 3]), 0, 0, East)).toBe(false);
+    expect(inViewThrough(walled, new Set([1]), 0, 0, East)).toBe(true);
+    expect(inViewThrough(walled, new Set([0]), 0, 0, West)).toBe(false);
   });
 });
 

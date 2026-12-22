@@ -1,5 +1,5 @@
 import { DECAL_COUNT, EDGE_FADE } from './decals';
-import { DOOR_FRAME_WIDTH, DOOR_STYLES, DOOR_TIMBER } from './doorframe';
+import { MATERIAL_STONE, MATERIAL_TIMBER } from './doorframe';
 import { FOG_END, FOG_START } from './falloff';
 import { BRICK_CHAMFER, CORE_INSET, FACE_JITTER } from './bricks';
 import { BRICK_SPAN, MORTAR_WIDTH } from './textures';
@@ -37,16 +37,15 @@ const CHECKER_SHADE = 0.78;
 /** Floor tiles per maze cell along each axis. */
 const FLOOR_TILES = 2;
 const TRAIL_MIX = 0.3;
-/** Brightness of a doorway frame at its outer edge and at its joints. */
-const FRAME_EDGE_SHADE = 0.62;
-const FRAME_JOINT_SHADE = 0.4;
+/** The stones of openings are the wall color pulled this far to gray. */
+const STONE_COLOR = [168 / 255, 164 / 255, 158 / 255];
+const STONE_MIX = 0.45;
+const TIMBER_COLOR = [124 / 255, 86 / 255, 52 / 255];
 /** How strongly the tilt of a surface changes wall-torch light on it. */
 const RELIEF_CONTRAST = 1.1;
 /** Share of the wall-torch light lost in mortar wholly in shadow. */
 const SHADOW_STRENGTH = 0.8;
 /** Share of the light a cobweb's shadow takes away. */
-/** Brightness of the portal's light on the inside of its frame. */
-const PORTAL_GLOW = 0.9;
 const COBWEB_SHADOW = 0.6;
 /** Farthest a cobweb's shadow falls from the web, in world units. */
 const COBWEB_SHADOW_REACH = 0.22;
@@ -201,7 +200,9 @@ export const WALL_VERTEX = /* glsl */ `
 
 /**
  * The bricks: every one is a copy of the same unit brick, placed and
- * sized by its own attributes. See buildBrickGeometries.
+ * sized by its own attributes. See buildBrickGeometries. Define WHOLE for
+ * the bricks and stones around openings, which may be turned in the
+ * plane of their wall and tapered.
  */
 export const BRICK_VERTEX = /* glsl */ `
   attribute vec3 bevel;
@@ -216,25 +217,60 @@ export const BRICK_VERTEX = /* glsl */ `
   varying vec3 vMain;
   varying vec3 vWorld;
   varying vec3 vNormal;
+  #ifdef WHOLE
+    /** Cosine and sine of its turn, its material and its taper. */
+    attribute vec4 stone;
+    /** Place on the stone, along and across it, and its material. */
+    varying vec3 vStone;
+
+    /**
+     * A direction of the stone (x along it, y up it, z through the wall)
+     * as one of the world.
+     */
+    vec3 turned(vec3 own, bool alongX) {
+      vec2 inWall = vec2(
+        stone.x * own.x - stone.y * own.y, stone.y * own.x + stone.x * own.y);
+      return alongX
+        ? vec3(inWall.x, inWall.y, own.z)
+        : vec3(-own.z, inWall.y, inWall.x);
+    }
+  #endif
   void main() {
-    vec3 local = position * (size - bevel * ${f(BRICK_CHAMFER)});
+    bool alongX = wall.x < 0.5;
+    #ifdef WHOLE
+      vec3 lengths = alongX ? size : size.zyx;
+      vec3 own = position * (lengths - bevel * ${f(BRICK_CHAMFER)});
+      own.x *= 1.0 + stone.w * position.y;
+      vec3 local = turned(own, alongX);
+      vNormal = turned(normal, alongX);
+      // The face this surface is, or is the slanted edge of: a face in
+      // the face of the wall first.
+      vec3 face = turned(
+        abs(normal.z) > 0.1 ? vec3(0.0, 0.0, sign(normal.z)) :
+        abs(normal.y) > 0.1 ? vec3(0.0, sign(normal.y), 0.0) :
+        vec3(sign(normal.x), 0.0, 0.0), alongX);
+      // The depth is mixed in, so that the faces inside an opening are
+      // not streaked.
+      vStone = vec3(own.xy + own.z * vec2(0.6, 0.8), stone.z);
+    #else
+      vec3 local = position * (size - bevel * ${f(BRICK_CHAMFER)});
+      vNormal = normal;
+      // The face of the brick this surface is, or is the slanted edge
+      // of. An upright slanted edge goes with the face that is in the
+      // face of the wall.
+      vec3 face = vec3(normal.x, 0.0, normal.z);
+      if (abs(face.x) > 0.1 && abs(face.z) > 0.1) {
+        if (alongX) {
+          face.x = 0.0;
+        } else {
+          face.z = 0.0;
+        }
+      }
+      face = normalize(face);
+    #endif
     vec4 world = modelMatrix * vec4(box + local, 1.0);
     vWorld = world.xyz;
-    vNormal = normal;
     gl_Position = projectionMatrix * viewMatrix * world;
-    // The face of the brick this surface is, or is the slanted edge of.
-    // An upright slanted edge goes with the face that is in the face of
-    // the wall.
-    bool alongX = wall.x < 0.5;
-    vec3 face = vec3(normal.x, 0.0, normal.z);
-    if (abs(face.x) > 0.1 && abs(face.z) > 0.1) {
-      if (alongX) {
-        face.x = 0.0;
-      } else {
-        face.z = 0.0;
-      }
-    }
-    face = normalize(face);
     vMain = face;
     float along = alongX ? world.x : world.z;
     float outward = alongX ? face.z : face.x;
@@ -248,6 +284,9 @@ export const BRICK_VERTEX = /* glsl */ `
     vUv = vec2(
       abs(face.z) > 0.5 ? world.x : world.z, 1.0 - world.y) -
       vec2(faced ? tone.z : 0.0, 0.0);
+    #ifdef WHOLE
+      vUv = vec2(along, 1.0 - world.y) + vStone.xy - own.xy;
+    #endif
     vTone = tone;
   }
 `;
@@ -274,6 +313,9 @@ export const WALL_FRAGMENT = /* glsl */ `
   varying float vDecal;
   varying vec3 vTone;
   varying vec3 vMain;
+  #ifdef WHOLE
+    varying vec3 vStone;
+  #endif
   ${LIGHTING_GLSL}
   ${WALL_TORCH_GLSL}
   ${NOISE_GLSL}
@@ -294,6 +336,27 @@ export const WALL_FRAGMENT = /* glsl */ `
         0.12 * noise(vUv * 36.0 + own) + 0.09 * noise(vUv * 260.0 + own));
     #endif
     vec3 color = uWallColor * level;
+    #ifdef WHOLE
+      if (vStone.z > ${f(MATERIAL_TIMBER - 0.5)}) {
+        // Wood: grain that runs along the timber and wanders a little.
+        float wander = noise(vec2(vStone.x * 5.0, vStone.y * 30.0) + own);
+        float rings = vStone.y * 150.0 + wander * 5.0 + vTone.x * 20.0;
+        float grain = 0.5 + 0.5 * sin(rings * 6.2831853);
+        float fine = noise(vec2(vStone.x * 30.0, vStone.y * 700.0) + own);
+        float streak = noise(vec2(vStone.x * 3.0, vStone.y * 90.0) - own);
+        level = (0.8 + 0.2 * vTone.x) *
+          (0.66 + 0.2 * grain + 0.12 * fine + 0.16 * streak);
+        color = ${vec3(TIMBER_COLOR)} * level;
+      } else if (vStone.z > ${f(MATERIAL_STONE - 0.5)}) {
+        // Dressed stone: grayer than the bricks, and finely speckled.
+        level = (0.82 + 0.18 * vTone.x) * (0.8 +
+          0.12 * noise(vStone.xy * 18.0 + own) +
+          0.1 * noise(vStone.xy * 70.0 - own) +
+          0.1 * noise(vStone.xy * 320.0 + own.yx));
+        color = mix(
+          uWallColor, ${vec3(STONE_COLOR)}, ${f(STONE_MIX)}) * level;
+      }
+    #endif
     // A brick that runs on into a corner post is bare there.
     bool bare = vDecalUv.x < 0.0 || vDecalUv.x > 1.0;
     int kind = bare ? 0 : int(vDecal + 0.5);
@@ -410,32 +473,18 @@ function nearClip(at: string): string {
 }
 
 /**
- * Doorways and torch bodies. Define NEAR_CLIP for torches, which have a
- * `pivot` attribute.
+ * Torch bodies and the bars of barred openings: surfaces of one flat
+ * color. Define NEAR_CLIP for torches, which have a `pivot` attribute.
  */
 export const SOLID_VERTEX = /* glsl */ `
   attribute vec3 color;
-  attribute vec2 frameUv;
-  attribute float frame;
-  attribute float frameDepth;
-  attribute float glow;
   #ifdef NEAR_CLIP
     attribute vec3 pivot;
   #endif
   varying vec3 vColor;
-  varying vec2 vUv;
-  varying vec2 vFrameUv;
-  varying float vFrame;
-  varying float vFrameDepth;
-  varying float vGlow;
   ${WORLD_VERTEX}
   void main() {
     vColor = color;
-    vUv = uv;
-    vFrameUv = frameUv;
-    vFrame = frame;
-    vFrameDepth = frameDepth;
-    vGlow = glow;
     passWorld();
     #ifdef NEAR_CLIP
       ${nearClip('pivot')}
@@ -443,95 +492,17 @@ export const SOLID_VERTEX = /* glsl */ `
   }
 `;
 
-/**
- * Where `frame` is set, the surface belongs to a doorway. On the faces of
- * the wall (`frameDepth` below 0) the frame image gives the distance to
- * the open part: the frame is drawn within one frame width of it and
- * nothing beyond, where the bricks of the wall show. Inside the opening the frame's material carries on through
- * the wall. Frames are solid stone blocks or timbers, drawn from the image
- * and from noise.
- */
 export const SOLID_FRAGMENT = /* glsl */ `
-  uniform sampler2DArray uFrames;
-  /** Length of the outline of each doorway style, in wall heights. */
-  uniform float uFrameLength[${DOOR_STYLES.length + 1}];
-  uniform vec3 uWallColor;
   varying vec3 vColor;
-  varying vec2 vUv;
-  varying vec2 vFrameUv;
-  varying float vFrame;
-  varying float vFrameDepth;
-  varying float vGlow;
   ${LIGHTING_GLSL}
-  ${NOISE_GLSL}
-
-  /**
-   * Brightness of the frame's material at a point along its outline and
-   * across it, both in world units, on a piece with its own shade.
-   */
-  float frameMaterial(float style, float along, float across, float shade) {
-    // Each stone or timber has its own pattern.
-    vec2 own = vec2(shade * 91.0, shade * 37.0);
-    if (style > ${f(DOOR_TIMBER - 0.5)} && style < ${f(DOOR_TIMBER + 0.5)}) {
-      // Wood: grain that runs along the timber and wanders a little.
-      float wander = noise(vec2(along * 5.0, across * 30.0) + own);
-      float rings = across * 150.0 + wander * 5.0 + shade * 20.0;
-      float grain = 0.5 + 0.5 * sin(rings * 6.2831853);
-      float fine = noise(vec2(along * 30.0, across * 700.0) + own);
-      float streak = noise(vec2(along * 3.0, across * 90.0) - own);
-      return shade * (0.66 + 0.2 * grain + 0.12 * fine + 0.16 * streak);
-    }
-    // Stone: mottled and finely speckled, with no direction to it.
-    vec2 at = vec2(along, across);
-    float blotch = noise(at * 18.0 + own);
-    float mottle = noise(at * 70.0 - own);
-    float speck = noise(at * 320.0 + own.yx);
-    return shade * (0.78 + 0.14 * blotch + 0.1 * mottle + 0.1 * speck);
-  }
-
   void main() {
     vec3 normal = normalize(vNormal);
-    float level = 1.0;
-    vec3 shadingNormal = normal;
-    vec3 color = vColor;
-    float style = floor(vFrame + 0.5);
-    vec4 info = texture(uFrames, vec3(vFrameUv, style));
     vec4 fixedLight = fixedLights(normal);
-    if (vFrame > 0.5) {
-      float along = info.g * uFrameLength[int(style)];
-      float joint = mix(${f(FRAME_JOINT_SHADE)}, 1.0, info.b);
-      if (vFrameDepth < 0.0) {
-        float away = info.r;
-        // Darker toward its outer edge, so that it reads as raised.
-        float shade = joint *
-          mix(1.0, ${f(FRAME_EDGE_SHADE)}, smoothstep(0.82, 0.94, away));
-        vec3 frameColor = vColor * shade * frameMaterial(
-          style, along, away * ${f(DOOR_FRAME_WIDTH)}, info.a);
-        // Beyond its outer edge the bricks of the wall show.
-        if (away > 0.94) {
-          discard;
-        }
-        color = frameColor;
-      } else {
-        // Inside the opening: the same pieces, carried through the wall.
-        float across =
-          ${f(DOOR_FRAME_WIDTH)} + vFrameDepth * ${f(WALL_THICKNESS)};
-        float corner = min(vFrameDepth, 1.0 - vFrameDepth);
-        color = vColor * joint *
-          mix(0.8, 1.0, smoothstep(0.0, 0.12, corner)) *
-          frameMaterial(style, along, across, info.a);
-      }
-    }
-    if (vFrame < 0.5) {
-      // Plain surfaces take the portal's glow by how light they are.
-      level = dot(color, vec3(0.5));
-    }
-    vec3 lit = surfaceLight(fixedLight, torchLight(shadingNormal));
-    // The inside of the exit's frame is lit by the portal standing in it,
-    // which the light image, made for the open floor, does not cover.
-    vec3 portal = EXIT_GLOW * max(fixedLight.a * level, vGlow * ${f(PORTAL_GLOW)});
-    gl_FragColor = vec4(dithered(color * lit + portal * mix(1.0, 
-      dot(color, vec3(0.8)), step(0.001, vGlow))), 1.0);
+    vec3 lit = surfaceLight(fixedLight, torchLight(normal));
+    // They take the portal's glow by how light they are.
+    float level = dot(vColor, vec3(0.5));
+    gl_FragColor = vec4(
+      dithered(vColor * lit + EXIT_GLOW * fixedLight.a * level), 1.0);
   }
 `;
 

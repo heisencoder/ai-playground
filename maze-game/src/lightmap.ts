@@ -1,6 +1,11 @@
 import { intensityFor, lightLevel } from './falloff';
 import { castRay, createRayHit } from './raycaster';
-import { tileIndexAt, tileStart, TILE_OPEN, type TileMap } from './world';
+import {
+  letsLightThrough,
+  tileIndexAt,
+  tileStart,
+  type TileMap,
+} from './world';
 
 /**
  * Precomputed light from fixed sources over the whole maze. A sample is lit
@@ -60,7 +65,7 @@ export function buildLightMap(
         const falloff = lightLevel(intensity, dx * dx + dy * dy);
         const tile = tileIndexAt(y) * map.width + tileIndexAt(x);
         const index = row * columns + column;
-        if (falloff <= data[index] || map.tiles[tile] !== TILE_OPEN) {
+        if (falloff <= data[index] || !letsLightThrough(map.tiles[tile])) {
           continue;
         }
         // The ray parameter reaches 1 at the source.

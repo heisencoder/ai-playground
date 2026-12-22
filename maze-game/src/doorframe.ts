@@ -1,247 +1,371 @@
-import { clamp01, smoothstep } from './raster';
-import { hash2 } from './textures';
+import { COURSES, MORTAR_WIDTH } from './textures';
+import { WALL_THICKNESS } from './world';
 
-/** Doorway styles. 0 means a plain opening. */
+/**
+ * Openings in walls: doorways, which the player walks through, and the
+ * barred doorways and windows of walls that can only be seen through.
+ * Each is built of single stones that fit the courses of the wall's
+ * bricks: an arch springs from the top of a course and a lintel or a sill
+ * takes the place of one course.
+ */
+
+/** Opening styles. 0 means none: a plain opening or a plain wall. */
 export const DOOR_NONE = 0;
 /** A round stone arch. */
 export const DOOR_ARCH = 1;
-/** A flat stone lintel resting on square corner blocks. */
+/** A flat stone lintel on two small corner stones. */
 export const DOOR_SQUARE = 2;
 /** A pointed stone arch. */
 export const DOOR_POINTED = 3;
 /** A wooden beam with diagonal braces. */
 export const DOOR_TIMBER = 4;
+/** A window under a flat stone lintel. */
+export const WINDOW_SQUARE = 5;
+/** A window under a round stone arch. */
+export const WINDOW_ARCH = 6;
+/** The styles of doorways that the player walks through. */
 export const DOOR_STYLES: readonly number[] = [
   DOOR_ARCH,
   DOOR_SQUARE,
   DOOR_POINTED,
   DOOR_TIMBER,
 ];
+/** The styles of barred openings in walls. */
+export const GRILLE_STYLES: readonly number[] = [
+  WINDOW_SQUARE,
+  WINDOW_ARCH,
+  DOOR_ARCH,
+  DOOR_SQUARE,
+  DOOR_POINTED,
+];
 /** The style of the frame around the exit portal. */
 export const EXIT_DOOR_STYLE = DOOR_ARCH;
 
-/**
- * Width of the post on each side of a doorway, as a share of the opening.
- * The posts stand on the floor and carry the top of the frame.
- */
-export const DOOR_JAMB = 0.08;
-/** Width of the frame around the opening, in the same units. */
-export const DOOR_FRAME_WIDTH = DOOR_JAMB;
+/** What a stone of an opening is made of. */
+export const MATERIAL_BRICK = 0;
+export const MATERIAL_STONE = 1;
+export const MATERIAL_TIMBER = 2;
 
-const DOOR_BEAM = 0.76;
+/** Height of one course of bricks, as a share of the wall's height. */
+const COURSE = 1 / COURSES;
+const HALF_BRICK = WALL_THICKNESS;
+const HALF_JOINT = MORTAR_WIDTH / 2;
+/**
+ * How thick the ring of stones of an arch is: with the mortar over it, as
+ * high as one course.
+ */
+export const ARCH_RING = COURSE - HALF_JOINT;
+/** Width of the stones of an arch along its underside, mortar included. */
+const ARCH_PITCH = 0.078;
 
 /**
- * Height above the floor (0..1) of the underside of a doorway's frame at
- * position `u` (0..1) across the gap between its posts. Everything above it
- * is solid. It is always above eye level.
+ * The shape of an opening, across the face of a wall one cell long:
+ * positions across it run from 0 to 1, and heights from the floor (0) to
+ * the ceiling (1).
  */
-export function doorClearance(style: number, u: number): number {
-  const off = Math.min(1, Math.abs(u * 2 - 1));
-  switch (style) {
-    case DOOR_ARCH:
-      return 0.56 + 0.32 * Math.sqrt(1 - off * off);
-    case DOOR_SQUARE:
-      return off > 0.78 ? 0.62 : DOOR_BEAM;
-    case DOOR_POINTED:
-      return 0.54 + 0.4 * (1 - off) ** 0.6;
-    case DOOR_TIMBER:
-      return off > 0.55 ? DOOR_BEAM - ((off - 0.55) / 0.45) * 0.2 : DOOR_BEAM;
-    default:
-      return 1;
+export interface OpeningShape {
+  /** The sides of the open part. */
+  readonly left: number;
+  readonly right: number;
+  /** The bottom of the open part: 0 for a doorway. */
+  readonly sill: number;
+  /** The height its sides reach before the top begins. */
+  readonly spring: number;
+  /**
+   * For an arch, how far past the middle the centers of its two halves
+   * are: 0 for a round arch, more for a pointed one. Null for a flat top.
+   */
+  readonly offset: number | null;
+  /** What a flat top is made of. */
+  readonly material: number;
+}
+
+function arch(
+  left: number,
+  sill: number,
+  spring: number,
+  rise: number,
+): OpeningShape {
+  const half = 0.5 - left;
+  return {
+    left,
+    right: 1 - left,
+    sill,
+    spring,
+    offset: (rise * rise - half * half) / (2 * half),
+    material: MATERIAL_STONE,
+  };
+}
+
+function flat(left: number, sill: number, material: number): OpeningShape {
+  // The lintel lies in the second course from the top.
+  const spring = 1 - 2 * COURSE;
+  return { left, right: 1 - left, sill, spring, offset: null, material };
+}
+
+const SHAPES: readonly (OpeningShape | null)[] = [
+  null,
+  // The top of the ring is just under the top course of the wall.
+  arch(HALF_BRICK, 0, 3 * COURSE, 3 * COURSE),
+  flat(HALF_BRICK, 0, MATERIAL_STONE),
+  // Its point reaches the top course.
+  arch(HALF_BRICK, 0, 3 * COURSE, 4 * COURSE),
+  flat(HALF_BRICK, 0, MATERIAL_TIMBER),
+  flat(2 * HALF_BRICK, 3 * COURSE, MATERIAL_STONE),
+  arch(2 * HALF_BRICK, 3 * COURSE, 4 * COURSE, 2 * COURSE),
+];
+
+export function openingShape(style: number): OpeningShape {
+  const shape = SHAPES[style];
+  if (!shape) {
+    throw new Error(`No opening of style ${style}`);
   }
+  return shape;
 }
 
 /**
- * Height of the open part of a doorway at position `u` (0..1) across the
- * whole opening in the wall: 0 where a post stands.
+ * Height of an arch at `u` when the underside of its ring is `grown`
+ * farther out than that of the opening; 0 where it does not reach.
  */
-export function doorOpening(style: number, u: number): number {
-  if (u < DOOR_JAMB || u > 1 - DOOR_JAMB) {
+function archHeight(shape: OpeningShape, u: number, grown: number): number {
+  const offset = shape.offset ?? 0;
+  const radius = (shape.right - shape.left) / 2 + offset + grown;
+  const across = Math.abs(u - 0.5) + offset;
+  if (across >= radius) {
     return 0;
   }
-  return doorClearance(style, (u - DOOR_JAMB) / (1 - 2 * DOOR_JAMB));
-}
-
-/** Points along the top of the gap that the outline of a doorway follows. */
-const OUTLINE_STEPS = 64;
-
-/** The edge of the open part of a doorway, from one foot to the other. */
-export interface DoorOutline {
-  /** Points along the edge as (u across the opening, height). */
-  readonly points: readonly (readonly [number, number])[];
-  /** Distance along the edge to each point, as a share of its length. */
-  readonly along: readonly number[];
-  /** Length of the edge, in wall heights. */
-  readonly length: number;
-}
-
-export function doorOutline(style: number): DoorOutline {
-  const points: [number, number][] = [[DOOR_JAMB, 0]];
-  for (let i = 0; i <= OUTLINE_STEPS; i++) {
-    const across = i / OUTLINE_STEPS;
-    points.push([
-      DOOR_JAMB + across * (1 - 2 * DOOR_JAMB),
-      doorClearance(style, across),
-    ]);
-  }
-  points.push([1 - DOOR_JAMB, 0]);
-  const along = [0];
-  for (let i = 1; i < points.length; i++) {
-    along.push(
-      along[i - 1] +
-        Math.hypot(
-          points[i][0] - points[i - 1][0],
-          points[i][1] - points[i - 1][1],
-        ),
-    );
-  }
-  const length = along[along.length - 1];
-  return { points, along: along.map((value) => value / length), length };
-}
-
-/** Length of one stone of a stone frame, in wall heights. */
-const STONE_LENGTH = 0.15;
-/** Half-width of the dark line where two pieces of a frame meet. */
-const JOINT_WIDTH = 0.007;
-/** A turn sharper than this, in radians, starts a new timber. */
-const TIMBER_TURN = 0.3;
-const BYTE_MAX = 255;
-/** Side, in texels, of the blocks a frame image is worked out in. */
-const FRAME_BLOCK = 8;
-/** Channels of a frame image. */
-export const FRAME_CHANNELS = 4;
-
-/** Places along the outline (as shares of its length) where pieces meet. */
-function frameJoints(style: number, outline: DoorOutline): number[] {
-  const joints: number[] = [];
-  if (style === DOOR_TIMBER) {
-    // Timbers meet where the frame turns a corner.
-    const { points, along } = outline;
-    for (let i = 1; i + 1 < points.length; i++) {
-      const before = Math.atan2(
-        points[i][1] - points[i - 1][1],
-        points[i][0] - points[i - 1][0],
-      );
-      const after = Math.atan2(
-        points[i + 1][1] - points[i][1],
-        points[i + 1][0] - points[i][0],
-      );
-      let turn = Math.abs(after - before);
-      turn = Math.min(turn, 2 * Math.PI - turn);
-      if (turn > TIMBER_TURN) {
-        joints.push(along[i]);
-      }
-    }
-    return joints;
-  }
-  // Stones of equal length all the way around.
-  const stones = Math.max(1, Math.round(outline.length / STONE_LENGTH));
-  for (let i = 1; i < stones; i++) {
-    joints.push(i / stones);
-  }
-  return joints;
+  return shape.spring + Math.sqrt(radius * radius - across * across);
 }
 
 /**
- * For each doorway style, a square RGBA image of the wall around the
- * doorway (row 0 at the floor). At each point:
- *
- * - red: distance to the open part as a share of `DOOR_FRAME_WIDTH`, capped
- *   at 1; the frame is drawn where it is below 1;
- * - green: how far along the outline of the opening the nearest point is;
- * - blue: brightness of the joints between the stones or timbers of the
- *   frame (1 away from a joint);
- * - alpha: brightness of the piece of the frame the point is on.
- *
- * Index 0 is an unused placeholder.
+ * Height of the top of the open part at position `u` across the wall,
+ * when the whole opening is `grown` larger all around; 0 beside it. It is
+ * above eye level in the middle of every doorway.
  */
-export function createDoorFrames(size: number): Uint8Array[] {
-  const blank = new Uint8Array(size * size * FRAME_CHANNELS).fill(BYTE_MAX);
-  const frames = [blank];
-  for (const style of DOOR_STYLES) {
-    const outline = doorOutline(style);
-    const { points, along } = outline;
-    const joints = frameJoints(style, outline);
-    const frame = new Uint8Array(size * size * FRAME_CHANNELS);
-    // Nearest point of the outline to a point of the wall: how far away it
-    // is, and how far along the outline.
-    const nearestOn = (u: number, h: number): [number, number] => {
-      let nearest = Infinity;
-      let position = 0;
-      for (let i = 0; i + 1 < points.length; i++) {
-        const [ax, ay] = points[i];
-        const dx = points[i + 1][0] - ax;
-        const dy = points[i + 1][1] - ay;
-        const lengthSquared = dx * dx + dy * dy;
-        const t =
-          lengthSquared === 0
-            ? 0
-            : clamp01(((u - ax) * dx + (h - ay) * dy) / lengthSquared);
-        const offU = u - ax - dx * t;
-        const offH = h - ay - dy * t;
-        const squared = offU * offU + offH * offH;
-        if (squared < nearest) {
-          nearest = squared;
-          position = along[i] + (along[i + 1] - along[i]) * t;
-        }
-      }
-      return [Math.sqrt(nearest), position];
-    };
-    const write = (row: number, column: number, values: number[]): void => {
-      frame.set(values, (row * size + column) * FRAME_CHANNELS);
-    };
-    // Most of the image is far from the outline, where every point is the
-    // same; whole blocks of it are filled from one measurement.
-    const farFrom = DOOR_FRAME_WIDTH + (FRAME_BLOCK * Math.SQRT2) / size;
-    for (let blockRow = 0; blockRow < size; blockRow += FRAME_BLOCK) {
-      for (
-        let blockColumn = 0;
-        blockColumn < size;
-        blockColumn += FRAME_BLOCK
-      ) {
-        const middleU = (blockColumn + FRAME_BLOCK / 2) / size;
-        const middleH = (blockRow + FRAME_BLOCK / 2) / size;
-        const far = nearestOn(middleU, middleH)[0] > farFrom;
-        const open = middleH < doorOpening(style, middleU);
-        for (let row = blockRow; row < blockRow + FRAME_BLOCK; row++) {
-          for (
-            let column = blockColumn;
-            column < blockColumn + FRAME_BLOCK;
-            column++
-          ) {
-            if (far) {
-              write(row, column, [open ? 0 : BYTE_MAX, 0, BYTE_MAX, BYTE_MAX]);
-              continue;
-            }
-            const u = (column + 0.5) / size;
-            const h = (row + 0.5) / size;
-            const [distance, position] = nearestOn(u, h);
-            const nearest = h < doorOpening(style, u) ? 0 : distance;
-            let piece = 0;
-            let toJoint = Infinity;
-            for (const joint of joints) {
-              if (position >= joint) {
-                piece++;
-              }
-              toJoint = Math.min(toJoint, Math.abs(position - joint));
-            }
-            write(row, column, [
-              Math.round(Math.min(1, nearest / DOOR_FRAME_WIDTH) * BYTE_MAX),
-              Math.round(position * BYTE_MAX),
-              Math.round(
-                smoothstep(
-                  JOINT_WIDTH * 0.3,
-                  JOINT_WIDTH,
-                  toJoint * outline.length,
-                ) * BYTE_MAX,
-              ),
-              Math.round((0.8 + 0.2 * hash2(piece + 3, style * 11)) * BYTE_MAX),
-            ]);
-          }
-        }
-      }
-    }
-    frames[style] = frame;
+export function openingTop(style: number, u: number, grown = 0): number {
+  const shape = openingShape(style);
+  if (u <= shape.left - grown || u >= shape.right + grown) {
+    return 0;
   }
-  return frames;
+  if (shape.offset === null) {
+    return shape.spring + grown;
+  }
+  return Math.max(shape.spring, archHeight(shape, u, grown));
+}
+
+/** How far a lintel or a sill reaches across the wall. */
+function bearing(shape: OpeningShape): readonly [number, number] {
+  return [shape.left - HALF_BRICK, shape.right + HALF_BRICK];
+}
+
+/**
+ * Positions across the wall where the space that an opening and its
+ * stones take up starts, ends or steps.
+ */
+export function openingEdges(style: number): number[] {
+  const shape = openingShape(style);
+  const edges = [shape.left, shape.right];
+  if (shape.offset === null || shape.sill > 0) {
+    edges.push(...bearing(shape));
+  }
+  if (shape.offset !== null) {
+    const reach = (shape.right - shape.left) / 2 + ARCH_RING;
+    edges.push(0.5 - reach, 0.5 + reach);
+  }
+  return edges;
+}
+
+/**
+ * The heights at position `u` across the wall that an opening and its
+ * stones take up, as ranges from low to high. The bricks of the wall keep
+ * clear of them.
+ */
+export function openingBlocked(style: number, u: number): [number, number][] {
+  const shape = openingShape(style);
+  const inside = u > shape.left && u < shape.right;
+  const [from, to] = bearing(shape);
+  const borne = u > from && u < to;
+  const top =
+    shape.offset === null
+      ? borne
+        ? shape.spring + COURSE
+        : 0
+      : archHeight(shape, u, ARCH_RING);
+  const sillBottom = shape.sill > 0 ? shape.sill - COURSE : 0;
+  if (inside) {
+    return [[sillBottom, top]];
+  }
+  const blocked: [number, number][] = [];
+  if (shape.sill > 0 && borne) {
+    blocked.push([sillBottom, shape.sill]);
+  }
+  if (top > shape.spring) {
+    blocked.push([shape.spring, top]);
+  }
+  return blocked;
+}
+
+/**
+ * One stone of an opening: a block `2 * halfWidth` by `2 * halfHeight`,
+ * turned by `angle` about its middle at (u, h). `taper` widens its top
+ * and narrows its bottom by that share, into a wedge. `depth` is how
+ * much of the wall's thickness it takes up.
+ */
+export interface Stone {
+  readonly u: number;
+  readonly h: number;
+  readonly halfWidth: number;
+  readonly halfHeight: number;
+  readonly angle: number;
+  readonly taper: number;
+  readonly material: number;
+  readonly depth: number;
+}
+
+/** Size of the stones under each end of a square doorway's lintel. */
+const CORBEL_WIDTH = 0.07;
+const CORBEL_HEIGHT = 0.085;
+/** How far along the wall and down it a timber doorway's braces reach. */
+const BRACE_REACH = 0.21;
+const BRACE_HALF_WIDTH = 0.028;
+const BRACE_DEPTH = 0.6;
+
+function block(
+  from: number,
+  to: number,
+  bottom: number,
+  top: number,
+  material: number,
+): Stone {
+  return {
+    u: (from + to) / 2,
+    h: (bottom + top) / 2,
+    halfWidth: (to - from) / 2 - HALF_JOINT,
+    halfHeight: (top - bottom) / 2 - HALF_JOINT,
+    angle: 0,
+    taper: 0,
+    material,
+    depth: 1,
+  };
+}
+
+/** The stones of one sweep of an arch around a center. */
+function ring(
+  centerU: number,
+  spring: number,
+  radius: number,
+  fromAngle: number,
+  toAngle: number,
+  odd: boolean,
+): Stone[] {
+  const sweep = toAngle - fromAngle;
+  let count = Math.max(1, Math.round((sweep * radius) / ARCH_PITCH));
+  if (odd && count % 2 === 0) {
+    // A round arch has a stone, not a joint, at its top.
+    count++;
+  }
+  const step = sweep / count;
+  const middle = radius + ARCH_RING / 2;
+  const spread = Math.tan(step / 2);
+  const halfWidth = middle * spread - HALF_JOINT;
+  const stones: Stone[] = [];
+  for (let i = 0; i < count; i++) {
+    const angle = fromAngle + (i + 0.5) * step;
+    stones.push({
+      u: centerU + middle * Math.cos(angle),
+      h: spring + middle * Math.sin(angle),
+      halfWidth,
+      halfHeight: ARCH_RING / 2,
+      angle: angle - Math.PI / 2,
+      taper: ((ARCH_RING / 2) * spread) / halfWidth,
+      material: MATERIAL_STONE,
+      depth: 1,
+    });
+  }
+  return stones;
+}
+
+/** The stones of an opening, apart from the bricks of the wall around it. */
+export function openingStones(style: number): Stone[] {
+  const shape = openingShape(style);
+  const stones: Stone[] = [];
+  const [from, to] = bearing(shape);
+  if (shape.sill > 0) {
+    stones.push(
+      block(from, to, shape.sill - COURSE, shape.sill, MATERIAL_STONE),
+    );
+  }
+  if (shape.offset === null) {
+    stones.push(
+      block(from, to, shape.spring, shape.spring + COURSE, shape.material),
+    );
+  } else {
+    const half = (shape.right - shape.left) / 2;
+    const radius = half + shape.offset;
+    if (shape.offset === 0) {
+      stones.push(...ring(0.5, shape.spring, radius, 0, Math.PI, true));
+    } else {
+      // Each half sweeps from its foot up to the point.
+      const top = Math.acos(shape.offset / radius);
+      stones.push(
+        ...ring(0.5 - shape.offset, shape.spring, radius, 0, top, false),
+        ...ring(
+          0.5 + shape.offset,
+          shape.spring,
+          radius,
+          Math.PI - top,
+          Math.PI,
+          false,
+        ),
+      );
+    }
+  }
+  if (style === DOOR_SQUARE) {
+    for (const [a, b] of [
+      [shape.left, shape.left + CORBEL_WIDTH],
+      [shape.right - CORBEL_WIDTH, shape.right],
+    ]) {
+      stones.push(
+        block(a, b, shape.spring - CORBEL_HEIGHT, shape.spring, MATERIAL_STONE),
+      );
+    }
+  }
+  if (style === DOOR_TIMBER) {
+    for (const side of [-1, 1]) {
+      const foot = side < 0 ? shape.left : shape.right;
+      stones.push({
+        u: foot - (side * BRACE_REACH) / 2,
+        h: shape.spring - BRACE_REACH / 2,
+        halfWidth: (BRACE_REACH * Math.SQRT2) / 2 + BRACE_HALF_WIDTH,
+        halfHeight: BRACE_HALF_WIDTH,
+        angle: (-side * Math.PI) / 4,
+        taper: 0,
+        material: MATERIAL_TIMBER,
+        depth: BRACE_DEPTH,
+      });
+    }
+  }
+  return stones;
+}
+
+/** Points across the top of an opening that its outline follows. */
+const OUTLINE_STEPS = 32;
+
+/**
+ * The top edge of an opening that is `grown` larger all around, from its
+ * left side to its right, as points (u, height).
+ */
+export function openingArc(style: number, grown: number): [number, number][] {
+  const shape = openingShape(style);
+  const left = shape.left - grown;
+  const right = shape.right + grown;
+  const points: [number, number][] = [];
+  for (let i = 0; i <= OUTLINE_STEPS; i++) {
+    // Closer together toward the sides, where an arch is steepest.
+    const share = (1 - Math.cos((i / OUTLINE_STEPS) * Math.PI)) / 2;
+    const u = left + (right - left) * share;
+    const inside = Math.min(right - 1e-9, Math.max(left + 1e-9, u));
+    points.push([u, openingTop(style, inside, grown)]);
+  }
+  return points;
 }

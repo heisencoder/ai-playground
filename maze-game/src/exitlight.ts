@@ -3,9 +3,9 @@ import type { Maze } from './maze';
 import { castRay, createRayHit } from './raycaster';
 import {
   cellCenter,
+  letsLightThrough,
   tileIndexAt,
   TILE_EXIT,
-  TILE_OPEN,
   WALL_THICKNESS,
   type TileMap,
 } from './world';
@@ -55,7 +55,7 @@ export function buildExitLight(maze: Maze, map: TileMap): ExitLight {
         continue;
       }
       const tile = map.tiles[ty * map.width + tx];
-      if (tile !== TILE_OPEN && tile !== TILE_EXIT) {
+      if (!letsLightThrough(tile) && tile !== TILE_EXIT) {
         continue;
       }
       const dx = x - portalX;

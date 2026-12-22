@@ -2,8 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { buildGemLight } from './gemlight';
 import { LIGHT_MAP_RESOLUTION, sampleLight } from './lightmap';
 import { cellIndex, East } from './maze';
+import { castRay, createRayHit } from './raycaster';
 import { buildMaze, type Opening } from './testing';
-import { buildTileMap, cellCenter, PERIOD } from './world';
+import {
+  buildTileMap,
+  cellCenter,
+  PERIOD,
+  TILE_GRILLE,
+  TILE_WALL,
+} from './world';
 
 /** Three cells in a row, open to each other, above a sealed row. */
 const OPENINGS: Opening[] = [
@@ -63,5 +70,39 @@ describe('buildGemLight', () => {
   it('is dark everywhere once there are no gems', () => {
     const none = buildGemLight(maze, map, []);
     expect(none.data.every((value) => value === 0)).toBe(true);
+  });
+});
+
+describe('a wall with a barred opening', () => {
+  // The wall south of the gem's cell is barred.
+  const grilles = new Uint8Array(maze.width * maze.height * 4);
+  grilles[cellIndex(maze, 1, 0) * 4 + 2] = 1;
+  grilles[cellIndex(maze, 1, 1) * 4 + 0] = 1;
+  const barred = buildTileMap(maze, grilles);
+  const light = buildGemLight(maze, barred, [cellIndex(maze, 1, 0)]);
+
+  it('is a tile of its own kind', () => {
+    expect(barred.tiles[2 * barred.width + 3]).toBe(TILE_GRILLE);
+    expect(map.tiles[2 * map.width + 3]).toBe(TILE_WALL);
+  });
+
+  it('lets light through, into the cell behind it and no further', () => {
+    const x = cellCenter(1);
+    expect(sampleLight(light, x, cellCenter(1) - 0.4)).toBeGreaterThan(0.2);
+    // The wall itself is lit, for the inside of its opening.
+    expect(sampleLight(light, x, cellCenter(0) + PERIOD / 2)).toBeGreaterThan(
+      0.2,
+    );
+    // The cells beside that one are still behind whole walls.
+    expect(sampleLight(light, cellCenter(0), cellCenter(1))).toBe(0);
+  });
+
+  it('does not stop a ray, which stops at the wall behind', () => {
+    const hit = createRayHit();
+    castRay(barred, cellCenter(1), cellCenter(0), 0, 1, hit);
+    expect(hit.kind).toBe(TILE_WALL);
+    expect(hit.distance).toBeGreaterThan(PERIOD);
+    castRay(map, cellCenter(1), cellCenter(0), 0, 1, hit);
+    expect(hit.distance).toBeLessThan(PERIOD / 2);
   });
 });
