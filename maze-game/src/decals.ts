@@ -86,7 +86,7 @@ export interface Decal {
   readonly alpha: Float32Array;
   /** Color the wall is blended toward where the decal covers it. */
   readonly color: Rgb;
-  /** Light the decal gives off by itself, 0 for none. */
+  /** Share of the glow the decal shows by itself, 0 for none. */
   readonly emissive: number;
   /** For cracks, which crack layer to draw; -1 otherwise. */
   readonly crackLayer: number;
@@ -297,7 +297,7 @@ export function createDecals(): readonly Decal[] {
       case 'moss':
         return make(fadeEnds(moss(pattern.shape ?? 'patch', seed)), MOSS_COLOR);
       case 'glowMoss':
-        return make(fadeEnds(glowMoss(seed)), GLOW_MOSS_COLOR, 0.35);
+        return make(fadeEnds(glowMoss(seed)), GLOW_MOSS_COLOR, 1);
       case 'crack':
         return make(empty(), CRACK_COLOR, 0, variant);
       case 'stain':

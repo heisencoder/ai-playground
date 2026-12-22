@@ -30,6 +30,12 @@ const WALL_TORCH_OVERLAP = 0.6;
 const GEM_LIGHT_TINT = [0.2, 0.42, 0.78];
 /** Color of glowing-moss light, as a multiplier on the surface color. */
 const MOSS_LIGHT_TINT = [0.58, 0.55, 0.19];
+/**
+ * The least light on glowing moss, as a multiplier on its color: what it
+ * shows in the dark. Other light does not add to it; it takes over once
+ * it is brighter.
+ */
+const MOSS_GLOW = [1.2, 1.2, 0.7];
 const EXIT_GLOW = [70 / 255, 1, 170 / 255];
 const GEM_COLOR = [90 / 255, 220 / 255, 1];
 const FLAME_COLOR = [1, 160 / 255, 50 / 255];
@@ -445,7 +451,8 @@ export const WALL_FRAGMENT = /* glsl */ `
     float painted = texture(uDecals, vec3(vDecalUv, float(kind))).r;
     float cracked = texture(
       uCracks, vec3(vUv.x / ${f(BRICK_SPAN)}, vUv.y, max(draw, 0.0))).r;
-    float emitted = 0.0;
+    vec3 emitted = vec3(0.0);
+    float glowing = 0.0;
     if (draw >= 0.0) {
       // Cracks stop short of the ends of the wall face.
       float ends = smoothstep(
@@ -466,9 +473,12 @@ export const WALL_FRAGMENT = /* glsl */ `
           vec3(0.82 + 0.18 * level), ${vec3(MOSS_MORTAR_TINT)}, mortar);
       }
       color = mix(color, tint, cover);
-      emitted = cover * decal.a * uPulse.y;
+      glowing = cover * decal.a;
+      emitted = ${vec3(MOSS_GLOW)} * (glowing * uPulse.y);
     }
     vec4 fixedLight = fixedLights(face);
+    // Glowing moss is not lit by its own light; its glow stands for that.
+    fixedLight.b *= 1.0 - glowing;
     float relief = 1.0;
     if (fixedLight.r > 0.002) {
       vec3 toLight = wallTorchDirection(face);
@@ -489,8 +499,8 @@ export const WALL_FRAGMENT = /* glsl */ `
         #endif
       }
     }
-    vec3 lit =
-      surfaceLight(fixedLight, torchLight(normal), relief) + emitted;
+    vec3 lit = max(
+      surfaceLight(fixedLight, torchLight(normal), relief), emitted);
     // The portal stands in the outer wall and shines out of it, so it
     // does not light the face of that wall or of the stones around it.
     // It does light the inside of its own doorway.

@@ -94,11 +94,13 @@ Features:
   of each wall.
 - Every light fades with the square of the distance, and a black fog
   swallows it once it is down to about a tenth of full brightness.
-- Close to a strong torch the light goes past full brightness, up to one
-  and a half times, so the walls near you are brighter than those a few
-  cells on. Colors lit that brightly fade toward white without changing
-  hue. The flicker of your torch shows at every distance, a little less
-  on the brightest surfaces, and does not move the edge of the fog.
+- Close to a strong torch the light goes a little past full brightness,
+  up to 1.2 times. Colors lit past what the screen can show fade toward
+  white without changing hue. The flicker of your torch does not move the
+  edge of the fog, and fades out on the brightest surfaces, so with a
+  strong torch the cells around you are lit steadily.
+- Glowing moss has a brightness of its own that other light does not add
+  to: it looks the same until your torch is brighter than its glow.
 - An automap that draws what you have seen: the corridor ahead as far as the
   torch reaches, the sides of each of those cells, and one cell into each
   side passage. Only walls whose faces have been in view are drawn. Cells
