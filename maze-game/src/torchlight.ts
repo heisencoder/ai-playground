@@ -23,14 +23,19 @@ export function torchLightFor(range: number): TorchLight {
 }
 
 /** The brightest the torch makes a surface, as a multiple of full light. */
-export const TORCH_PEAK = 1.5;
+export const TORCH_PEAK = 1.2;
 /**
  * How slowly the light above full approaches the peak: lower takes
- * longer. 0.4 puts a wall one cell from a full torch at about 1.4.
+ * longer. At 1 a wall two cells from a full torch is within a hundredth
+ * of the peak.
  */
-export const TORCH_SHOULDER = 0.4;
-/** Share of the flicker left on a surface lit at the peak. */
-export const PEAK_FLICKER = 2 / 3;
+export const TORCH_SHOULDER = 1;
+/**
+ * Share of the flicker left on a surface lit at the peak. None: with a
+ * strong torch the cells around the player are lit steadily, and the
+ * flicker sets in where the light falls back toward full.
+ */
+export const PEAK_FLICKER = 0;
 
 /**
  * Squeezes inverse-square light above 1 into 1..TORCH_PEAK, leaving
@@ -51,7 +56,8 @@ export function overbright(light: number): number {
 /**
  * What the flicker leaves of a steady brightness. The flicker scales
  * the brightness and not the strength of the torch, so the fog stays
- * where it is; surfaces lit above 1 flicker a little less.
+ * where it is; surfaces lit above 1 flicker less, and not at all at
+ * the peak.
  */
 export function flickered(steady: number, flicker: number): number {
   const over = Math.min(1, Math.max(0, (steady - 1) / (TORCH_PEAK - 1)));

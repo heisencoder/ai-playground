@@ -87,8 +87,9 @@ describe('torchBrightness', () => {
 
   it('goes past full brightness close to a strong torch, up to the peak', () => {
     const torch = torchLightFor(TORCH_MAX);
-    expect(torchBrightness(torch, PERIOD)).toBeCloseTo(1.4, 1);
-    expect(torchBrightness(torch, OWN_WALL)).toBeGreaterThan(1.4);
+    expect(torchBrightness(torch, PERIOD * 2)).toBeGreaterThan(1.18);
+    expect(torchBrightness(torch, PERIOD * 2)).toBeLessThan(TORCH_PEAK);
+    expect(TORCH_PEAK).toBeCloseTo(1.2, 10);
     expect(torchBrightness(torch, 0.01)).toBeLessThanOrEqual(TORCH_PEAK);
   });
 
@@ -127,14 +128,15 @@ describe('torchBrightness', () => {
     }
   });
 
-  it('flickers a little less on surfaces lit past full brightness', () => {
+  it('hardly flickers on the brightest surfaces', () => {
     const torch = torchLightFor(TORCH_MAX);
     const swing = (distance: number): number =>
       1 -
       torchBrightness(torch, distance, 0.9) / torchBrightness(torch, distance);
     expect(swing(OWN_WALL)).toBeLessThan(swing(PERIOD * 2));
     expect(swing(PERIOD * 2)).toBeLessThan(swing(PERIOD * 5));
-    expect(swing(OWN_WALL)).toBeGreaterThan(0.05);
+    expect(swing(OWN_WALL)).toBeLessThan(0.002);
+    expect(swing(PERIOD * 5)).toBeCloseTo(0.1, 10);
   });
 });
 
