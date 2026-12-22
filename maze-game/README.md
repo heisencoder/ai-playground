@@ -108,7 +108,8 @@ Features:
   drawn; the dark cells before it are not. Nothing is added around a
   corner or on a diagonal.
 - The exit portal lights nearby floor and walls, but only where there is a
-  clear line of sight to it.
+  clear line of sight to it. It does not light the stone arch it stands in
+  or the rest of the outer wall around it.
 - A replay after you escape: a map of the whole maze with the start and exit
   marked and your route animated along it. The replay bar has back-to-start,
   rewind, play/pause, and fast-forward buttons (rewind and fast-forward run

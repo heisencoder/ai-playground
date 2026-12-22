@@ -427,8 +427,11 @@ export const WALL_FRAGMENT = /* glsl */ `
     }
     vec3 lit =
       surfaceLight(fixedLight, torchLight(normal), relief) + emitted;
+    // The portal stands in the outer wall and shines out of it, so it
+    // does not light that wall or the stones around itself.
+    float glow = fixedLight.a * step(${f(WALL_THICKNESS + FACE_JITTER * 2)}, vWorld.z);
     gl_FragColor = vec4(
-      dithered(color * lit + EXIT_GLOW * level * fixedLight.a), 1.0);
+      dithered(color * lit + EXIT_GLOW * level * glow), 1.0);
   }
 `;
 
