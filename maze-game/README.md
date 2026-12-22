@@ -132,7 +132,8 @@ Features:
   stands in, but not the face of that arch or of the outer wall around it.
 - A replay after you escape: a map of the whole maze with the start and exit
   marked and your route animated along it; with two floors, both are shown
-  side by side (one above the other on a tall screen). The replay bar has back-to-start,
+  side by side (one above the other on a tall screen). Walls and stairways
+  you never saw are drawn darker than those on your map. The replay bar has back-to-start,
   rewind, play/pause, and fast-forward buttons (rewind and fast-forward run
   at 4x) and a slider for scrubbing to any step.
 - Up to three stars per run: escaping, collecting every gem, and beating the

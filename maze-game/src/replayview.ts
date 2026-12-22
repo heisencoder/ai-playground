@@ -113,7 +113,11 @@ export class ReplayView {
     const { position, rate } = this.playback;
     drawReplayMap(
       this.ctx,
-      this.floors.map(({ maze, decor }) => ({ maze, grilles: decor.grilles })),
+      this.floors.map(({ maze, decor, seen }) => ({
+        maze,
+        grilles: decor.grilles,
+        seen,
+      })),
       this.points,
       position,
       this.widthPx,

@@ -1,5 +1,12 @@
-import type { Stairway } from './floors';
-import { DIRECTIONS, hasWall, isPlaced, North, type Maze } from './maze';
+import { STAIR_CELLS, stairCell, type Stairway } from './floors';
+import {
+  DIRECTIONS,
+  hasWall,
+  isPlaced,
+  North,
+  type Direction,
+  type Maze,
+} from './maze';
 import {
   drawArrow,
   drawDot,
@@ -9,7 +16,7 @@ import {
   strokeWall,
 } from './mapdraw';
 import { sampleReplay, type ReplayPoint } from './replay';
-import { isBarred } from './visibility';
+import { isBarred, isEdgeSeen, type Knowledge } from './visibility';
 
 const PADDING_CELLS = 0.9;
 const FLOOR = 'rgba(255, 255, 255, 0.07)';
@@ -66,8 +73,16 @@ export interface ReplayFloor {
   readonly maze: Maze;
   /** See Decor.grilles. */
   readonly grilles: Uint8Array;
+  /**
+   * What the player had seen of the floor by the end. Walls and stairways
+   * they never saw are drawn darker. Everything is bright if not given.
+   */
+  readonly seen?: Knowledge;
 }
 
+/** Walls and stairways the player never saw. */
+const UNSEEN_WALL = '#55535a';
+const UNSEEN_STAIRS = '#4a4440';
 const LABEL_PX = 13;
 const LABEL_COLOR = 'rgba(232, 228, 220, 0.6)';
 const FLOOR_NAMES = ['Upper floor', 'Lower floor'];
@@ -80,7 +95,7 @@ const FLOOR_NAMES = ['Upper floor', 'Lower floor'];
  */
 function drawReplayFloor(
   ctx: CanvasRenderingContext2D,
-  { maze, grilles }: ReplayFloor,
+  { maze, grilles, seen }: ReplayFloor,
   points: readonly ReplayPoint[],
   position: number,
   scale: number,
@@ -93,26 +108,42 @@ function drawReplayFloor(
   ctx.lineJoin = 'round';
 
   ctx.lineWidth = Math.max(1, scale * 0.1);
-  for (let y = 0; y < maze.height; y++) {
-    for (let x = 0; x < maze.width; x++) {
-      for (const dir of DIRECTIONS) {
-        if (!hasWall(maze, x, y, dir)) {
-          continue;
-        }
-        const isExit = x === maze.exit.x && y === maze.exit.y && dir === North;
-        ctx.strokeStyle = isExit ? MAP_COLORS.exit : MAP_COLORS.wall;
-        if (isBarred(maze, grilles, x, y, dir)) {
-          strokeBarredWall(ctx, x, y, dir, scale);
-        } else {
-          strokeWall(ctx, x, y, dir, scale);
+  const known = (x: number, y: number, dir: Direction): boolean =>
+    seen === undefined || isEdgeSeen(maze, seen, x, y, dir);
+  // What the player never saw first, so that what they did lies on top.
+  for (const explored of [false, true]) {
+    for (let y = 0; y < maze.height; y++) {
+      for (let x = 0; x < maze.width; x++) {
+        for (const dir of DIRECTIONS) {
+          if (!hasWall(maze, x, y, dir) || known(x, y, dir) !== explored) {
+            continue;
+          }
+          const isExit =
+            x === maze.exit.x && y === maze.exit.y && dir === North;
+          ctx.strokeStyle = isExit
+            ? MAP_COLORS.exit
+            : explored
+              ? MAP_COLORS.wall
+              : UNSEEN_WALL;
+          if (isBarred(maze, grilles, x, y, dir)) {
+            strokeBarredWall(ctx, x, y, dir, scale);
+          } else {
+            strokeWall(ctx, x, y, dir, scale);
+          }
         }
       }
     }
   }
 
-  ctx.strokeStyle = MAP_COLORS.stairs;
   ctx.lineWidth = Math.max(1, scale * 0.07);
   for (const stair of stairs) {
+    const found =
+      seen === undefined ||
+      [1, STAIR_CELLS].some((step) => {
+        const cell = stairCell(stair, step);
+        return seen.cells[cell.y * maze.width + cell.x] !== 0;
+      });
+    ctx.strokeStyle = found ? MAP_COLORS.stairs : UNSEEN_STAIRS;
     strokeStairs(ctx, stair, scale);
   }
 
