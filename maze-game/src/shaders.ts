@@ -123,7 +123,9 @@ const LIGHTING_GLSL = /* glsl */ `
     float facing = max(0.0, dot(normal, normalize(toTorch)));
     float over = max(full, 1.0);
     float bright = raw;
-    if (uToneMode > 2.5) {
+    if (full <= 1.0) {
+      bright = raw;
+    } else if (uToneMode > 2.5) {
       bright = min(1.5, 1.0 + 0.5 * log(over) / log(62.4));
     } else if (uToneMode > 1.5) {
       bright = 1.0 + 0.5 * (over - 1.0) / (over - 0.5);
