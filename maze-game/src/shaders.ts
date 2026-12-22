@@ -178,8 +178,15 @@ const WALL_TORCH_GLSL = /* glsl */ `
 `;
 
 const NOISE_GLSL = /* glsl */ `
+  /**
+   * A value in 0..1 that differs from point to point with no pattern.
+   * It is built without sin(), whose rounding at large values shows up
+   * as faint slanted stripes.
+   */
   float hash(vec2 point) {
-    return fract(sin(dot(point, vec2(127.1, 311.7))) * 43758.5453);
+    vec3 mixed = fract(point.xyx * vec3(0.1031, 0.1030, 0.0973));
+    mixed += dot(mixed, mixed.yzx + 33.33);
+    return fract((mixed.x + mixed.y) * mixed.z);
   }
 
   /** Smooth noise in 0..1. */
@@ -191,6 +198,16 @@ const NOISE_GLSL = /* glsl */ `
       mix(hash(cell), hash(cell + vec2(1.0, 0.0)), part.x),
       mix(hash(cell + vec2(0.0, 1.0)), hash(cell + vec2(1.0, 1.0)), part.x),
       part.y);
+  }
+
+  /**
+   * Fine grain in 0..1: two layers of noise of different sizes, one of
+   * them turned, so that the grid of neither shows.
+   */
+  float grain(vec2 point) {
+    vec2 askew =
+      vec2(0.8 * point.x - 0.6 * point.y, 0.6 * point.x + 0.8 * point.y);
+    return 0.5 * (noise(askew) + noise(point * 0.73 + 31.7));
   }
 `;
 
@@ -342,14 +359,15 @@ export const WALL_FRAGMENT = /* glsl */ `
       float mortar = 1.0;
       float taken = 1.0;
       float level = ${f(MORTAR_BRIGHTNESS)} *
-        (0.8 + 0.25 * noise(vUv * 90.0) + 0.15 * noise(vUv * 400.0));
+        (0.8 + 0.25 * noise(vUv * 90.0) + 0.15 * grain(vUv * 400.0));
     #else
       float mortar = 0.0;
       float taken = vTone.y;
       // Every brick has its own shade and its own mottling.
       vec2 own = vec2(vTone.x * 53.0, vTone.y * 29.0);
       float level = (0.7 + 0.3 * vTone.x) * (0.84 +
-        0.12 * noise(vUv * 36.0 + own) + 0.09 * noise(vUv * 260.0 + own));
+        0.12 * noise(vUv * 36.0 + own) +
+        0.12 * grain(vUv * 260.0 + own));
     #endif
     vec3 color = uWallColor * level;
     #ifdef WHOLE
@@ -368,7 +386,7 @@ export const WALL_FRAGMENT = /* glsl */ `
         level = (0.82 + 0.18 * vTone.x) * (0.8 +
           0.12 * noise(vStone.xy * 18.0 + own) +
           0.1 * noise(vStone.xy * 70.0 - own) +
-          0.1 * noise(vStone.xy * 320.0 + own.yx));
+          0.1 * grain(vStone.xy * 320.0 + own.yx));
         color = mix(
           uWallColor, ${vec3(STONE_COLOR)}, ${f(STONE_MIX)}) * level;
       }
