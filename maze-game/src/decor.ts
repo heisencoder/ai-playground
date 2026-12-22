@@ -1,5 +1,5 @@
 import { categoryOf, patternsOf, type DecalCategory } from './decals';
-import { DOOR_STYLES } from './doorframe';
+import { DOOR_STYLES, GRILLE_STYLES } from './doorframe';
 import { buildLightMap, type LightMap } from './lightmap';
 import {
   cellIndex,
@@ -51,6 +51,13 @@ export interface Decor {
    * both cells that share the opening. 0 for a plain opening.
    */
   readonly doors: Uint8Array;
+  /**
+   * Style of the barred opening in each wall that has one, indexed the
+   * same way and recorded from both cells the wall stands between. Such a
+   * wall cannot be walked through, but it can be seen through, and light
+   * passes it. 0 for a plain wall.
+   */
+  readonly grilles: Uint8Array;
   /** Wall faces with glowing moss, which lights the cells around it. */
   readonly glowMoss: readonly WallSpot[];
   /**
@@ -75,6 +82,7 @@ export function emptyDecor(maze: Maze): Decor {
   return {
     walls: new Uint8Array(size),
     doors: new Uint8Array(size),
+    grilles: new Uint8Array(size),
     glowMoss: [],
     unplaced: 0,
   };
@@ -92,6 +100,12 @@ const COBWEB_CHANCE = 0.04;
 const TALLY_CHANCE = 0.008;
 /** Chance of a doorway in an opening where one may stand. */
 const DOOR_CHANCE = 0.6;
+/** Chance of a barred opening in a wall with something to see through it. */
+const GRILLE_CHANCE_VIEW = 0.5;
+/** Chance of one in any other wall between two cells. */
+const GRILLE_CHANCE = 0.02;
+/** How many cells away something may be and still count as in view. */
+const GRILLE_VIEW_CELLS = 3;
 /** Cells in a straight run for it to count as a long hallway. */
 export const LONG_HALLWAY = 4;
 /** Closest two patches of glowing moss may be, in cells along either axis. */
@@ -257,6 +271,98 @@ function placeDoors(maze: Maze, rng: Rng, doors: Uint8Array): number {
   return unplaced;
 }
 
+/**
+ * Whether one of the `lit` cells is in view through the wall on the `dir`
+ * side of (x, y): straight ahead, as far as the way beyond the wall is
+ * open.
+ */
+export function inViewThrough(
+  maze: Maze,
+  lit: ReadonlySet<number>,
+  x: number,
+  y: number,
+  dir: Direction,
+): boolean {
+  for (let step = 1; step <= GRILLE_VIEW_CELLS; step++) {
+    const cellX = x + DX[dir] * step;
+    const cellY = y + DY[dir] * step;
+    if (!inBounds(maze, cellX, cellY)) {
+      return false;
+    }
+    if (step > 1 && hasWall(maze, cellX, cellY, opposite(dir))) {
+      return false;
+    }
+    if (lit.has(cellIndex(maze, cellX, cellY))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Puts barred openings in walls between two cells: mostly where a gem, a
+ * wall torch or glowing moss is in view through one, from either side.
+ * Walls that carry a torch, a decal or a cobweb are left whole.
+ */
+function placeGrilles(
+  maze: Maze,
+  rng: Rng,
+  decor: Decor,
+  wallTorches: readonly WallTorch[],
+  glowMoss: readonly WallSpot[],
+  gems: ReadonlySet<number>,
+): number {
+  const lit = new Set(gems);
+  const taken = new Set<number>();
+  for (const spot of [...wallTorches, ...glowMoss]) {
+    lit.add(cellIndex(maze, spot.x, spot.y));
+  }
+  for (const torch of wallTorches) {
+    taken.add(decorIndex(maze, torch.x, torch.y, torch.dir));
+  }
+  for (const { spot, corner } of cobwebsOf(maze, decor)) {
+    taken.add(decorIndex(maze, spot.x, spot.y, corner));
+  }
+  const free = (x: number, y: number, dir: Direction): boolean => {
+    const index = decorIndex(maze, x, y, dir);
+    return decor.walls[index] === 0 && !taken.has(index);
+  };
+  let unplaced = 0;
+  for (let y = 0; y < maze.height; y++) {
+    for (let x = 0; x < maze.width; x++) {
+      for (const dir of [East, South] as const) {
+        const nx = x + DX[dir];
+        const ny = y + DY[dir];
+        if (!hasWall(maze, x, y, dir) || !inBounds(maze, nx, ny)) {
+          continue;
+        }
+        const back = opposite(dir);
+        const roll = rng();
+        if (!free(x, y, dir) || !free(nx, ny, back)) {
+          continue;
+        }
+        const view =
+          inViewThrough(maze, lit, x, y, dir) ||
+          inViewThrough(maze, lit, nx, ny, back);
+        if (roll >= (view ? GRILLE_CHANCE_VIEW : GRILLE_CHANCE)) {
+          continue;
+        }
+        const cells: number[] = [];
+        forNeighborhood(maze, x, y, (cell) => cells.push(cell));
+        forNeighborhood(maze, nx, ny, (cell) => cells.push(cell));
+        const style = pickUnused(rng, GRILLE_STYLES, decor.grilles, cells);
+        if (style === null) {
+          unplaced++;
+          continue;
+        }
+        decor.grilles[decorIndex(maze, x, y, dir)] = style;
+        decor.grilles[decorIndex(maze, nx, ny, back)] = style;
+      }
+    }
+  }
+  return unplaced;
+}
+
 const PATTERNS: Readonly<Record<DecalCategory, readonly number[]>> = {
   moss: patternsOf('moss'),
   glowMoss: patternsOf('glowMoss'),
@@ -272,12 +378,15 @@ const PATTERNS: Readonly<Record<DecalCategory, readonly number[]>> = {
  * north and never within reach of a wall torch's light. Doorways stand
  * where a corridor leaves a long hallway and at the entrances of dead
  * ends. No pattern or doorway style is used twice in the same cell or in
- * cells next to each other, diagonally included.
+ * cells next to each other, diagonally included. Barred openings go in
+ * walls through which one of the `gems` (cell indices), a wall torch or
+ * glowing moss can be seen.
  */
 export function placeDecor(
   maze: Maze,
   rng: Rng,
   wallTorches: readonly WallTorch[] = [],
+  gems: ReadonlySet<number> = new Set(),
 ): Decor {
   const decor = emptyDecor(maze);
   const glowMoss: WallSpot[] = [];
@@ -346,6 +455,8 @@ export function placeDecor(
       }
     }
   }
+  // Last, so that they do not change anything else a seed places.
+  unplaced += placeGrilles(maze, rng, decor, wallTorches, glowMoss, gems);
   return { ...decor, glowMoss, unplaced };
 }
 

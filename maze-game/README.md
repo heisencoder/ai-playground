@@ -55,8 +55,9 @@ Features:
   runs right through it and shows on both sides. Courses are laid half a
   brick along from one another. At a corner a brick of each wall runs
   through in turn; a wall that ends finishes with a whole brick and half
-  a brick in turn; and a wall that meets another butts against it. Beside
-  a doorway the bricks are cut to clear its frame.
+  a brick in turn; and a wall that meets another butts against it, with
+  a full joint of mortar between. A wall with an opening is bonded into the
+  walls around it in the same way.
 - Details on the walls that vary from maze to maze: moss in several small
   and large shapes, more common toward the south, thicker on some bricks
   than others and darker in the mortar; rare glowing moss that lights its
@@ -68,10 +69,18 @@ Features:
   away from that light, and the shadow shifts as the light flickers. No pattern appears twice in the same cell or
   in cells that touch.
 - Doorways where a corridor leaves a long hallway and at the entrances of
-  dead ends, in four styles: a round arch, a square lintel and a pointed
-  arch of stone blocks, and a braced beam of grained timber. Each has a
-  narrow post down either side to the floor. They do not block movement or
-  light. The exit portal stands inside a stone arch of its own.
+  dead ends, in four styles: a round arch and a pointed arch of wedge-shaped
+  stones, a stone lintel on two corner stones, and a braced beam of grained
+  timber. Each is built of single stones, like the walls, and fits their
+  courses: its sides are half a brick in from the ends of the wall, a round
+  arch reaches just under the top course, and a lintel takes the place of
+  one course. The bricks around it are cut to fit, and mortar fills what is
+  left. Doorways do not block movement or light. The exit portal stands
+  inside a stone arch of its own.
+- Walls you can see through but not walk through: a doorway or a window
+  closed with iron bars. They are placed mostly where a gem, a wall torch
+  or glowing moss is in view through them, and the light of those passes
+  through into the cell on the other side.
 - The floor of a cell you enter for the first time changes to the color of
   your trail gradually, as you walk in.
 - Every light fades with the square of the distance, and a black fog
@@ -118,8 +127,8 @@ Individual scripts: `format`, `format:check`, `lint`, `typecheck`, `test`,
 | `src/falloff.ts`      | Inverse-square light falloff and the fog that ends it |
 | `src/lightmap.ts`     | Occluded light maps for fixed lights, with blending   |
 | `src/gemlight.ts`     | Light cast by the remaining gems                      |
-| `src/decor.ts`        | Placement of wall decals, glowing moss and doorways   |
-| `src/doorframe.ts`    | Doorway shapes and the images their frames come from  |
+| `src/decor.ts`        | Placement of decals, moss, doorways and barred walls  |
+| `src/doorframe.ts`    | Shapes and stones of doorways and barred openings     |
 | `src/decals.ts`       | Procedural images for moss, stains, marks and cobwebs |
 | `src/raster.ts`       | Line drawing shared by the procedural images          |
 | `src/world.ts`        | Maps the cell grid to world-space tiles               |
@@ -127,7 +136,7 @@ Individual scripts: `format`, `format:check`, `lint`, `typecheck`, `test`,
 | `src/torchlight.ts`   | Brightness and flicker of the player's torch          |
 | `src/lighttexture.ts` | Packs the fixed lights into one image for the shaders |
 | `src/bricks.ts`       | Lays every brick of the walls                         |
-| `src/mazegeometry.ts` | Meshes for walls, floor, doorways, torches, cobwebs   |
+| `src/mazegeometry.ts` | Meshes for walls, floor, bars, torches and cobwebs    |
 | `src/textures.ts`     | The plain bond of the bricks, and the cracks over it  |
 | `src/shaders.ts`      | GLSL for lighting, walls, floor, gems, flames, portal |
 | `src/view3d.ts`       | The three.js scene, camera and per-frame updates      |

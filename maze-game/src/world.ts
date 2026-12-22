@@ -12,6 +12,13 @@ export const PERIOD = WALL_THICKNESS + CELL_SIZE;
 export const TILE_OPEN = 0;
 export const TILE_WALL = 1;
 export const TILE_EXIT = 2;
+/** A wall with a barred opening: it stops the player, but not light. */
+export const TILE_GRILLE = 3;
+
+/** Whether light passes through a tile of this kind. */
+export function letsLightThrough(kind: number): boolean {
+  return kind === TILE_OPEN || kind === TILE_GRILLE;
+}
 
 export interface TileMap {
   readonly width: number;
@@ -46,8 +53,11 @@ export function worldToCell(coord: number): number {
   return (coord - WALL_THICKNESS - CELL_SIZE / 2) / PERIOD + 1 / 2;
 }
 
-/** Expands the cell/wall model into a solid-tile grid for ray casting. */
-export function buildTileMap(maze: Maze): TileMap {
+/**
+ * Expands the cell/wall model into a solid-tile grid for ray casting.
+ * `grilles` (see Decor.grilles) says which walls have barred openings.
+ */
+export function buildTileMap(maze: Maze, grilles?: Uint8Array): TileMap {
   const width = maze.width * 2 + 1;
   const height = maze.height * 2 + 1;
   const tiles = new Uint8Array(width * height).fill(TILE_WALL);
@@ -56,11 +66,16 @@ export function buildTileMap(maze: Maze): TileMap {
       const tx = x * 2 + 1;
       const ty = y * 2 + 1;
       tiles[ty * width + tx] = TILE_OPEN;
+      const sides = cellIndex(maze, x, y) * 4;
       if (!hasWall(maze, x, y, East)) {
         tiles[ty * width + tx + 1] = TILE_OPEN;
+      } else if (grilles && grilles[sides + East] !== 0) {
+        tiles[ty * width + tx + 1] = TILE_GRILLE;
       }
       if (!hasWall(maze, x, y, South)) {
         tiles[(ty + 1) * width + tx] = TILE_OPEN;
+      } else if (grilles && grilles[sides + South] !== 0) {
+        tiles[(ty + 1) * width + tx] = TILE_GRILLE;
       }
     }
   }

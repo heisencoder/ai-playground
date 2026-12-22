@@ -108,7 +108,7 @@ class App {
       height: query.size,
       seed: query.seed ?? randomSeed(),
     });
-    this.map = buildTileMap(this.state.maze);
+    this.map = buildTileMap(this.state.maze, this.state.decor.grilles);
     this.palette = this.paletteFor(this.state);
     this.showLevel();
     this.resize();
@@ -150,7 +150,7 @@ class App {
 
   private newGame(size: number, seed: string): void {
     this.state = createGame({ width: size, height: size, seed });
-    this.map = buildTileMap(this.state.maze);
+    this.map = buildTileMap(this.state.maze, this.state.decor.grilles);
     this.palette = this.paletteFor(this.state);
     this.showLevel();
     this.transition = null;

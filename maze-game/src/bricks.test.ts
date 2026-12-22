@@ -3,7 +3,7 @@ import {
   ALONG_X,
   ALONG_Z,
   CORE_INSET,
-  doorFrameTop,
+  cutBrick,
   FACE_JITTER,
   layBricks,
   patternOrigin,
@@ -11,7 +11,19 @@ import {
   type Brick,
 } from './bricks';
 import { decorIndex, emptyDecor, placeDecor } from './decor';
-import { DOOR_ARCH, DOOR_FRAME_WIDTH, doorOpening } from './doorframe';
+import {
+  DOOR_ARCH,
+  DOOR_SQUARE,
+  DOOR_STYLES,
+  DOOR_TIMBER,
+  GRILLE_STYLES,
+  MATERIAL_BRICK,
+  MATERIAL_STONE,
+  MATERIAL_TIMBER,
+  openingBlocked,
+  openingShape,
+  WINDOW_SQUARE,
+} from './doorframe';
 import { East, generateMaze, South, West, type Maze } from './maze';
 import { createRng } from './rng';
 import { buildMaze, type Opening } from './testing';
@@ -95,6 +107,10 @@ describe('layBricks', () => {
     expect(lengths.size).toBeGreaterThan(10);
     for (let i = 0; i < bricks.length; i++) {
       for (let j = i + 1; j < bricks.length; j++) {
+        if (bricks[i].turn !== 0 || bricks[j].turn !== 0) {
+          // The stones of the exit's arch are turned: not boxes.
+          continue;
+        }
         const apart = [0, 1, 2].some(
           (axis) =>
             bricks[i].max[axis] <= bricks[j].min[axis] ||
@@ -265,8 +281,10 @@ describe('layBricks', () => {
       );
       expect(first).toHaveLength(1);
       expect(first[0].axis).toBe(ALONG_X);
-      expect(first[0].min[0]).toBeGreaterThan(tileEnd(0));
-      expect(first[0].min[0]).toBeLessThan(tileEnd(0) + MORTAR_WIDTH);
+      // The whole joint is on its side: the brick it butts against runs
+      // past with its face in the face of its own wall.
+      expect(first[0].min[0]).toBeGreaterThan(tileEnd(0) + MORTAR_WIDTH / 2);
+      expect(first[0].min[0]).toBeLessThan(tileEnd(0) + 2 * MORTAR_WIDTH);
     }
   });
 
@@ -332,42 +350,162 @@ describe('layBricks', () => {
     }
   });
 
-  it('fits bricks around a doorway, clear of its frame', () => {
-    const framed = lay(corner, () => undefined);
-    const maze = buildMaze(2, 2, corner, { x: 0, y: 1 }, { x: 1, y: 0 });
+  /** The bricks and stones of an opening of a style in an east wall. */
+  const around = (style: number, barred: boolean): Brick[] => {
+    const maze = buildMaze(
+      2,
+      2,
+      barred ? [[0, 0, South]] : corner,
+      { x: 0, y: 1 },
+      { x: 1, y: 0 },
+    );
     const decor = emptyDecor(maze);
-    decor.doors[decorIndex(maze, 0, 0, East)] = DOOR_ARCH;
-    const { bricks } = layBricks(maze, buildTileMap(maze), decor);
-    const inDoorway = bricks.filter(
+    const styles = barred ? decor.grilles : decor.doors;
+    styles[decorIndex(maze, 0, 0, East)] = style;
+    styles[decorIndex(maze, 1, 0, West)] = style;
+    const map = buildTileMap(maze, decor.grilles);
+    return layBricks(maze, map, decor).bricks.filter(
       (brick) =>
         brick.min[0] >= tileStart(2) - 1e-9 &&
         brick.max[0] <= tileEnd(2) + 1e-9 &&
-        brick.min[2] > tileStart(1) &&
-        brick.max[2] < tileEnd(1),
+        brick.axis === ALONG_Z &&
+        brick.min[2] > tileStart(0) - 1e-9 &&
+        brick.max[2] < tileEnd(2) + 1e-9,
     );
-    expect(inDoorway.length).toBeGreaterThan(0);
-    expect(bricks.length).toBeGreaterThan(framed.length);
-    for (const brick of inDoorway) {
-      for (const z of [brick.min[2], brick.max[2]]) {
-        const u = (z - tileStart(1)) / CELL_SIZE;
-        expect(brick.min[1]).toBeGreaterThanOrEqual(
-          doorFrameTop(DOOR_ARCH, u) - 1e-9,
+  };
+
+  it('cuts the bricks around every opening clear of it and its stones', () => {
+    const cases: [number, boolean][] = [
+      ...DOOR_STYLES.map((style): [number, boolean] => [style, false]),
+      ...GRILLE_STYLES.map((style): [number, boolean] => [style, true]),
+    ];
+    for (const [style, barred] of cases) {
+      const found = around(style, barred);
+      const cut = found.filter((brick) => brick.material === MATERIAL_BRICK);
+      expect(cut.length).toBeGreaterThan(10);
+      for (const brick of cut) {
+        // Their tops and bottoms may show, and they lie square.
+        expect(brick.whole).toBe(true);
+        expect(brick.turn).toBe(0);
+        const middle = (brick.min[1] + brick.max[1]) / 2;
+        for (const share of [0.02, 0.5, 0.98]) {
+          const z = brick.min[2] + (brick.max[2] - brick.min[2]) * share;
+          const u = (z - tileStart(1)) / CELL_SIZE;
+          for (const [low, high] of openingBlocked(style, u)) {
+            expect(middle < low || middle > high).toBe(true);
+          }
+        }
+      }
+      // Bricks stand on both sides of the open part, up to its edges.
+      const { left, right, sill } = openingShape(style);
+      // In the middle of the first course above its bottom.
+      const height = sill + 0.06;
+      const beside = (u: number): Brick[] =>
+        cut.filter(
+          (brick) =>
+            brick.min[1] < height &&
+            brick.max[1] > height &&
+            brick.min[2] < tileStart(1) + u &&
+            brick.max[2] > tileStart(1) + u,
         );
-        expect(brick.min[1]).toBeGreaterThan(doorOpening(DOOR_ARCH, u));
+      expect(beside(left - 0.02)).toHaveLength(1);
+      expect(beside(right + 0.02)).toHaveLength(1);
+      expect(beside(0.5)).toHaveLength(0);
+    }
+  });
+
+  it('builds each opening of stones of its own, some of them turned', () => {
+    const stonesOf = (style: number, barred: boolean): Brick[] =>
+      around(style, barred).filter(
+        (brick) => brick.material !== MATERIAL_BRICK,
+      );
+    const arch = stonesOf(DOOR_ARCH, false);
+    expect(arch.length).toBeGreaterThan(10);
+    expect(arch.every((stone) => stone.material === MATERIAL_STONE)).toBe(true);
+    // Wedges, each turned a little more than the last, with one upright
+    // at the top.
+    expect(new Set(arch.map((stone) => stone.turn.toFixed(3))).size).toBe(
+      arch.length,
+    );
+    expect(arch.every((stone) => stone.taper > 0)).toBe(true);
+    expect(arch.some((stone) => Math.abs(stone.turn) < 1e-9)).toBe(true);
+    // A lintel on two corner stones.
+    const square = stonesOf(DOOR_SQUARE, false);
+    expect(square).toHaveLength(3);
+    expect(square.every((stone) => stone.turn === 0)).toBe(true);
+    // A beam and two braces that lean opposite ways.
+    const timber = stonesOf(DOOR_TIMBER, false);
+    expect(timber.map((stone) => stone.material)).toEqual([
+      MATERIAL_TIMBER,
+      MATERIAL_TIMBER,
+      MATERIAL_TIMBER,
+    ]);
+    expect(timber[1].turn).toBeCloseTo(-timber[2].turn);
+    expect(timber[1].turn).not.toBe(0);
+    // A lintel and a sill.
+    expect(stonesOf(WINDOW_SQUARE, true)).toHaveLength(2);
+  });
+
+  it('bonds a wall with an opening into the posts at its ends', () => {
+    const found = around(DOOR_SQUARE, false);
+    expect(found.length).toBeGreaterThan(0);
+    const maze = buildMaze(2, 2, corner, { x: 0, y: 1 }, { x: 1, y: 0 });
+    const decor = emptyDecor(maze);
+    decor.doors[decorIndex(maze, 0, 0, East)] = DOOR_SQUARE;
+    const { bricks, phases } = layBricks(maze, buildTileMap(maze), decor);
+    const map = buildTileMap(maze);
+    expect(phases[1 * map.width + 2]).toBeGreaterThanOrEqual(0);
+    // In some courses a brick beside the doorway runs on into the post
+    // at the south end of its wall.
+    let through = 0;
+    for (let course = 0; course < COURSES; course++) {
+      const [brick] = holding(
+        bricks,
+        postMiddle(2),
+        courseMiddle(course),
+        postMiddle(2),
+      );
+      if (brick.axis === ALONG_Z && brick.min[2] < tileStart(2) - 0.01) {
+        through++;
       }
     }
+    expect(through).toBeGreaterThan(0);
   });
 });
 
-describe('doorFrameTop', () => {
-  it('is one frame width above the open part, and beside it', () => {
-    expect(doorFrameTop(DOOR_ARCH, 0.5)).toBeCloseTo(
-      doorOpening(DOOR_ARCH, 0.5) + DOOR_FRAME_WIDTH,
-    );
-    expect(doorFrameTop(DOOR_ARCH, 0.02)).toBeGreaterThan(0.3);
-    expect(doorFrameTop(DOOR_ARCH, 0.02)).toBeLessThan(
-      doorFrameTop(DOOR_ARCH, 0.5),
-    );
+describe('cutBrick', () => {
+  const bottom = 0.625 + MORTAR_WIDTH / 2;
+  const top = 0.75 - MORTAR_WIDTH / 2;
+
+  it('leaves a brick that is clear of the opening whole', () => {
+    expect(cutBrick(WINDOW_SQUARE, 0.01, 0.24, bottom, top)).toEqual([
+      { from: 0.01, to: 0.24, bottom, top },
+    ]);
+  });
+
+  it('cuts a brick off at the side of the open part', () => {
+    const pieces = cutBrick(WINDOW_SQUARE, 0.13, 0.37, bottom, top);
+    expect(pieces).toHaveLength(1);
+    expect(pieces[0].from).toBe(0.13);
+    expect(pieces[0].to).toBeCloseTo(0.25 - MORTAR_WIDTH / 2);
+    expect(cutBrick(WINDOW_SQUARE, 0.3, 0.5, bottom, top)).toEqual([]);
+  });
+
+  it('leaves the upper part of a brick over the side of an arch', () => {
+    // Beside the round arch of a doorway, the ring rises under the brick.
+    const pieces = cutBrick(DOOR_ARCH, 0.01, 0.24, bottom, top);
+    expect(pieces.length).toBeGreaterThan(0);
+    expect(pieces[0].from).toBe(0.01);
+    expect(pieces[pieces.length - 1].to).toBeLessThan(0.2);
+    for (const piece of pieces) {
+      expect(piece.top).toBe(top);
+      expect(piece.bottom).toBeGreaterThanOrEqual(bottom);
+      for (const u of [piece.from, piece.to]) {
+        for (const [, high] of openingBlocked(DOOR_ARCH, u)) {
+          expect(piece.bottom).toBeGreaterThan(high);
+        }
+      }
+    }
   });
 });
 
