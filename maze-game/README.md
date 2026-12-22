@@ -43,7 +43,8 @@ Features:
 - A stairway takes up two cells on both floors, between a landing on each.
   The floor between is one course of bricks thick, so there are nine steps,
   each of long bricks of the color of the floor that take the color of the
-  trail once walked. Its walls are solid, and the way in has a doorway on
+  trail once walked. The floor tiles, the steps and the ceiling are mottled
+  and grainy like the wall bricks, and each tile has its own shade. Its walls are solid, and the way in has a doorway on
   both floors: at the foot of the stairs always a tall arch, for headroom. More
   moss grows on the lower floor, about twice as much.
 - Seeded mazes: the URL is updated to `?size=N&seed=...`, so a maze can be
