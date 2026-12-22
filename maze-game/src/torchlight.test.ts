@@ -5,6 +5,7 @@ import {
   fireNoise,
   mossPulse,
   torchBrightness,
+  TORCH_PEAK,
   torchFlicker,
   torchLightFor,
   TORCH_SWAY,
@@ -82,6 +83,58 @@ describe('torchBrightness', () => {
     expect(torchBrightness(torch, distance, 0.9)).toBeLessThan(
       torchBrightness(torch, distance, 1),
     );
+  });
+
+  it('goes past full brightness close to a strong torch, up to the peak', () => {
+    const torch = torchLightFor(TORCH_MAX);
+    expect(torchBrightness(torch, PERIOD)).toBeCloseTo(1.4, 1);
+    expect(torchBrightness(torch, OWN_WALL)).toBeGreaterThan(1.4);
+    expect(torchBrightness(torch, 0.01)).toBeLessThanOrEqual(TORCH_PEAK);
+  });
+
+  it('passes full brightness without a kink', () => {
+    const torch = torchLightFor(TORCH_MAX);
+    const full = Math.sqrt(torch.intensity);
+    const STEP = 0.001;
+    const before =
+      torchBrightness(torch, full + STEP) - torchBrightness(torch, full);
+    const after =
+      torchBrightness(torch, full) - torchBrightness(torch, full - STEP);
+    expect(torchBrightness(torch, full)).toBeCloseTo(1, 10);
+    expect(after / before).toBeCloseTo(1, 1);
+  });
+
+  it('gets brighter all the way to the torch', () => {
+    const torch = torchLightFor(TORCH_MAX);
+    let previous = 0;
+    for (let distance = torch.reach; distance > 0.05; distance -= 0.05) {
+      const light = torchBrightness(torch, distance);
+      expect(light).toBeGreaterThanOrEqual(previous);
+      previous = light;
+    }
+  });
+
+  it('flickers in step with its brightness, so the fog stays in place', () => {
+    const torch = torchLightFor(TORCH_MAX);
+    // Where the fog sets in the light is steep; the flicker must not
+    // move that edge, which would make the far end flicker the most.
+    for (const share of [0.5, 0.75, 0.9, 0.99]) {
+      const distance = torch.reach * share;
+      expect(torchBrightness(torch, distance, 0.9)).toBeCloseTo(
+        0.9 * torchBrightness(torch, distance),
+        10,
+      );
+    }
+  });
+
+  it('flickers a little less on surfaces lit past full brightness', () => {
+    const torch = torchLightFor(TORCH_MAX);
+    const swing = (distance: number): number =>
+      1 -
+      torchBrightness(torch, distance, 0.9) / torchBrightness(torch, distance);
+    expect(swing(OWN_WALL)).toBeLessThan(swing(PERIOD * 2));
+    expect(swing(PERIOD * 2)).toBeLessThan(swing(PERIOD * 5));
+    expect(swing(OWN_WALL)).toBeGreaterThan(0.05);
   });
 });
 

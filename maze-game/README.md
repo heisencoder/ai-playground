@@ -94,6 +94,11 @@ Features:
   of each wall.
 - Every light fades with the square of the distance, and a black fog
   swallows it once it is down to about a tenth of full brightness.
+- Close to a strong torch the light goes past full brightness, up to one
+  and a half times, so the walls near you are brighter than those a few
+  cells on. Colors lit that brightly fade toward white without changing
+  hue. The flicker of your torch shows at every distance, a little less
+  on the brightest surfaces, and does not move the edge of the fog.
 - An automap that draws what you have seen: the corridor ahead as far as the
   torch reaches, the sides of each of those cells, and one cell into each
   side passage. Only walls whose faces have been in view are drawn. Cells

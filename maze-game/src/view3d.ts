@@ -224,6 +224,7 @@ export class MazeView {
     uEye: { value: new Vector3() },
     uTorchPosition: { value: new Vector3() },
     uTorchIntensity: { value: 0 },
+    uTorchFlicker: { value: 1 },
     uPulse: { value: new Vector2(1, 1) },
     uPortalX: { value: 0 },
   };
@@ -507,7 +508,8 @@ export class MazeView {
       plain.visible = !near;
     }
     this.lighting.uTorchPosition.value.set(player.x, height, player.y);
-    this.lighting.uTorchIntensity.value = torch.intensity * torchFlicker(time);
+    this.lighting.uTorchIntensity.value = torch.intensity;
+    this.lighting.uTorchFlicker.value = torchFlicker(time);
     this.lighting.uPulse.value.set(wallTorchFlicker(time), mossPulse(time));
     this.time.value = time;
     this.torchSway.value.set(...torchSway(time, PLAYER_SWAY_PHASE));

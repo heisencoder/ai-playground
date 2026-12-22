@@ -22,16 +22,58 @@ export function torchLightFor(range: number): TorchLight {
   return { reach, intensity: intensityFor(reach) };
 }
 
+/** The brightest the torch makes a surface, as a multiple of full light. */
+export const TORCH_PEAK = 1.5;
 /**
- * Torch light (0..1) on a surface facing the torch at a `distance` from
- * the player. The shaders work out the same per pixel.
+ * How slowly the light above full approaches the peak: lower takes
+ * longer. 0.4 puts a wall one cell from a full torch at about 1.4.
+ */
+export const TORCH_SHOULDER = 0.4;
+/** Share of the flicker left on a surface lit at the peak. */
+export const PEAK_FLICKER = 2 / 3;
+
+/**
+ * Squeezes inverse-square light above 1 into 1..TORCH_PEAK, leaving
+ * the light and its slope unchanged at 1. Light up to 1 stays as it is.
+ */
+export function overbright(light: number): number {
+  if (light <= 1) {
+    return light;
+  }
+  const room = TORCH_PEAK - 1;
+  const eased = Math.pow(
+    1 + (light - 1) / (room * TORCH_SHOULDER),
+    -TORCH_SHOULDER,
+  );
+  return 1 + room * (1 - eased);
+}
+
+/**
+ * What the flicker leaves of a steady brightness. The flicker scales
+ * the brightness and not the strength of the torch, so the fog stays
+ * where it is; surfaces lit above 1 flicker a little less.
+ */
+export function flickered(steady: number, flicker: number): number {
+  const over = Math.min(1, Math.max(0, (steady - 1) / (TORCH_PEAK - 1)));
+  const share = 1 - (1 - PEAK_FLICKER) * over;
+  return steady * (1 - (1 - flicker) * share);
+}
+
+/**
+ * Torch light (0..TORCH_PEAK) on a surface facing the torch at a
+ * `distance` from the player. The shaders work out the same per pixel.
  */
 export function torchBrightness(
   torch: TorchLight,
   distance: number,
   flicker = 1,
 ): number {
-  return lightLevel(torch.intensity * flicker, distance * distance);
+  const squared = Math.max(distance * distance, 1e-6);
+  const steady =
+    torch.intensity > squared
+      ? overbright(torch.intensity / squared)
+      : lightLevel(torch.intensity, squared);
+  return flickered(steady, flicker);
 }
 
 export function torchFlicker(time: number): number {
