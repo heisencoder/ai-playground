@@ -640,7 +640,8 @@ describe('buildCobwebGeometry', () => {
   });
 
   it('builds a web for every cobweb of a generated maze', () => {
-    const { maze, decor } = createGame({ width: 16, height: 16, seed: 'web' });
+    const { maze, decor } = createGame({ width: 16, height: 16, seed: 'web' })
+      .floors[0];
     const webs = cobwebsOf(maze, decor);
     expect(webs.length).toBeGreaterThan(0);
     const geometry = buildCobwebGeometry(maze, decor);

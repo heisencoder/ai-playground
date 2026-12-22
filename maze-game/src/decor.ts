@@ -9,6 +9,7 @@ import {
   East,
   hasWall,
   inBounds,
+  isShaft,
   North,
   opposite,
   rotate,
@@ -250,11 +251,30 @@ function placeDoors(maze: Maze, rng: Rng, doors: Uint8Array): number {
   for (let y = 0; y < maze.height; y++) {
     for (let x = 0; x < maze.width; x++) {
       for (const dir of [East, South] as const) {
+        const nx = x + DX[dir];
+        const ny = y + DY[dir];
+        // The way into a stairway always has a doorway, and there is none
+        // between the two cells of one.
+        const stairs =
+          inBounds(maze, nx, ny) &&
+          !hasWall(maze, x, y, dir) &&
+          (isShaft(maze, x, y) ? 1 : 0) + (isShaft(maze, nx, ny) ? 1 : 0);
+        if (stairs === 2) {
+          continue;
+        }
+        if (stairs === 1) {
+          const cells: number[] = [];
+          forNeighborhood(maze, x, y, (cell) => cells.push(cell));
+          forNeighborhood(maze, nx, ny, (cell) => cells.push(cell));
+          const style =
+            pickUnused(rng, DOOR_STYLES, doors, cells) ?? DOOR_STYLES[0];
+          doors[decorIndex(maze, x, y, dir)] = style;
+          doors[decorIndex(maze, nx, ny, opposite(dir))] = style;
+          continue;
+        }
         if (!doorwayFits(maze, x, y, dir) || rng() >= DOOR_CHANCE) {
           continue;
         }
-        const nx = x + DX[dir];
-        const ny = y + DY[dir];
         // No two doorways of one style in the same or neighboring cells,
         // counted from both cells the doorway joins.
         const cells: number[] = [];
@@ -340,6 +360,10 @@ function placeGrilles(
         }
         const back = opposite(dir);
         const roll = rng();
+        // The walls of a stairway are solid.
+        if (isShaft(maze, x, y) || isShaft(maze, nx, ny)) {
+          continue;
+        }
         if (!free(x, y, dir) || !free(nx, ny, back)) {
           continue;
         }
@@ -382,13 +406,16 @@ const PATTERNS: Readonly<Record<DecalCategory, readonly number[]>> = {
  * ends. No pattern or doorway style is used twice in the same cell or in
  * cells next to each other, diagonally included. Barred openings go in
  * walls through which one of the `gems` (cell indices), a wall torch or
- * glowing moss can be seen.
+ * glowing moss can be seen. `mossFactor` scales how much moss of both
+ * kinds grows. In a stairway (see Maze.shaft) the walls are left bare and
+ * whole, and the way in always has a doorway.
  */
 export function placeDecor(
   maze: Maze,
   rng: Rng,
   wallTorches: readonly WallTorch[] = [],
   gems: ReadonlySet<number> = new Set(),
+  mossFactor = 1,
 ): Decor {
   const decor = emptyDecor(maze);
   const glowMoss: WallSpot[] = [];
@@ -401,9 +428,11 @@ export function placeDecor(
     // 0 at the north edge of the board, 1 at the south edge.
     const south = maze.height > 1 ? y / (maze.height - 1) : 0;
     const glowChance =
-      GLOW_CHANCE_NORTH + (GLOW_CHANCE_SOUTH - GLOW_CHANCE_NORTH) * south;
+      (GLOW_CHANCE_NORTH + (GLOW_CHANCE_SOUTH - GLOW_CHANCE_NORTH) * south) *
+      mossFactor;
     const mossChance =
-      MOSS_CHANCE_NORTH + (MOSS_CHANCE_SOUTH - MOSS_CHANCE_NORTH) * south;
+      (MOSS_CHANCE_NORTH + (MOSS_CHANCE_SOUTH - MOSS_CHANCE_NORTH) * south) *
+      mossFactor;
     for (let x = 0; x < maze.width; x++) {
       const cells: number[] = [];
       forNeighborhood(maze, x, y, (cell) => cells.push(cell));
@@ -415,7 +444,8 @@ export function placeDecor(
         const hasTorch = wallTorches.some(
           (torch) => torch.x === x && torch.y === y && torch.dir === dir,
         );
-        if (isExit || hasTorch) {
+        // Nothing grows or hangs on the walls of a stairway.
+        if (isExit || hasTorch || isShaft(maze, x, y)) {
           continue;
         }
         let flip = rng() < 0.5 ? DECAL_FLIP : 0;

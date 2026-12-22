@@ -31,7 +31,7 @@ describe('history recording', () => {
 
   it('starts with the starting pose', () => {
     const state = createGameFromMaze(config, maze, new Set());
-    expect(state.history).toEqual([{ x: 0, y: 0, dir: North }]);
+    expect(state.history).toMatchObject([{ x: 0, y: 0, dir: North }]);
   });
 
   it('records moves and turns but not bumps or the escape itself', () => {
@@ -43,7 +43,7 @@ describe('history recording', () => {
     step(state, 'forward');
     step(state, 'turnLeft');
     expect(step(state, 'forward')?.kind).toBe('escape');
-    expect(state.history).toEqual([
+    expect(state.history).toMatchObject([
       { x: 0, y: 0, dir: North },
       { x: 0, y: 0, dir: East },
       { x: 1, y: 0, dir: East },
@@ -58,8 +58,16 @@ describe('buildReplayPath', () => {
   it('places each pose at its cell center', () => {
     const points = buildReplayPath(HISTORY, false);
     expect(points).toHaveLength(HISTORY.length);
-    expect(points[0]).toEqual({ x: 0.5, y: 1.5, angle: directionAngle(North) });
-    expect(points[2]).toEqual({ x: 1.5, y: 1.5, angle: directionAngle(East) });
+    expect(points[0]).toMatchObject({
+      x: 0.5,
+      y: 1.5,
+      angle: directionAngle(North),
+    });
+    expect(points[2]).toMatchObject({
+      x: 1.5,
+      y: 1.5,
+      angle: directionAngle(East),
+    });
     expect(replayLength(points)).toBe(4);
   });
 
@@ -74,7 +82,7 @@ describe('buildReplayPath', () => {
   it('handles an empty history', () => {
     expect(buildReplayPath([], true)).toEqual([]);
     expect(replayLength([])).toBe(0);
-    expect(sampleReplay([], 3)).toEqual({ x: 0, y: 0, angle: 0 });
+    expect(sampleReplay([], 3)).toMatchObject({ x: 0, y: 0, angle: 0 });
   });
 });
 

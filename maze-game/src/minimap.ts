@@ -1,11 +1,13 @@
 import { cameraFocus, type CameraPose } from './camera';
-import type { GameState } from './game';
+import { STAIR_CELLS, stairCell } from './floors';
+import { currentFloor, floorOf, type GameState } from './game';
 import { cellIndex, DIRECTIONS, DX, DY, hasWall, North } from './maze';
 import {
   drawArrow,
   drawDot,
   MAP_COLORS,
   strokeBarredWall,
+  strokeStairs,
   strokeWall,
 } from './mapdraw';
 import { isBarred, isEdgeSeen } from './visibility';
@@ -21,64 +23,73 @@ const MOSS_RADIUS = 0.1;
 const TORCH_OFFSET = 0.32;
 const MOSS_OFFSET = 0.38;
 
+const LABEL_PX = 14;
+const LABEL_COLOR = 'rgba(232, 228, 220, 0.75)';
+const LABEL_HERE = '#ffc45a';
+/** Gap around and between the floors of the full-screen map. */
+const FULL_MARGIN = 28;
+const FLOOR_NAMES = ['Upper floor', 'Lower floor'];
+
 /**
- * Draws what the player has seen: floors of seen cells (brighter where they
- * have walked), walls whose faces have been in view (those with barred
- * openings as a gap with dots across it), and the gems, wall torches and
- * glowing moss that have been in view, whether or not the floor of their
- * cell has.
+ * Draws what the player has seen of one floor, `scale` pixels to the
+ * cell: floors of seen cells (brighter where they have walked), walls
+ * whose faces have been in view (those with barred openings as a gap with
+ * dots across it), stairways, and the gems, wall torches and glowing moss
+ * that have been in view, whether or not the floor of their cell has.
+ * With a camera, the player's marker as well.
  */
-export function drawMinimap(
+export function drawFloorMap(
   ctx: CanvasRenderingContext2D,
   state: GameState,
-  camera: CameraPose,
-  sizePx: number,
+  floor: number,
+  scale: number,
+  camera: CameraPose | null,
 ): void {
-  const { maze } = state;
-  const scale = (sizePx - PADDING * 2) / Math.max(maze.width, maze.height);
-  ctx.clearRect(0, 0, sizePx, sizePx);
-  ctx.fillStyle = MAP_COLORS.background;
-  ctx.fillRect(0, 0, sizePx, sizePx);
-  ctx.save();
-  ctx.translate(
-    (sizePx - maze.width * scale) / 2,
-    (sizePx - maze.height * scale) / 2,
-  );
+  const { maze, seen, visited, gems, decor, wallTorches } = state.floors[floor];
   ctx.lineWidth = Math.max(1, scale * 0.12);
   ctx.lineCap = 'round';
 
   for (let y = 0; y < maze.height; y++) {
     for (let x = 0; x < maze.width; x++) {
       const index = cellIndex(maze, x, y);
-      const floorSeen = state.seen.cells[index] !== 0;
+      const floorSeen = seen.cells[index] !== 0;
       if (floorSeen) {
-        ctx.fillStyle = state.visited[index] !== 0 ? FLOOR_VISITED : FLOOR_SEEN;
+        ctx.fillStyle = visited[index] !== 0 ? FLOOR_VISITED : FLOOR_SEEN;
         ctx.fillRect(x * scale, y * scale, scale, scale);
       }
       for (const dir of DIRECTIONS) {
-        if (
-          !hasWall(maze, x, y, dir) ||
-          !isEdgeSeen(maze, state.seen, x, y, dir)
-        ) {
+        if (!hasWall(maze, x, y, dir) || !isEdgeSeen(maze, seen, x, y, dir)) {
           continue;
         }
         const isExit = x === maze.exit.x && y === maze.exit.y && dir === North;
         ctx.strokeStyle = isExit ? MAP_COLORS.exit : MAP_COLORS.wall;
-        if (isBarred(maze, state.decor.grilles, x, y, dir)) {
+        if (isBarred(maze, decor.grilles, x, y, dir)) {
           strokeBarredWall(ctx, x, y, dir, scale);
         } else {
           strokeWall(ctx, x, y, dir, scale);
         }
       }
-      if (state.seen.features[index] !== 0 && state.gems.has(index)) {
+      if (seen.features[index] !== 0 && gems.has(index)) {
         ctx.fillStyle = MAP_COLORS.gem;
         drawDot(ctx, x + 0.5, y + 0.5, GEM_RADIUS, scale);
       }
     }
   }
+  ctx.strokeStyle = MAP_COLORS.stairs;
+  ctx.lineWidth = Math.max(1, scale * 0.07);
+  for (const stair of state.stairs) {
+    // Shown once any of it has been seen from this floor.
+    const known = [1, STAIR_CELLS].some((step) => {
+      const cell = stairCell(stair, step);
+      return seen.cells[cellIndex(maze, cell.x, cell.y)] !== 0;
+    });
+    if (known) {
+      strokeStairs(ctx, stair, scale);
+    }
+  }
   ctx.fillStyle = MAP_COLORS.glowMoss;
-  for (const moss of state.decor.glowMoss) {
-    if (state.seen.features[cellIndex(maze, moss.x, moss.y)] !== 0) {
+  for (const moss of decor.glowMoss) {
+    if (seen.features[cellIndex(maze, moss.x, moss.y)] !== 0) {
       drawDot(
         ctx,
         moss.x + 0.5 + DX[moss.dir] * MOSS_OFFSET,
@@ -89,8 +100,8 @@ export function drawMinimap(
     }
   }
   ctx.fillStyle = MAP_COLORS.torch;
-  for (const torch of state.wallTorches) {
-    if (state.seen.features[cellIndex(maze, torch.x, torch.y)] !== 0) {
+  for (const torch of wallTorches) {
+    if (seen.features[cellIndex(maze, torch.x, torch.y)] !== 0) {
       drawDot(
         ctx,
         torch.x + 0.5 + DX[torch.dir] * TORCH_OFFSET,
@@ -100,13 +111,107 @@ export function drawMinimap(
       );
     }
   }
-  const focus = cameraFocus(camera);
-  drawArrow(
-    ctx,
-    worldToCell(focus.x),
-    worldToCell(focus.y),
-    camera.angle,
-    scale,
+  if (camera !== null) {
+    const focus = cameraFocus(camera);
+    drawArrow(
+      ctx,
+      worldToCell(focus.x),
+      worldToCell(focus.y),
+      camera.angle,
+      scale,
+    );
+  }
+}
+
+/** Draws the floor the player is on. */
+export function drawMinimap(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+  camera: CameraPose,
+  sizePx: number,
+): void {
+  const { maze } = currentFloor(state);
+  const scale = (sizePx - PADDING * 2) / Math.max(maze.width, maze.height);
+  ctx.clearRect(0, 0, sizePx, sizePx);
+  ctx.fillStyle = MAP_COLORS.background;
+  ctx.fillRect(0, 0, sizePx, sizePx);
+  ctx.save();
+  ctx.translate(
+    (sizePx - maze.width * scale) / 2,
+    (sizePx - maze.height * scale) / 2,
   );
+  drawFloorMap(ctx, state, floorOf(state.pose), scale, camera);
   ctx.restore();
+}
+
+/** Where each floor goes on a full-screen map of the given size. */
+export function fullMapLayout(
+  widthPx: number,
+  heightPx: number,
+  floors: number,
+  columns: number,
+  rows: number,
+): { scale: number; origins: { x: number; y: number }[] } {
+  // Side by side on a wide screen, one above the other on a tall one.
+  const wide = widthPx >= heightPx;
+  const across = wide ? floors : 1;
+  const down = wide ? 1 : floors;
+  const slotWidth = (widthPx - FULL_MARGIN * (across + 1)) / across;
+  const slotHeight = (heightPx - FULL_MARGIN * (down + 1)) / down;
+  const scale = Math.max(1, Math.min(slotWidth / columns, slotHeight / rows));
+  const origins = [];
+  for (let floor = 0; floor < floors; floor++) {
+    const column = wide ? floor : 0;
+    const row = wide ? 0 : floor;
+    origins.push({
+      x:
+        FULL_MARGIN +
+        column * (slotWidth + FULL_MARGIN) +
+        (slotWidth - columns * scale) / 2,
+      y:
+        FULL_MARGIN +
+        row * (slotHeight + FULL_MARGIN) +
+        (slotHeight - rows * scale) / 2,
+    });
+  }
+  return { scale, origins };
+}
+
+/** Draws every floor, over the whole screen. */
+export function drawFullMap(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+  camera: CameraPose,
+  widthPx: number,
+  heightPx: number,
+): void {
+  const { maze } = currentFloor(state);
+  const here = floorOf(state.pose);
+  const { scale, origins } = fullMapLayout(
+    widthPx,
+    heightPx,
+    state.floors.length,
+    maze.width,
+    maze.height,
+  );
+  ctx.clearRect(0, 0, widthPx, heightPx);
+  ctx.fillStyle = MAP_COLORS.background;
+  ctx.fillRect(0, 0, widthPx, heightPx);
+  origins.forEach((origin, floor) => {
+    ctx.save();
+    ctx.translate(origin.x, origin.y);
+    if (state.floors.length > 1) {
+      ctx.fillStyle = floor === here ? LABEL_HERE : LABEL_COLOR;
+      ctx.font = `${LABEL_PX}px system-ui, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      ctx.fillText(
+        FLOOR_NAMES[floor] ?? `Floor ${floor + 1}`,
+        (maze.width * scale) / 2,
+        maze.height * scale + 6,
+      );
+    }
+    drawFloorMap(ctx, state, floor, scale, floor === here ? camera : null);
+    ctx.restore();
+  });
 }

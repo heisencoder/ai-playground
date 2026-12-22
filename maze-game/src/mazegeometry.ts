@@ -22,6 +22,7 @@ import {
   openingShape,
   openingTop,
 } from './doorframe';
+import { FLOOR_DROP, stairRun, type Stairway } from './floors';
 import { DX, DY, East, North, South, West, type Maze } from './maze';
 import type { Rgb } from './palette';
 import {
@@ -676,25 +677,155 @@ export function buildBrickGeometries(
   return geometries;
 }
 
-/** A horizontal sheet over the whole maze: the floor or the ceiling. */
+/**
+ * The floor or the ceiling: one flat sheet over the whole maze at a
+ * height, with a gap over each of the `stairs`, which pass through it.
+ */
 export function buildSlabGeometry(
   map: TileMap,
   height: number,
   facingUp: boolean,
+  stairs: readonly Stairway[] = [],
 ): BufferGeometry {
   const builder = new MeshBuilder();
   const width = tileStart(map.width);
   const depth = tileStart(map.height);
-  builder.quad(
-    [
-      [0, height, 0],
-      [width, height, 0],
-      [width, height, depth],
-      [0, height, depth],
-    ],
-    [0, facingUp ? 1 : -1, 0],
+  const gaps = stairs.map((stair) => stairBounds(stair));
+  // In strips between the edges of the gaps, each cut where a gap is.
+  const edges = [0, depth, ...gaps.flatMap((gap) => [gap.z0, gap.z1])].sort(
+    (a, b) => a - b,
   );
+  for (let i = 1; i < edges.length; i++) {
+    const z0 = edges[i - 1];
+    const z1 = edges[i];
+    if (z1 <= z0) {
+      continue;
+    }
+    const middle = (z0 + z1) / 2;
+    const cuts = gaps
+      .filter((gap) => gap.z0 < middle && middle < gap.z1)
+      .sort((a, b) => a.x0 - b.x0);
+    let x0 = 0;
+    for (const end of [...cuts.map((gap) => gap), null]) {
+      const x1 = end === null ? width : end.x0;
+      if (x1 > x0) {
+        builder.quad(
+          [
+            [x0, height, z0],
+            [x1, height, z0],
+            [x1, height, z1],
+            [x0, height, z1],
+          ],
+          [0, facingUp ? 1 : -1, 0],
+        );
+      }
+      x0 = end === null ? width : end.x1;
+    }
+  }
   return builder.build();
+}
+
+/** The part of the map that the sloping part of a stairway covers. */
+function stairBounds(stair: Stairway): {
+  x0: number;
+  x1: number;
+  z0: number;
+  z1: number;
+} {
+  const run = stairRun(stair);
+  const endX = run.x + run.dx * run.length;
+  const endZ = run.y + run.dy * run.length;
+  // A little way into the walls beside it, whose faces are uneven.
+  const halfX = Math.abs(run.dy) * (CELL_SIZE / 2 + SLAB_GAP_MARGIN);
+  const halfZ = Math.abs(run.dx) * (CELL_SIZE / 2 + SLAB_GAP_MARGIN);
+  return {
+    x0: Math.min(run.x, endX) - halfX,
+    x1: Math.max(run.x, endX) + halfX,
+    z0: Math.min(run.y, endZ) - halfZ,
+    z1: Math.max(run.y, endZ) + halfZ,
+  };
+}
+
+/** How far the gap for a stairway reaches into the walls beside it. */
+const SLAB_GAP_MARGIN = WALL_THICKNESS / 2;
+
+/** Width of the dark front edge of each step. */
+const STEP_EDGE = 0.03;
+
+/** Steps in a stairway. */
+export const STAIR_STEPS = 8;
+
+/**
+ * The steps of the stairways and the sloping ceilings over them, in the
+ * coordinates of the lower floor: the upper floor is at FLOOR_DROP.
+ */
+export function buildStairGeometries(stairs: readonly Stairway[]): {
+  steps: BufferGeometry;
+  risers: BufferGeometry;
+  ceilings: BufferGeometry;
+} {
+  const steps = new MeshBuilder();
+  const risers = new MeshBuilder();
+  const ceilings = new MeshBuilder();
+  for (const stair of stairs) {
+    const run = stairRun(stair);
+    // Across the stairs, to the left of the way down.
+    const sideX = (run.dy * CELL_SIZE) / 2;
+    const sideZ = (-run.dx * CELL_SIZE) / 2;
+    const at = (along: number, side: number, y: number): Vec3 => [
+      run.x + run.dx * along + sideX * side,
+      y,
+      run.y + run.dy * along + sideZ * side,
+    ];
+    const tread = run.length / STAIR_STEPS;
+    const rise = FLOOR_DROP / STAIR_STEPS;
+    for (let step = 0; step < STAIR_STEPS; step++) {
+      const y = FLOOR_DROP - step * rise;
+      const from = step * tread;
+      const to = from + tread;
+      const edge = to - STEP_EDGE;
+      steps.quad(
+        [at(from, -1, y), at(from, 1, y), at(edge, 1, y), at(edge, -1, y)],
+        [0, 1, 0],
+      );
+      // The front edge of the step is as dark as its riser, so that the
+      // steps show from above too.
+      risers.quad(
+        [at(edge, -1, y), at(edge, 1, y), at(to, 1, y), at(to, -1, y)],
+        [0, 1, 0],
+      );
+      // The riser at its lower edge, facing down the stairs.
+      risers.quad(
+        [
+          at(to, -1, y),
+          at(to, 1, y),
+          at(to, 1, y - rise),
+          at(to, -1, y - rise),
+        ],
+        [run.dx, 0, run.dy],
+      );
+    }
+    const slope = Math.hypot(run.length, FLOOR_DROP);
+    const top = FLOOR_DROP + WALL_HEIGHT;
+    ceilings.quad(
+      [
+        at(0, -1, top),
+        at(0, 1, top),
+        at(run.length, 1, WALL_HEIGHT),
+        at(run.length, -1, WALL_HEIGHT),
+      ],
+      [
+        (-run.dx * FLOOR_DROP) / slope,
+        -run.length / slope,
+        (-run.dy * FLOOR_DROP) / slope,
+      ],
+    );
+  }
+  return {
+    steps: steps.build(),
+    risers: risers.build(),
+    ceilings: ceilings.build(),
+  };
 }
 
 /** How far the exit portal is set back into its door frame. */

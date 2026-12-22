@@ -26,10 +26,34 @@ export interface Maze {
   readonly height: number;
   /** Per-cell bitmask; bit `1 << direction` is set when that side is walled. */
   readonly walls: Uint8Array;
-  /** Starting cell, always on the bottom row. */
+  /**
+   * Starting cell, always on the bottom row; NOWHERE on a floor the player
+   * does not start on.
+   */
   readonly start: Cell;
-  /** Exit cell, always on the top row. The way out is through its north side. */
+  /**
+   * Exit cell, always on the top row. The way out is through its north
+   * side. NOWHERE on a floor without the exit.
+   */
   readonly exit: Cell;
+  /**
+   * 1 for every cell that is part of a stairway (see floors.ts): a
+   * corridor of two such cells, with nothing in it but the stairs.
+   */
+  readonly shaft?: Uint8Array;
+}
+
+/** Where the start or the exit is on a floor that does not have it. */
+export const NOWHERE: Cell = { x: -1, y: -1 };
+
+/** Whether a start or an exit is on its board. */
+export function isPlaced(cell: Cell): boolean {
+  return cell.x >= 0 && cell.y >= 0;
+}
+
+/** Whether a cell is part of a stairway. */
+export function isShaft(maze: Maze, x: number, y: number): boolean {
+  return maze.shaft !== undefined && maze.shaft[y * maze.width + x] !== 0;
 }
 
 export function opposite(dir: Direction): Direction {

@@ -51,15 +51,19 @@ describe('query string', () => {
     expect(readQuery('?size=12&seed=hello')).toEqual({
       size: 12,
       seed: 'hello',
+      floors: 2,
     });
-    expect(readQuery('')).toEqual({ size: 10, seed: null });
+    expect(readQuery('')).toEqual({ size: 10, seed: null, floors: 2 });
+    expect(readQuery('?floors=1').floors).toBe(1);
   });
 
   it('round-trips through buildQuery', () => {
     expect(readQuery(buildQuery(8, 'a b&c'))).toEqual({
       size: 8,
       seed: 'a b&c',
+      floors: 2,
     });
+    expect(readQuery(buildQuery(8, 'x', 1)).floors).toBe(1);
   });
 
   it('trims and limits seeds', () => {

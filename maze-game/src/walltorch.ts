@@ -4,6 +4,8 @@ import {
   DY,
   hasWall,
   isExitMove,
+  isPlaced,
+  isShaft,
   North,
   opposite,
   rotate,
@@ -43,6 +45,10 @@ export const WALL_TORCH_FLAME_HEIGHT = 0.7;
  * straight-line distance to each.
  */
 export function progressToExit(maze: Maze, x: number, y: number): number {
+  if (!isPlaced(maze.start) || !isPlaced(maze.exit)) {
+    // A floor without one of them: neither near the start nor the exit.
+    return 1 / 2;
+  }
   const fromStart = Math.hypot(x - maze.start.x, y - maze.start.y);
   const toExit = Math.hypot(x - maze.exit.x, y - maze.exit.y);
   return fromStart + toExit === 0 ? 0 : fromStart / (fromStart + toExit);
@@ -90,6 +96,9 @@ interface Candidate extends WallTorch {
  * the wall behind, where its light is seen but the torch is not.
  */
 function startTorch(maze: Maze): WallTorch | null {
+  if (!isPlaced(maze.start)) {
+    return null;
+  }
   const { x, y } = maze.start;
   const sides: Direction[] = [
     North,
@@ -117,7 +126,11 @@ export function placeWallTorches(maze: Maze, rng: Rng): WallTorch[] {
   for (let y = 0; y < maze.height; y++) {
     for (let x = 0; x < maze.width; x++) {
       for (const dir of DIRECTIONS) {
-        if (isExitMove(maze, x, y, dir) || !hasWall(maze, x, y, dir)) {
+        if (
+          isExitMove(maze, x, y, dir) ||
+          !hasWall(maze, x, y, dir) ||
+          isShaft(maze, x, y)
+        ) {
           continue;
         }
         const along = rotate(dir, 1);

@@ -24,7 +24,11 @@
       <div id="info" class="panel"></div>
     </div>
 
-    <canvas id="minimap" aria-label="Map of explored cells"></canvas>
+    <canvas
+      id="minimap"
+      aria-label="Map of explored cells"
+      title="Full-screen map (F)"
+    ></canvas>
 
     <div id="toolbar">
       <button id="btn-map" type="button" title="Toggle map (M)">🗺</button>
@@ -54,12 +58,13 @@
         <h1>Maze Escape</h1>
         <p>
           You start at the south edge. The glowing exit is somewhere along the
-          north wall. Grab the gems on the way out.
+          north wall. Grab the gems on the way out. With two floors, the way out
+          takes at least one stairway.
         </p>
         <p class="keys">
           <kbd>W</kbd>/<kbd>↑</kbd> forward · <kbd>S</kbd>/<kbd>↓</kbd> back ·
           <kbd>A</kbd>/<kbd>←</kbd> <kbd>D</kbd>/<kbd>→</kbd> turn ·
-          <kbd>M</kbd> map · <kbd>Esc</kbd> menu
+          <kbd>M</kbd> map · <kbd>F</kbd> full map · <kbd>Esc</kbd> menu
         </p>
         <label>
           Board size
@@ -74,6 +79,10 @@
             autocomplete="off"
             spellcheck="false"
           />
+        </label>
+        <label class="check">
+          <input id="floors-input" type="checkbox" checked />
+          Two floors
         </label>
         <div class="buttons">
           <button id="btn-start" type="submit" class="primary">

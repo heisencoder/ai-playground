@@ -34,6 +34,7 @@ import {
 } from './decals';
 import type { Decor } from './decor';
 import type { ExitLight } from './exitlight';
+import { FLOOR_DROP, stairsInView, type Stairway } from './floors';
 import { GEM_HEIGHT } from './gemlight';
 import {
   CHANNEL_EXIT,
@@ -46,7 +47,7 @@ import {
   type LightImage,
 } from './lighttexture';
 import type { LightMap } from './lightmap';
-import type { Maze } from './maze';
+import { isPlaced, type Maze } from './maze';
 import { layBricks } from './bricks';
 import {
   buildCobwebGeometry,
@@ -55,6 +56,7 @@ import {
   buildFlameGeometry,
   buildPortalGeometry,
   buildSlabGeometry,
+  buildStairGeometries,
   buildTorchBodyGeometry,
   buildWallGeometry,
   WALL_HEIGHT,
@@ -101,7 +103,8 @@ export interface Level {
   readonly decor: Decor;
   readonly wallTorches: readonly WallTorch[];
   readonly palette: Palette;
-  readonly exitLight: ExitLight;
+  /** Light from the exit portal, on the floor that has it. */
+  readonly exitLight: ExitLight | null;
   readonly torchLight: LightMap;
   readonly mossLight: LightMap;
   /** Light from the gems; replaced with `setGemLight` when one is taken. */
@@ -110,6 +113,8 @@ export interface Level {
 
 /** A cell the player is walking into for the first time. */
 export interface Arrival {
+  /** The floor the cell is on. */
+  readonly floor: number;
   /** Index of the cell. */
   readonly cell: number;
   /** How far its floor has changed to the color of the trail, 0..1. */
@@ -121,9 +126,13 @@ export interface Frame {
   readonly camera: CameraPose;
   /** The cell being entered for the first time, if any. */
   readonly arrival?: Arrival | null;
-  /** Cell indices of gems still in the maze. */
-  readonly gems: ReadonlySet<number>;
-  readonly visited: Uint8Array;
+  /** The floor the player is on. */
+  readonly floor: number;
+  /** For each floor: cell indices of the gems still there, cells walked. */
+  readonly floors: readonly {
+    readonly gems: ReadonlySet<number>;
+    readonly visited: Uint8Array;
+  }[];
   /** How far the player's torch reaches, in cells (may be fractional). */
   readonly torchRange: number;
   /** Seconds since the view started; drives flicker and animation. */
@@ -154,6 +163,8 @@ const FLAME_SWAY_PHASE = 1.7;
 const GEM_RADIUS = 0.13;
 const GEM_STRETCH = 1.4;
 const GEM_BOB = 0.04;
+/** How dark the upright faces of the steps are, next to their tops. */
+const RISER_SHADE = 0.6;
 
 /**
  * Vertical field of view, in degrees, for a screen shape. The horizontal
@@ -203,23 +214,27 @@ function layeredTexture(
   return texture;
 }
 
-/** Draws the first-person view of a maze with WebGL. */
-export class MazeView {
-  private readonly renderer: WebGLRenderer;
-  private readonly scene = new Scene();
-  private readonly camera = new PerspectiveCamera(60, 1, NEAR, FAR);
-  private readonly decals: DataArrayTexture;
-  private readonly cracks: DataArrayTexture;
-  private readonly cobwebs: DataArrayTexture;
-  private readonly decalColors: Vector4[];
-  private readonly decalDraw: number[];
-  private readonly gemGeometry = new OctahedronGeometry(GEM_RADIUS);
-  private readonly gemMaterial: ShaderMaterial;
-  /** Uniforms shared by every lit material. */
-  private readonly lighting = {
-    uLight: { value: null as Texture | null },
-    uLightLow: { value: null as Texture | null },
-    uLightHigh: { value: null as Texture | null },
+/** Uniforms shared by every lit material of one floor. */
+// A type and not an interface, so that it can be passed as uniforms.
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions
+type Lighting = {
+  uLight: IUniform<Texture | null>;
+  uLightLow: IUniform<Texture | null>;
+  uLightHigh: IUniform<Texture | null>;
+  uLightSize: IUniform<Vector2>;
+  uEye: IUniform<Vector3>;
+  uTorchPosition: IUniform<Vector3>;
+  uTorchIntensity: IUniform<number>;
+  uTorchFlicker: IUniform<number>;
+  uPulse: IUniform<Vector2>;
+  uPortalX: IUniform<number>;
+};
+
+function createLighting(): Lighting {
+  return {
+    uLight: { value: null },
+    uLightLow: { value: null },
+    uLightHigh: { value: null },
     uLightSize: { value: new Vector2(1, 1) },
     uEye: { value: new Vector3() },
     uTorchPosition: { value: new Vector3() },
@@ -228,19 +243,46 @@ export class MazeView {
     uPulse: { value: new Vector2(1, 1) },
     uPortalX: { value: 0 },
   };
+}
+
+/**
+ * One floor on show. Each floor is a scene of its own, in which its floor
+ * is at height 0: the camera is moved up or down to draw it in place.
+ */
+interface FloorScene {
+  readonly level: Level;
+  readonly scene: Scene;
+  readonly lighting: Lighting;
+  readonly gemMaterial: ShaderMaterial;
+  readonly gems: Map<number, Mesh>;
+  /** The bricks, in blocks: each in full and as plain boxes. */
+  readonly brickBlocks: { detailed: Mesh; plain: Mesh; sphere: Sphere }[];
+  readonly lightImage: LightImage;
+  readonly lightTextures: DataTexture[];
+  readonly visitedTexture: DataTexture;
+}
+
+/** Draws the first-person view of a maze with WebGL. */
+export class MazeView {
+  private readonly renderer: WebGLRenderer;
+  private readonly camera = new PerspectiveCamera(60, 1, NEAR, FAR);
+  private readonly decals: DataArrayTexture;
+  private readonly cracks: DataArrayTexture;
+  private readonly cobwebs: DataArrayTexture;
+  private readonly decalColors: Vector4[];
+  private readonly decalDraw: number[];
+  private readonly gemGeometry = new OctahedronGeometry(GEM_RADIUS);
   private readonly time = { value: 0 };
   /** Where the flickering has moved the player's torch and the flames. */
   private readonly torchSway = { value: new Vector3() };
   private readonly flameSway = { value: new Vector3() };
-  private readonly gems = new Map<number, Mesh>();
-  /** The bricks, in blocks: each in full and as plain boxes. */
-  private brickBlocks: { detailed: Mesh; plain: Mesh; sphere: Sphere }[] = [];
-  /** Geometries, materials and textures that belong to the current level. */
+  /** The floors of the current maze, from the top down. */
+  private floors: FloorScene[] = [];
+  /** The stairways, drawn in the coordinates of the lower floor. */
+  private readonly stairScene = new Scene();
+  private stairs: readonly Stairway[] = [];
+  /** Geometries, materials and textures that belong to the current maze. */
   private levelResources: { dispose: () => void }[] = [];
-  private level: Level | null = null;
-  private lightImage: LightImage | null = null;
-  private lightTextures: DataTexture[] = [];
-  private visitedTexture: DataTexture | null = null;
 
   /** Throws if the browser cannot provide a WebGL 2 context. */
   constructor(canvas: HTMLCanvasElement) {
@@ -248,6 +290,8 @@ export class MazeView {
     // The shaders work directly in display colors, as the palettes do.
     this.renderer.outputColorSpace = LinearSRGBColorSpace;
     this.renderer.setClearColor(0x000000);
+    // Every floor is drawn into the same picture.
+    this.renderer.autoClear = false;
 
     const decals = createDecals();
     this.decals = layeredTexture(
@@ -283,33 +327,68 @@ export class MazeView {
         ? DECAL_GROWN
         : DECAL_PAINTED;
     });
-
-    this.gemMaterial = new ShaderMaterial({
-      uniforms: this.lighting,
-      vertexShader: GEM_VERTEX,
-      fragmentShader: GEM_FRAGMENT,
-    });
   }
 
-  /** Replaces the maze on show. */
-  setLevel(level: Level): void {
+  /** Replaces the maze on show: its floors from the top down. */
+  setLevel(levels: readonly Level[], stairs: readonly Stairway[] = []): void {
     this.clearLevel();
-    this.level = level;
+    this.stairs = stairs;
+    this.floors = levels.map((level, index) =>
+      this.buildFloor(level, index, levels.length),
+    );
+    const lowest = this.floors.at(-1);
+    if (stairs.length > 0 && lowest !== undefined) {
+      const { palette } = lowest.level;
+      const { steps, risers, ceilings } = buildStairGeometries(stairs);
+      const shaded: Rgb = [
+        palette.floor[0] * RISER_SHADE,
+        palette.floor[1] * RISER_SHADE,
+        palette.floor[2] * RISER_SHADE,
+      ];
+      for (const [geometry, color] of [
+        [steps, palette.floor],
+        [risers, shaded],
+        [ceilings, palette.ceiling],
+      ] as const) {
+        const mesh = new Mesh(
+          this.own(geometry),
+          this.own(
+            new ShaderMaterial({
+              uniforms: {
+                ...lowest.lighting,
+                uColor: { value: colorVector(color) },
+              },
+              vertexShader: SLAB_VERTEX,
+              fragmentShader: SLAB_FRAGMENT,
+            }),
+          ),
+        );
+        mesh.matrixAutoUpdate = false;
+        this.stairScene.add(mesh);
+      }
+    }
+  }
+
+  private buildFloor(level: Level, index: number, count: number): FloorScene {
     const { maze, map, decor, palette, wallTorches } = level;
-    this.lighting.uPortalX.value = cellCenter(maze.exit.x);
+    const scene = new Scene();
+    const lighting = createLighting();
+    const brickBlocks: FloorScene['brickBlocks'] = [];
+    lighting.uPortalX.value = cellCenter(maze.exit.x);
 
     const image = createLightImage(map);
     writeLightChannel(image, CHANNEL_WALL_TORCH, level.torchLight, map);
     writeLightChannel(image, CHANNEL_GEM, level.gemLight, map);
     writeLightChannel(image, CHANNEL_MOSS, level.mossLight, map);
-    writeLightChannel(
-      image,
-      CHANNEL_EXIT,
-      exitLightMap(level.exitLight, image),
-      map,
-    );
-    this.lightImage = image;
-    this.lightTextures = [image.data, image.low, image.high].map((bytes) => {
+    if (level.exitLight !== null) {
+      writeLightChannel(
+        image,
+        CHANNEL_EXIT,
+        exitLightMap(level.exitLight, image),
+        map,
+      );
+    }
+    const lightTextures = [image.data, image.low, image.high].map((bytes) => {
       const texture = new DataTexture(
         bytes,
         image.columns,
@@ -322,11 +401,11 @@ export class MazeView {
       texture.needsUpdate = true;
       return this.own(texture);
     });
-    const [light, low, high] = this.lightTextures;
-    this.lighting.uLight.value = light;
-    this.lighting.uLightLow.value = low;
-    this.lighting.uLightHigh.value = high;
-    this.lighting.uLightSize.value.set(image.worldWidth, image.worldHeight);
+    const [light, low, high] = lightTextures;
+    lighting.uLight.value = light;
+    lighting.uLightLow.value = low;
+    lighting.uLightHigh.value = high;
+    lighting.uLightSize.value.set(image.worldWidth, image.worldHeight);
 
     const directions = new DataTexture(
       buildTorchDirections(level.torchLight, wallTorches),
@@ -354,7 +433,7 @@ export class MazeView {
     visited.magFilter = NearestFilter;
     visited.minFilter = NearestFilter;
     visited.needsUpdate = true;
-    this.visitedTexture = this.own(visited);
+    this.own(visited);
 
     const lit = (
       vertexShader: string,
@@ -364,7 +443,7 @@ export class MazeView {
     ): ShaderMaterial =>
       this.own(
         new ShaderMaterial({
-          uniforms: { ...this.lighting, ...uniforms },
+          uniforms: { ...lighting, ...uniforms },
           vertexShader,
           fragmentShader,
           defines,
@@ -373,7 +452,7 @@ export class MazeView {
     const add = (geometry: BufferGeometry, material: ShaderMaterial): Mesh => {
       const mesh = new Mesh(this.own(geometry), material);
       mesh.matrixAutoUpdate = false;
-      this.scene.add(mesh);
+      scene.add(mesh);
       return mesh;
     };
 
@@ -396,7 +475,7 @@ export class MazeView {
     });
     for (const block of buildBrickGeometries(map, work)) {
       const material = block.whole ? stoneMaterial : brickMaterial;
-      this.brickBlocks.push({
+      brickBlocks.push({
         detailed: add(block.detailed, material),
         plain: add(block.plain, material),
         sphere: block.detailed.boundingSphere ?? new Sphere(),
@@ -408,14 +487,16 @@ export class MazeView {
       uVisited: { value: visited },
       uMazeSize: { value: new Vector2(maze.width, maze.height) },
     });
+    // The stairways pass through the floor of every floor but the lowest,
+    // and through the ceiling of every one but the highest.
     add(
-      buildSlabGeometry(map, 0, true),
+      buildSlabGeometry(map, 0, true, index < count - 1 ? this.stairs : []),
       lit(SLAB_VERTEX, SLAB_FRAGMENT, slabUniforms(palette.floor), {
         FLOOR: '',
       }),
     );
     add(
-      buildSlabGeometry(map, WALL_HEIGHT, false),
+      buildSlabGeometry(map, WALL_HEIGHT, false, index > 0 ? this.stairs : []),
       lit(SLAB_VERTEX, SLAB_FRAGMENT, slabUniforms(palette.ceiling)),
     );
     add(
@@ -426,16 +507,18 @@ export class MazeView {
       buildTorchBodyGeometry(wallTorches),
       lit(SOLID_VERTEX, SOLID_FRAGMENT, {}, { NEAR_CLIP: '' }),
     );
-    add(
-      buildPortalGeometry(maze),
-      this.own(
-        new ShaderMaterial({
-          uniforms: { uTime: this.time },
-          vertexShader: PORTAL_VERTEX,
-          fragmentShader: PORTAL_FRAGMENT,
-        }),
-      ),
-    );
+    if (isPlaced(maze.exit)) {
+      add(
+        buildPortalGeometry(maze),
+        this.own(
+          new ShaderMaterial({
+            uniforms: { uTime: this.time },
+            vertexShader: PORTAL_VERTEX,
+            fragmentShader: PORTAL_FRAGMENT,
+          }),
+        ),
+      );
+    }
     // Drawn after the walls they hang in front of, and blended over them.
     const cobwebs = lit(COBWEB_VERTEX, COBWEB_FRAGMENT, {
       uCobwebs: { value: this.cobwebs },
@@ -464,15 +547,34 @@ export class MazeView {
     // Every corner of a flame is at one point until the shader spreads
     // them out, so the mesh cannot be culled by its bounds.
     flames.frustumCulled = false;
+    const gemMaterial = this.own(
+      new ShaderMaterial({
+        uniforms: lighting,
+        vertexShader: GEM_VERTEX,
+        fragmentShader: GEM_FRAGMENT,
+      }),
+    );
+    return {
+      level,
+      scene,
+      lighting,
+      gemMaterial,
+      gems: new Map(),
+      brickBlocks,
+      lightImage: image,
+      lightTextures,
+      visitedTexture: visited,
+    };
   }
 
-  /** Replaces the light from the gems, after one has been taken. */
-  setGemLight(light: LightMap): void {
-    if (this.level === null || this.lightImage === null) {
+  /** Replaces the light from the gems of a floor, after one was taken. */
+  setGemLight(floor: number, light: LightMap): void {
+    const target = this.floors.at(floor);
+    if (target === undefined) {
       return;
     }
-    writeLightChannel(this.lightImage, CHANNEL_GEM, light, this.level.map);
-    for (const texture of this.lightTextures) {
+    writeLightChannel(target.lightImage, CHANNEL_GEM, light, target.level.map);
+    for (const texture of target.lightTextures) {
       texture.needsUpdate = true;
     }
   }
@@ -489,77 +591,106 @@ export class MazeView {
 
   render(frame: Frame): void {
     const { camera: pose, time } = frame;
-    const height = EYE_HEIGHT + pose.bob * BOB_HEIGHT;
-    this.camera.position.set(pose.x, height, pose.y);
-    this.camera.lookAt(
-      pose.x + Math.cos(pose.angle),
-      height,
-      pose.y + Math.sin(pose.angle),
-    );
-
-    const torch = torchLightFor(frame.torchRange);
     const player = cameraFocus(pose);
-    this.lighting.uEye.value.copy(this.camera.position);
-    for (const { detailed, plain, sphere } of this.brickBlocks) {
-      const near =
-        sphere.center.distanceTo(this.camera.position) - sphere.radius <
-        BRICK_DETAIL_RANGE;
-      detailed.visible = near;
-      plain.visible = !near;
-    }
-    this.lighting.uTorchPosition.value.set(player.x, height, player.y);
-    this.lighting.uTorchIntensity.value = torch.intensity;
-    this.lighting.uTorchFlicker.value = torchFlicker(time);
-    this.lighting.uPulse.value.set(wallTorchFlicker(time), mossPulse(time));
+    const torch = torchLightFor(frame.torchRange);
     this.time.value = time;
     this.torchSway.value.set(...torchSway(time, PLAYER_SWAY_PHASE));
     this.flameSway.value.set(...torchSway(time, FLAME_SWAY_PHASE));
+    this.renderer.clear();
 
-    if (this.visitedTexture !== null) {
-      const texels = this.visitedTexture.image.data as Uint8Array;
-      let changed = false;
-      for (let i = 0; i < texels.length; i++) {
-        const value =
-          i === frame.arrival?.cell
-            ? Math.round(frame.arrival.progress * BYTE_MAX)
-            : frame.visited[i] === 0
-              ? 0
-              : BYTE_MAX;
-        if (texels[i] !== value) {
-          texels[i] = value;
-          changed = true;
-        }
+    // The floor the player is on goes last, over what shows of the others
+    // through a stairway; those are skipped where none can be in view.
+    const others = stairsInView(this.stairs, player.x, player.y);
+    const order = this.floors
+      .map((_, index) => index)
+      .filter((index) => index !== frame.floor && others);
+    order.push(frame.floor);
+    for (const index of order) {
+      const floor = this.floors.at(index);
+      if (floor === undefined) {
+        continue;
       }
-      if (changed) {
-        this.visitedTexture.needsUpdate = true;
+      // The height of the eye above this floor.
+      const height =
+        EYE_HEIGHT + pose.bob * BOB_HEIGHT + pose.height + index * FLOOR_DROP;
+      const level = Math.cos(pose.pitch);
+      this.camera.position.set(pose.x, height, pose.y);
+      this.camera.lookAt(
+        pose.x + Math.cos(pose.angle) * level,
+        height + Math.sin(pose.pitch),
+        pose.y + Math.sin(pose.angle) * level,
+      );
+      const { lighting } = floor;
+      lighting.uEye.value.copy(this.camera.position);
+      lighting.uTorchPosition.value.set(player.x, height, player.y);
+      lighting.uTorchIntensity.value = torch.intensity;
+      lighting.uTorchFlicker.value = torchFlicker(time);
+      lighting.uPulse.value.set(wallTorchFlicker(time), mossPulse(time));
+      for (const { detailed, plain, sphere } of floor.brickBlocks) {
+        const near =
+          sphere.center.distanceTo(this.camera.position) - sphere.radius <
+          BRICK_DETAIL_RANGE;
+        detailed.visible = near;
+        plain.visible = !near;
+      }
+      this.syncVisited(floor, index, frame);
+      this.syncGems(floor, frame.floors[index].gems, time);
+      this.renderer.render(floor.scene, this.camera);
+      if (index === this.floors.length - 1 && this.stairs.length > 0) {
+        this.renderer.render(this.stairScene, this.camera);
       }
     }
-    this.syncGems(frame);
-    this.renderer.render(this.scene, this.camera);
+  }
+
+  /** Brings the picture of the cells walked on a floor up to date. */
+  private syncVisited(floor: FloorScene, index: number, frame: Frame): void {
+    const texels = floor.visitedTexture.image.data as Uint8Array;
+    const { visited } = frame.floors[index];
+    const arrival = frame.arrival?.floor === index ? frame.arrival : null;
+    let changed = false;
+    for (let i = 0; i < texels.length; i++) {
+      const value =
+        i === arrival?.cell
+          ? Math.round(arrival.progress * BYTE_MAX)
+          : visited[i] === 0
+            ? 0
+            : BYTE_MAX;
+      if (texels[i] !== value) {
+        texels[i] = value;
+        changed = true;
+      }
+    }
+    if (changed) {
+      floor.visitedTexture.needsUpdate = true;
+    }
   }
 
   /** Adds and removes gem meshes to match the frame, and animates them. */
-  private syncGems(frame: Frame): void {
-    const width = this.level?.maze.width ?? 1;
-    for (const [cell, mesh] of this.gems) {
-      if (!frame.gems.has(cell)) {
-        this.scene.remove(mesh);
-        this.gems.delete(cell);
+  private syncGems(
+    floor: FloorScene,
+    gems: ReadonlySet<number>,
+    time: number,
+  ): void {
+    const { width } = floor.level.maze;
+    for (const [cell, mesh] of floor.gems) {
+      if (!gems.has(cell)) {
+        floor.scene.remove(mesh);
+        floor.gems.delete(cell);
       }
     }
-    for (const cell of frame.gems) {
-      let mesh = this.gems.get(cell);
+    for (const cell of gems) {
+      let mesh = floor.gems.get(cell);
       if (mesh === undefined) {
-        mesh = new Mesh(this.gemGeometry, this.gemMaterial);
+        mesh = new Mesh(this.gemGeometry, floor.gemMaterial);
         mesh.scale.set(1, GEM_STRETCH, 1);
         mesh.position.x = cellCenter(cell % width);
         mesh.position.z = cellCenter(Math.floor(cell / width));
-        this.gems.set(cell, mesh);
-        this.scene.add(mesh);
+        floor.gems.set(cell, mesh);
+        floor.scene.add(mesh);
       }
       // The cell index gives each gem its own phase.
-      mesh.position.y = GEM_HEIGHT - GEM_BOB * Math.sin(frame.time * 3 + cell);
-      mesh.rotation.y = frame.time * 2 + cell;
+      mesh.position.y = GEM_HEIGHT - GEM_BOB * Math.sin(time * 3 + cell);
+      mesh.rotation.y = time * 2 + cell;
     }
   }
 
@@ -569,9 +700,11 @@ export class MazeView {
   }
 
   private clearLevel(): void {
-    this.scene.clear();
-    this.gems.clear();
-    this.brickBlocks = [];
+    for (const floor of this.floors) {
+      floor.scene.clear();
+    }
+    this.floors = [];
+    this.stairScene.clear();
     for (const resource of this.levelResources) {
       resource.dispose();
     }

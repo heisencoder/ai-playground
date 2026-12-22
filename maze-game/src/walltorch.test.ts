@@ -48,7 +48,7 @@ describe('placeWallTorches', () => {
         width: 12,
         height: 12,
         seed: `start${seed}`,
-      });
+      }).floors[0];
       const [first] = wallTorches;
       expect(first.x).toBe(maze.start.x);
       expect(first.y).toBe(maze.start.y);
@@ -85,7 +85,8 @@ describe('placeWallTorches', () => {
   });
 
   it('lets torches stand closer together near the start than near the exit', () => {
-    const maze = createGame({ width: 20, height: 20, seed: 'gap' }).maze;
+    const maze = createGame({ width: 20, height: 20, seed: 'gap' }).floors[0]
+      .maze;
     expect(progressToExit(maze, maze.start.x, maze.start.y)).toBe(0);
     expect(progressToExit(maze, maze.exit.x, maze.exit.y)).toBe(1);
     expect(wallTorchSpacingAt(maze, maze.start.x, maze.start.y)).toBe(
@@ -104,7 +105,7 @@ describe('placeWallTorches', () => {
         width: 24,
         height: 24,
         seed: `dense${seed}`,
-      });
+      }).floors[0];
       for (const torch of wallTorches) {
         if (progressToExit(maze, torch.x, torch.y) < 0.5) {
           near++;
@@ -123,7 +124,7 @@ describe('placeWallTorches', () => {
         width: 12,
         height: 12,
         seed: `walls${seed}`,
-      });
+      }).floors[0];
       expect(wallTorches.length).toBeGreaterThan(0);
       for (const torch of wallTorches) {
         expect(hasWall(maze, torch.x, torch.y, torch.dir)).toBe(true);
@@ -142,7 +143,7 @@ describe('placeWallTorches', () => {
         width: 20,
         height: 20,
         seed: `apart${seed}`,
-      });
+      }).floors[0];
       const map = buildTileMap(maze);
       const lit = wallTorches.map((torch) => buildTorchLight(map, [torch]));
       for (let a = 0; a < wallTorches.length; a++) {
@@ -163,8 +164,8 @@ describe('placeWallTorches', () => {
 
   it('is reproducible and leaves the maze and gems of a seed alone', () => {
     const config = { width: 10, height: 10, seed: 'same' };
-    expect(createGame(config).wallTorches).toEqual(
-      createGame(config).wallTorches,
+    expect(createGame(config).floors[0].wallTorches).toEqual(
+      createGame(config).floors[0].wallTorches,
     );
   });
 });

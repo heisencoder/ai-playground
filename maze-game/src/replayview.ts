@@ -1,6 +1,6 @@
 import { byId, context2d } from './dom';
-import type { Pose } from './game';
-import type { Maze } from './maze';
+import type { Stairway } from './floors';
+import type { FloorState, Pose } from './game';
 import {
   advancePlayback,
   buildReplayPath,
@@ -10,6 +10,7 @@ import {
   togglePlay,
   toggleRate,
   type Playback,
+  sampleReplay,
   type ReplayPoint,
 } from './replay';
 import { drawReplayMap } from './replaymap';
@@ -24,8 +25,8 @@ export class ReplayView {
   private readonly playButton = byId('replay-play', HTMLButtonElement);
   private readonly label = byId('replay-step', HTMLElement);
   private readonly playback: Playback = { position: 0, rate: 0 };
-  private maze: Maze | null = null;
-  private grilles: Uint8Array = new Uint8Array(0);
+  private floors: readonly FloorState[] = [];
+  private stairs: readonly Stairway[] = [];
   private points: ReplayPoint[] = [];
   private sizePx = 0;
 
@@ -52,13 +53,14 @@ export class ReplayView {
     return replayLength(this.points);
   }
 
-  /**
-   * Loads a finished run and starts playing it from the beginning.
-   * `grilles` (see Decor.grilles) says which walls have barred openings.
-   */
-  show(maze: Maze, history: readonly Pose[], grilles: Uint8Array): void {
-    this.maze = maze;
-    this.grilles = grilles;
+  /** Loads a finished run and starts playing it from the beginning. */
+  show(
+    floors: readonly FloorState[],
+    stairs: readonly Stairway[],
+    history: readonly Pose[],
+  ): void {
+    this.floors = floors;
+    this.stairs = stairs;
     this.points = buildReplayPath(history, true);
     this.playback.position = 0;
     this.playback.rate = 1;
@@ -101,21 +103,30 @@ export class ReplayView {
 
   /** Advances playback by `dt` seconds and redraws. */
   update(dt: number): void {
-    if (this.maze === null || this.sizePx === 0) {
+    if (this.floors.length === 0 || this.sizePx === 0) {
       return;
     }
     advancePlayback(this.playback, dt, this.length);
     const { position, rate } = this.playback;
+    // The map shows the floor the player was on at this point of the run.
+    const floor = sampleReplay(this.points, position).floor ?? 0;
+    const { maze, decor } = this.floors[floor] ?? this.floors[0];
     drawReplayMap(
       this.ctx,
-      this.maze,
+      maze,
       this.points,
       position,
       this.sizePx,
-      this.grilles,
+      decor.grilles,
+      this.stairs,
+      floor,
     );
     this.slider.value = String(position);
     this.playButton.textContent = rate === 0 ? '▶' : '⏸';
-    this.label.textContent = `${Math.round(position)} / ${this.length}`;
+    const where =
+      this.floors.length > 1
+        ? ` · ${floor === 0 ? 'upper' : 'lower'} floor`
+        : '';
+    this.label.textContent = `${Math.round(position)} / ${this.length}${where}`;
   }
 }

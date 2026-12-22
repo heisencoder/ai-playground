@@ -1,6 +1,7 @@
 import './style.css';
 import { Sound } from './audio';
 import {
+  cameraFocus,
   clamp01,
   easeInOut,
   restingCamera,
@@ -17,6 +18,8 @@ import { byId, context2d } from './dom';
 import {
   burnTorch,
   createGame,
+  floorCountFor,
+  floorOf,
   gemsCollected,
   step,
   type Action,
@@ -24,16 +27,19 @@ import {
   type StepEvent,
 } from './game';
 import { buildExitLight } from './exitlight';
+import { footingAt } from './floors';
 import { buildGemLight } from './gemlight';
 import { actionForKey, InputQueue } from './input';
 import type { LightMap } from './lightmap';
-import { drawMinimap } from './minimap';
+import { isPlaced } from './maze';
+import { drawFullMap, drawMinimap } from './minimap';
 import { pickPalette, type Palette } from './palette';
 import { ReplayView } from './replayview';
 import { createRng, randomSeed } from './rng';
 import { MAX_STARS, parTimeMs, starsFor } from './score';
 import {
   buildQuery,
+  DEFAULT_FLOORS,
   formatTime,
   loadBest,
   MAX_SIZE,
@@ -74,6 +80,7 @@ class App {
   private readonly win = byId('win', HTMLDivElement);
   private readonly sizeInput = byId('size-input', HTMLInputElement);
   private readonly seedInput = byId('seed-input', HTMLInputElement);
+  private readonly floorsInput = byId('floors-input', HTMLInputElement);
   private readonly resumeButton = byId('btn-resume', HTMLButtonElement);
   private readonly soundButton = byId('btn-sound', HTMLButtonElement);
   private readonly hudTime = byId('hud-time', HTMLElement);
@@ -87,7 +94,8 @@ class App {
   private readonly input = new InputQueue();
   private readonly sound = new Sound();
   private state: GameState;
-  private map: TileMap;
+  /** The tile map of each floor. */
+  private maps: TileMap[];
   private palette: Palette;
   private transition: Transition | null = null;
   private particles: Particle[] = [];
@@ -95,7 +103,9 @@ class App {
   private started = false;
   private sceneTime = 0;
   private lastFrame = performance.now();
-  private minimapSize = 0;
+  private minimapWidth = 0;
+  private minimapHeight = 0;
+  private fullMap = false;
 
   constructor() {
     const query = readQuery(location.search);
@@ -103,16 +113,14 @@ class App {
     this.sizeInput.max = String(MAX_SIZE);
     this.sizeInput.value = String(query.size);
     this.seedInput.value = query.seed ?? '';
+    this.floorsInput.checked = query.floors === DEFAULT_FLOORS;
     this.state = createGame({
       width: query.size,
       height: query.size,
       seed: query.seed ?? randomSeed(),
+      floors: query.floors,
     });
-    this.map = buildTileMap(
-      this.state.maze,
-      this.state.decor.grilles,
-      this.state.decor.doors,
-    );
+    this.maps = this.buildMaps();
     this.palette = this.paletteFor(this.state);
     this.showLevel();
     this.resize();
@@ -132,33 +140,46 @@ class App {
     return pickPalette(createRng(`${state.config.seed}:palette`));
   }
 
-  private buildGemLight(): LightMap {
-    return buildGemLight(this.state.maze, this.map, this.state.gems);
+  private buildMaps(): TileMap[] {
+    return this.state.floors.map(({ maze, decor }) =>
+      buildTileMap(maze, decor.grilles, decor.doors),
+    );
+  }
+
+  private buildGemLight(floor: number): LightMap {
+    const { maze, gems } = this.state.floors[floor];
+    return buildGemLight(maze, this.maps[floor], gems);
   }
 
   /** Hands the current maze and its fixed lights to the 3D view. */
   private showLevel(): void {
-    const { maze, decor, wallTorches } = this.state;
-    this.view.setLevel({
-      maze,
-      map: this.map,
-      decor,
-      wallTorches,
-      palette: this.palette,
-      exitLight: buildExitLight(maze, this.map),
-      torchLight: buildTorchLight(this.map, wallTorches),
-      mossLight: buildMossLight(this.map, decor.glowMoss),
-      gemLight: this.buildGemLight(),
-    });
+    this.view.setLevel(
+      this.state.floors.map(({ maze, decor, wallTorches }, floor) => {
+        const map = this.maps[floor];
+        return {
+          maze,
+          map,
+          decor,
+          wallTorches,
+          palette: this.palette,
+          exitLight: isPlaced(maze.exit) ? buildExitLight(maze, map) : null,
+          torchLight: buildTorchLight(map, wallTorches),
+          mossLight: buildMossLight(map, decor.glowMoss),
+          gemLight: this.buildGemLight(floor),
+        };
+      }),
+      this.state.stairs,
+    );
   }
 
-  private newGame(size: number, seed: string): void {
-    this.state = createGame({ width: size, height: size, seed });
-    this.map = buildTileMap(
-      this.state.maze,
-      this.state.decor.grilles,
-      this.state.decor.doors,
-    );
+  /** How many floors the board being played has. */
+  private get floorCount(): number {
+    return floorCountFor(this.state.config);
+  }
+
+  private newGame(size: number, seed: string, floors: number): void {
+    this.state = createGame({ width: size, height: size, seed, floors });
+    this.maps = this.buildMaps();
     this.palette = this.paletteFor(this.state);
     this.showLevel();
     this.transition = null;
@@ -169,15 +190,17 @@ class App {
     this.menu.hidden = true;
     this.win.hidden = true;
     this.sizeInput.value = String(size);
-    history.replaceState(null, '', buildQuery(size, seed));
+    this.floorsInput.checked = floors === DEFAULT_FLOORS;
+    history.replaceState(null, '', buildQuery(size, seed, floors));
     this.updateInfo();
   }
 
   private updateInfo(): void {
     const { width, height, seed } = this.state.config;
-    const best = loadBest(localStorage, width);
+    const best = loadBest(localStorage, width, this.floorCount);
     const bestText = best === null ? '' : ` · best ${formatTime(best)}`;
-    this.info.textContent = `${width}×${height} · ${this.palette.name} · seed ${seed}${bestText}`;
+    const floors = this.floorCount > 1 ? ` · ${this.floorCount} floors` : '';
+    this.info.textContent = `${width}×${height}${floors} · ${this.palette.name} · seed ${seed}${bestText}`;
   }
 
   private bindEvents(): void {
@@ -200,6 +223,7 @@ class App {
       this.newGame(
         parseSize(this.sizeInput.value),
         parseSeed(this.seedInput.value) ?? randomSeed(),
+        this.floorsInput.checked ? DEFAULT_FLOORS : 1,
       );
     });
     this.resumeButton.addEventListener('click', () => {
@@ -216,7 +240,14 @@ class App {
       this.nextLevel();
     });
     byId('btn-retry', HTMLButtonElement).addEventListener('click', () => {
-      this.newGame(this.state.config.width, this.state.config.seed);
+      this.newGame(
+        this.state.config.width,
+        this.state.config.seed,
+        this.state.config.floors ?? 1,
+      );
+    });
+    this.minimap.addEventListener('click', () => {
+      this.toggleFullMap();
     });
     byId('btn-map', HTMLButtonElement).addEventListener('click', () => {
       this.toggleMap();
@@ -268,6 +299,10 @@ class App {
       this.toggleMap();
       return;
     }
+    if (event.code === 'KeyF') {
+      this.toggleFullMap();
+      return;
+    }
     const action = actionForKey(event.code);
     if (action !== null) {
       event.preventDefault();
@@ -297,12 +332,22 @@ class App {
 
   private toggleMap(): void {
     this.minimap.hidden = !this.minimap.hidden;
+    this.fullMap = false;
+    this.minimap.classList.remove('full');
+    this.resize();
+  }
+
+  /** Switches between the small map and the map over the whole screen. */
+  private toggleFullMap(): void {
+    this.fullMap = !this.fullMap;
+    this.minimap.hidden = false;
+    this.minimap.classList.toggle('full', this.fullMap);
     this.resize();
   }
 
   private nextLevel(): void {
     const size = Math.min(MAX_SIZE, this.state.config.width + 1);
-    this.newGame(size, randomSeed());
+    this.newGame(size, randomSeed(), this.state.config.floors ?? 1);
   }
 
   private resize(): void {
@@ -316,31 +361,34 @@ class App {
       this.replay.resize();
     }
 
-    this.minimapSize = this.minimap.clientWidth;
-    this.minimap.width = Math.round(this.minimapSize * ratio);
-    this.minimap.height = Math.round(this.minimapSize * ratio);
+    this.minimapWidth = this.minimap.clientWidth;
+    this.minimapHeight = this.minimap.clientHeight;
+    this.minimap.width = Math.round(this.minimapWidth * ratio);
+    this.minimap.height = Math.round(this.minimapHeight * ratio);
     this.minimapCtx.setTransform(ratio, 0, 0, ratio, 0, 0);
   }
 
   private perform(action: Action, now: number): void {
-    const before = this.state.visited.slice();
+    const before = this.state.floors.map((floor) => floor.visited.slice());
     const event = step(this.state, action);
     if (event === null) {
       return;
     }
+    const floor = floorOf(event.to);
     const entered =
       event.kind === 'move'
-        ? event.to.y * this.state.maze.width + event.to.x
+        ? event.to.y * this.state.config.width + event.to.x
         : null;
     this.started = true;
     if (event.collectedGem) {
-      this.view.setGemLight(this.buildGemLight());
+      this.view.setGemLight(floor, this.buildGemLight(floor));
     }
     this.transition = {
       event,
       start: now,
       duration: event.kind === 'escape' ? ESCAPE_DURATION_MS : STEP_DURATION_MS,
-      newCell: entered !== null && before[entered] === 0 ? entered : null,
+      newCell:
+        entered !== null && before[floor][entered] === 0 ? entered : null,
     };
     this.playSound(event);
   }
@@ -374,13 +422,19 @@ class App {
       totalGems: this.state.totalGems,
       width,
       height,
+      floors: this.floorCount,
     });
-    const isBest = saveBest(localStorage, width, this.elapsedMs);
+    const isBest = saveBest(
+      localStorage,
+      width,
+      this.elapsedMs,
+      this.floorCount,
+    );
     byId('win-stars', HTMLElement).textContent =
       '★'.repeat(stars) + '☆'.repeat(MAX_STARS - stars);
     const rows: [string, string][] = [
       ['Time', formatTime(this.elapsedMs) + (isBest ? ' — new best!' : '')],
-      ['Par time', formatTime(parTimeMs(width, height))],
+      ['Par time', formatTime(parTimeMs(width, height, this.floorCount))],
       ['Steps', String(this.state.steps)],
       ['Gems', `${collected}/${this.state.totalGems}`],
     ];
@@ -394,11 +448,7 @@ class App {
       stats.append(term, detail);
     }
     this.win.hidden = false;
-    this.replay.show(
-      this.state.maze,
-      this.state.history,
-      this.state.decor.grilles,
-    );
+    this.replay.show(this.state.floors, this.state.stairs, this.state.history);
     this.particles = createConfetti(
       CONFETTI_COUNT,
       innerWidth,
@@ -408,7 +458,23 @@ class App {
     this.updateInfo();
   }
 
+  /** The camera, at the height and tilt of the ground under the player. */
   private advance(now: number): CameraPose {
+    const camera = this.advanceFlat(now);
+    const focus = cameraFocus(camera);
+    const footing = footingAt(
+      this.state.stairs,
+      floorOf(this.state.pose),
+      focus.x,
+      focus.y,
+      camera.angle,
+    );
+    camera.height = footing.height;
+    camera.pitch = footing.pitch;
+    return camera;
+  }
+
+  private advanceFlat(now: number): CameraPose {
     const playing = this.state.status === 'playing' && !this.menuOpen;
     if (
       this.transition !== null &&
@@ -442,6 +508,7 @@ class App {
     }
     const { newCell, start, duration } = this.transition;
     return {
+      floor: floorOf(this.transition.event.to),
       cell: newCell,
       progress: easeInOut(clamp01((now - start) / duration)),
     };
@@ -468,15 +535,23 @@ class App {
     this.view.render({
       camera,
       arrival: this.arrival(now),
-      gems: this.state.gems,
-      visited: this.state.visited,
+      floor: floorOf(this.state.pose),
+      floors: this.state.floors,
       torchRange: this.state.torch,
       time: this.sceneTime,
     });
     this.fade.style.opacity = String(camera.fade);
 
-    if (!this.minimap.hidden) {
-      drawMinimap(this.minimapCtx, this.state, camera, this.minimapSize);
+    if (!this.minimap.hidden && this.fullMap) {
+      drawFullMap(
+        this.minimapCtx,
+        this.state,
+        camera,
+        this.minimapWidth,
+        this.minimapHeight,
+      );
+    } else if (!this.minimap.hidden) {
+      drawMinimap(this.minimapCtx, this.state, camera, this.minimapWidth);
     }
     this.updateHud();
     if (!this.win.hidden) {

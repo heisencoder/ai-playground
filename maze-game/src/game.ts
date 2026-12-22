@@ -8,6 +8,8 @@ import {
   hasWall,
   inBounds,
   isExitMove,
+  isPlaced,
+  isShaft,
   North,
   opposite,
   rotate,
@@ -16,6 +18,13 @@ import {
   type Maze,
 } from './maze';
 import { emptyDecor, placeDecor, type Decor } from './decor';
+import {
+  floorAfterMove,
+  generateBuilding,
+  LOWER,
+  MIN_STAIR_SIZE,
+  type Stairway,
+} from './floors';
 import { createRng, shuffle, type Rng } from './rng';
 import {
   clampTorch,
@@ -41,27 +50,43 @@ export interface Pose {
   readonly x: number;
   readonly y: number;
   readonly dir: Direction;
+  /** Which floor the player is on: 0 (the upper one) unless given. */
+  readonly floor?: number;
 }
 
 export interface GameConfig {
   readonly width: number;
   readonly height: number;
   readonly seed: string;
+  /** How many floors the maze has: 1 unless given. */
+  readonly floors?: number;
 }
 
-export interface GameState {
-  readonly config: GameConfig;
+/** One floor of the maze, and what the player has done and seen on it. */
+export interface FloorState {
   readonly maze: Maze;
-  pose: Pose;
-  status: GameStatus;
-  steps: number;
   /** Cell indices of gems that have not been collected yet. */
   readonly gems: Set<number>;
-  readonly totalGems: number;
   /** 1 for every cell the player has stood on. */
   readonly visited: Uint8Array;
   /** Everything the player has seen so far; drives the map. */
   readonly seen: Knowledge;
+  /** Fixed torches mounted on the maze walls. */
+  readonly wallTorches: readonly WallTorch[];
+  /** Moss, cracks, doorways and other details on the walls. */
+  readonly decor: Decor;
+}
+
+export interface GameState {
+  readonly config: GameConfig;
+  /** The floors, from the top down. */
+  readonly floors: readonly FloorState[];
+  /** The stairways between them. */
+  readonly stairs: readonly Stairway[];
+  pose: Pose;
+  status: GameStatus;
+  steps: number;
+  readonly totalGems: number;
   /**
    * The starting pose followed by the pose after every move and turn, in
    * order; drives the replay shown after escaping.
@@ -73,10 +98,21 @@ export interface GameState {
    */
   torch: number;
   readonly torchRates: TorchRates;
-  /** Fixed torches mounted on the maze walls. */
-  readonly wallTorches: readonly WallTorch[];
-  /** Moss, cracks, doorways and other details on the walls. */
-  readonly decor: Decor;
+}
+
+/** The floor a pose is on. */
+export function floorOf(pose: Pose): number {
+  return pose.floor ?? 0;
+}
+
+/** The floor the player is on. */
+export function currentFloor(state: GameState): FloorState {
+  return state.floors[floorOf(state.pose)];
+}
+
+/** Gems that have not been collected yet, on all floors. */
+export function gemsLeft(state: GameState): number {
+  return state.floors.reduce((sum, floor) => sum + floor.gems.size, 0);
 }
 
 /** What happened as a result of one input; drives animation and sound. */
@@ -92,10 +128,12 @@ export interface StepEvent {
 }
 
 const CELLS_PER_GEM = 12;
+/** How much more moss grows on the lower floor than on the upper. */
+const LOWER_FLOOR_MOSS = 2;
 const MAX_GEMS = 40;
 
-export function gemCountFor(width: number, height: number): number {
-  const cells = width * height;
+export function gemCountFor(width: number, height: number, floors = 1): number {
+  const cells = width * height * floors;
   return Math.min(
     MAX_GEMS,
     Math.max(1, Math.round(cells / CELLS_PER_GEM)),
@@ -121,7 +159,10 @@ export function placeGems(maze: Maze, rng: Rng, count: number): Set<number> {
     if (gems.size >= count) {
       break;
     }
-    if (index !== startIndex) {
+    if (
+      index !== startIndex &&
+      !isShaft(maze, index % maze.width, Math.floor(index / maze.width))
+    ) {
       gems.add(index);
     }
   }
@@ -136,7 +177,9 @@ function sightFor(
   decor: Decor,
 ): Sight {
   const lit = new Set(gems);
-  lit.add(cellIndex(maze, maze.exit.x, maze.exit.y));
+  if (isPlaced(maze.exit)) {
+    lit.add(cellIndex(maze, maze.exit.x, maze.exit.y));
+  }
   for (const moss of decor.glowMoss) {
     lit.add(cellIndex(maze, moss.x, moss.y));
   }
@@ -158,6 +201,80 @@ function sightFor(
   return { grilles: decor.grilles, lit };
 }
 
+/** One floor as it is before the player has done anything. */
+export function createFloor(
+  maze: Maze,
+  gems: Set<number>,
+  wallTorches: readonly WallTorch[] = [],
+  decor: Decor = emptyDecor(maze),
+): FloorState {
+  return {
+    maze,
+    gems,
+    visited: new Uint8Array(maze.width * maze.height),
+    seen: createKnowledge(maze),
+    wallTorches,
+    decor,
+  };
+}
+
+/** Records what the player sees from where they stand. */
+function look(state: GameState): void {
+  const { pose } = state;
+  const here = floorOf(pose);
+  state.floors.forEach((floor, index) => {
+    // On a stairway both floors are in view: one each way.
+    if (index === here || isShaft(floor.maze, pose.x, pose.y)) {
+      reveal(
+        floor.maze,
+        floor.seen,
+        pose,
+        torchCells(state.torch),
+        sightFor(floor.maze, floor.gems, floor.wallTorches, floor.decor),
+      );
+    }
+  });
+}
+
+/** Builds the initial state for the given floors. */
+export function createGameFromFloors(
+  config: GameConfig,
+  floors: readonly FloorState[],
+  stairs: readonly Stairway[] = [],
+): GameState {
+  const startFloor = Math.max(
+    0,
+    floors.findIndex((floor) => isPlaced(floor.maze.start)),
+  );
+  const { maze, visited } = floors[startFloor];
+  visited[cellIndex(maze, maze.start.x, maze.start.y)] = 1;
+  const pose: Pose = {
+    x: maze.start.x,
+    y: maze.start.y,
+    dir: North,
+    floor: startFloor,
+  };
+  const totalGems = floors.reduce((sum, floor) => sum + floor.gems.size, 0);
+  const state: GameState = {
+    config,
+    floors,
+    stairs,
+    pose,
+    status: 'playing',
+    steps: 0,
+    totalGems,
+    history: [pose],
+    torch: TORCH_START,
+    torchRates: torchRatesFor(
+      maze.width,
+      maze.height * floors.length,
+      totalGems,
+    ),
+  };
+  look(state);
+  return state;
+}
+
 /** Builds the initial state for a given maze; used directly by tests. */
 export function createGameFromMaze(
   config: GameConfig,
@@ -166,45 +283,61 @@ export function createGameFromMaze(
   wallTorches: readonly WallTorch[] = [],
   decor: Decor = emptyDecor(maze),
 ): GameState {
-  const visited = new Uint8Array(maze.width * maze.height);
-  visited[cellIndex(maze, maze.start.x, maze.start.y)] = 1;
-  const pose: Pose = { x: maze.start.x, y: maze.start.y, dir: North };
-  const seen = createKnowledge(maze);
-  reveal(
-    maze,
-    seen,
-    pose,
-    torchCells(TORCH_START),
-    sightFor(maze, gems, wallTorches, decor),
-  );
-  return {
-    config,
-    maze,
-    pose,
-    status: 'playing',
-    steps: 0,
-    gems,
-    totalGems: gems.size,
-    visited,
-    seen,
-    history: [pose],
-    torch: TORCH_START,
-    torchRates: torchRatesFor(maze.width, maze.height, gems.size),
-    wallTorches,
-    decor,
-  };
+  return createGameFromFloors(config, [
+    createFloor(maze, gems, wallTorches, decor),
+  ]);
+}
+
+/** Whether a board is big enough for the number of floors asked for. */
+export function floorCountFor(config: GameConfig): number {
+  const fits = Math.min(config.width, config.height) >= MIN_STAIR_SIZE;
+  return config.floors === 2 && fits ? 2 : 1;
 }
 
 export function createGame(config: GameConfig): GameState {
-  const rng = createRng(`${config.seed}:${config.width}x${config.height}`);
-  const maze = generateMaze(config.width, config.height, rng);
-  const gems = placeGems(maze, rng, gemCountFor(config.width, config.height));
-  // A separate generator, so torches do not change a seed's maze or gems.
-  const torchRng = createRng(`${config.seed}:torches`);
-  const wallTorches = placeWallTorches(maze, torchRng);
-  const decorRng = createRng(`${config.seed}:decor`);
-  const decor = placeDecor(maze, decorRng, wallTorches, gems);
-  return createGameFromMaze(config, maze, gems, wallTorches, decor);
+  const count = floorCountFor(config);
+  const size = `${config.width}x${config.height}`;
+  let mazes: readonly Maze[];
+  let stairs: readonly Stairway[] = [];
+  // With one floor the gems are drawn with the generator of the maze.
+  let firstGems = createRng(`${config.seed}:gems`);
+  if (count === 1) {
+    firstGems = createRng(`${config.seed}:${size}`);
+    mazes = [generateMaze(config.width, config.height, firstGems)];
+  } else {
+    const building = generateBuilding(
+      config.width,
+      config.height,
+      createRng(`${config.seed}:${size}:floors`),
+    );
+    mazes = building.floors;
+    stairs = building.stairs;
+  }
+  const totalGems = gemCountFor(config.width, config.height, count);
+  const floors = mazes.map((maze, index) => {
+    // Separate generators, so that one floor does not change another, and
+    // torches do not change a seed's maze or gems.
+    const tag = index === 0 ? '' : `:${index}`;
+    const share =
+      Math.floor((totalGems * (index + 1)) / count) -
+      Math.floor((totalGems * index) / count);
+    const gemRng =
+      index === 0 ? firstGems : createRng(`${config.seed}:gems${tag}`);
+    const gems = placeGems(maze, gemRng, share);
+    const wallTorches = placeWallTorches(
+      maze,
+      createRng(`${config.seed}:torches${tag}`),
+    );
+    const decor = placeDecor(
+      maze,
+      createRng(`${config.seed}:decor${tag}`),
+      wallTorches,
+      gems,
+      index === LOWER ? LOWER_FLOOR_MOSS : 1,
+    );
+    return createFloor(maze, gems, wallTorches, decor);
+  });
+  return createGameFromFloors(config, floors, stairs);
 }
 
 function turn(state: GameState, quarterTurns: number): StepEvent {
@@ -224,26 +357,31 @@ function turn(state: GameState, quarterTurns: number): StepEvent {
 function travel(state: GameState, moveDir: Direction): StepEvent {
   const from = state.pose;
   const base = { from, moveDir, turn: 0 };
-  if (isExitMove(state.maze, from.x, from.y, moveDir)) {
+  const { maze } = currentFloor(state);
+  if (isExitMove(maze, from.x, from.y, moveDir)) {
     state.status = 'escaped';
     state.steps += 1;
     return { ...base, kind: 'escape', to: from, collectedGem: false };
   }
-  if (hasWall(state.maze, from.x, from.y, moveDir)) {
+  if (hasWall(maze, from.x, from.y, moveDir)) {
     return { ...base, kind: 'bump', to: from, collectedGem: false };
   }
+  const x = from.x + DX[moveDir];
+  const y = from.y + DY[moveDir];
   const to: Pose = {
-    x: from.x + DX[moveDir],
-    y: from.y + DY[moveDir],
+    x,
+    y,
     dir: from.dir,
+    floor: floorAfterMove(state.stairs, x, y, floorOf(from)),
   };
-  const index = cellIndex(state.maze, to.x, to.y);
+  const index = cellIndex(maze, to.x, to.y);
+  const arrived = state.floors[floorOf(to)];
   const { perNewCell, perVisitedCell } = state.torchRates;
-  const cost = state.visited[index] === 0 ? perNewCell : perVisitedCell;
-  const collectedGem = state.gems.delete(index);
+  const cost = arrived.visited[index] === 0 ? perNewCell : perVisitedCell;
+  const collectedGem = arrived.gems.delete(index);
   state.pose = to;
   state.steps += 1;
-  state.visited[index] = 1;
+  arrived.visited[index] = 1;
   state.torch = clampTorch(
     clampTorch(state.torch - cost) + (collectedGem ? TORCH_GEM_BOOST : 0),
   );
@@ -275,13 +413,7 @@ export function step(state: GameState, action: Action): StepEvent | null {
   if (event.kind === 'move' || event.kind === 'turn') {
     state.history.push(state.pose);
   }
-  reveal(
-    state.maze,
-    state.seen,
-    state.pose,
-    torchCells(state.torch),
-    sightFor(state.maze, state.gems, state.wallTorches, state.decor),
-  );
+  look(state);
   return event;
 }
 
@@ -295,5 +427,5 @@ export function burnTorch(state: GameState, seconds: number): void {
 }
 
 export function gemsCollected(state: GameState): number {
-  return state.totalGems - state.gems.size;
+  return state.totalGems - gemsLeft(state);
 }
