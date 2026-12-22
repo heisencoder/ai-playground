@@ -9,6 +9,7 @@ import {
   type Maze,
 } from './maze';
 import { randomInt, shuffle, type Rng } from './rng';
+import { COURSES } from './textures';
 import { CELL_SIZE, cellCenter, PERIOD } from './world';
 
 /**
@@ -20,8 +21,10 @@ import { CELL_SIZE, cellCenter, PERIOD } from './world';
 export const UPPER = 0;
 export const LOWER = 1;
 export const FLOOR_COUNT = 2;
+/** Thickness of the floor between the two: one course of bricks. */
+export const FLOOR_THICKNESS = 1 / COURSES;
 /** How far the lower floor is below the upper, in world units. */
-export const FLOOR_DROP = 1;
+export const FLOOR_DROP = 1 + FLOOR_THICKNESS;
 /** Cells a stairway takes up between its two landings. */
 export const STAIR_CELLS = 2;
 /** Stairways per cell of board width, on average. */

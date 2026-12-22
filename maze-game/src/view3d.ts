@@ -163,8 +163,8 @@ const FLAME_SWAY_PHASE = 1.7;
 const GEM_RADIUS = 0.13;
 const GEM_STRETCH = 1.4;
 const GEM_BOB = 0.04;
-/** How dark the upright faces of the steps are, next to their tops. */
-const RISER_SHADE = 0.6;
+/** How dark the mortar between the bricks of the steps is. */
+const STEP_MORTAR_SHADE = 0.45;
 
 /**
  * Vertical field of view, in degrees, for a screen shape. The horizontal
@@ -339,30 +339,42 @@ export class MazeView {
     const lowest = this.floors.at(-1);
     if (stairs.length > 0 && lowest !== undefined) {
       const { palette } = lowest.level;
-      const { steps, risers, ceilings } = buildStairGeometries(stairs);
-      const shaded: Rgb = [
-        palette.floor[0] * RISER_SHADE,
-        palette.floor[1] * RISER_SHADE,
-        palette.floor[2] * RISER_SHADE,
+      const { maze } = lowest.level;
+      const { bricks, mortar, ceilings } = buildStairGeometries(stairs);
+      const shade = (color: Rgb, by: number): Rgb => [
+        color[0] * by,
+        color[1] * by,
+        color[2] * by,
       ];
-      for (const [geometry, color] of [
-        [steps, palette.floor],
-        [risers, shaded],
-        [ceilings, palette.ceiling],
+      const plain = (color: Rgb): ShaderMaterial =>
+        new ShaderMaterial({
+          uniforms: {
+            ...lowest.lighting,
+            uColor: { value: colorVector(color) },
+          },
+          vertexShader: SLAB_VERTEX,
+          fragmentShader: SLAB_FRAGMENT,
+        });
+      // The steps are of the color of the floor, and take the color of
+      // the trail as the floor does: a stairway is walked on both floors.
+      const stepMaterial = new ShaderMaterial({
+        uniforms: {
+          ...lowest.lighting,
+          uColor: { value: colorVector(palette.floor) },
+          uTrailColor: { value: colorVector(palette.trail) },
+          uVisited: { value: lowest.visitedTexture },
+          uMazeSize: { value: new Vector2(maze.width, maze.height) },
+        },
+        vertexShader: SLAB_VERTEX,
+        fragmentShader: SLAB_FRAGMENT,
+        defines: { STEPS: '' },
+      });
+      for (const [geometry, material] of [
+        [mortar, plain(shade(palette.floor, STEP_MORTAR_SHADE))],
+        [bricks, stepMaterial],
+        [ceilings, plain(palette.ceiling)],
       ] as const) {
-        const mesh = new Mesh(
-          this.own(geometry),
-          this.own(
-            new ShaderMaterial({
-              uniforms: {
-                ...lowest.lighting,
-                uColor: { value: colorVector(color) },
-              },
-              vertexShader: SLAB_VERTEX,
-              fragmentShader: SLAB_FRAGMENT,
-            }),
-          ),
-        );
+        const mesh = new Mesh(this.own(geometry), this.own(material));
         mesh.matrixAutoUpdate = false;
         this.stairScene.add(mesh);
       }
@@ -646,7 +658,14 @@ export class MazeView {
   private syncVisited(floor: FloorScene, index: number, frame: Frame): void {
     const texels = floor.visitedTexture.image.data as Uint8Array;
     const { visited } = frame.floors[index];
-    const arrival = frame.arrival?.floor === index ? frame.arrival : null;
+    // A stairway is walked on both floors at once.
+    const arriving = frame.arrival ?? null;
+    const shared =
+      arriving !== null && floor.level.maze.shaft?.[arriving.cell] === 1;
+    const arrival =
+      arriving !== null && (arriving.floor === index || shared)
+        ? arriving
+        : null;
     let changed = false;
     for (let i = 0; i < texels.length; i++) {
       const value =

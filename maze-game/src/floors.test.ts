@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { openingTop, TALL_DOOR_STYLES } from './doorframe';
 import {
   FLOOR_DROP,
+  FLOOR_THICKNESS,
   floorAfterMove,
   footingAt,
   generateBuilding,
@@ -278,11 +280,34 @@ describe('stairways in play', () => {
         // A doorway at the way in, on the floor it is on.
         const inside = stairCell(stair, floor === UPPER ? 1 : STAIR_CELLS);
         const way = floor === UPPER ? opposite(stair.dir) : stair.dir;
-        expect(
-          decor.doors[(inside.y * maze.width + inside.x) * 4 + way],
-        ).not.toBe(0);
+        const style = decor.doors[(inside.y * maze.width + inside.x) * 4 + way];
+        expect(style).not.toBe(0);
+        // At the foot of the stairs it is one with headroom.
+        expect(TALL_DOOR_STYLES.includes(style)).toBe(floor === LOWER);
       }
     });
+  });
+
+  it('marks a stairway as walked on both floors', () => {
+    const state = createGame({ width: 6, height: 6, seed: 'a', floors: 2 });
+    expect(state.stairs.length).toBeGreaterThan(0);
+    const reached = state.stairs[0];
+    const cell = stairCell(reached, 1);
+    // Put the player on the landing, facing the stairs, and step on.
+    state.pose = { x: reached.x, y: reached.y, dir: reached.dir, floor: UPPER };
+    step(state, 'forward');
+    for (const floor of state.floors) {
+      expect(floor.visited[cell.y * 6 + cell.x]).toBe(1);
+    }
+  });
+
+  it('has a floor one course thick, and tall doorways with headroom', () => {
+    expect(FLOOR_THICKNESS).toBeCloseTo(1 / 8);
+    expect(FLOOR_DROP).toBeCloseTo(9 / 8);
+    for (const style of TALL_DOOR_STYLES) {
+      expect(openingTop(style, 0.5)).toBeGreaterThan(0.85);
+      expect(openingTop(style, 0.3)).toBeGreaterThan(0.75);
+    }
   });
 
   it('grows about twice the moss on the lower floor', () => {

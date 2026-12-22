@@ -23,6 +23,8 @@ export const DOOR_TIMBER = 4;
 export const WINDOW_SQUARE = 5;
 /** A window under a round stone arch. */
 export const WINDOW_ARCH = 6;
+/** A round stone arch that springs from higher up, with more headroom. */
+export const DOOR_TALL_ARCH = 7;
 /** The styles of doorways that the player walks through. */
 export const DOOR_STYLES: readonly number[] = [
   DOOR_ARCH,
@@ -30,6 +32,8 @@ export const DOOR_STYLES: readonly number[] = [
   DOOR_POINTED,
   DOOR_TIMBER,
 ];
+/** The styles of the doorway at the foot of a stairway. */
+export const TALL_DOOR_STYLES: readonly number[] = [DOOR_TALL_ARCH];
 /** The styles of barred openings in walls. */
 export const GRILLE_STYLES: readonly number[] = [
   WINDOW_SQUARE,
@@ -113,6 +117,8 @@ const SHAPES: readonly (OpeningShape | null)[] = [
   flat(HALF_BRICK, 0, MATERIAL_TIMBER),
   flat(2 * HALF_BRICK, 3 * COURSE, MATERIAL_STONE),
   arch(2 * HALF_BRICK, 3 * COURSE, 4 * COURSE, 2 * COURSE),
+  // The top of the ring is at the ceiling.
+  arch(HALF_BRICK, 0, 4 * COURSE, 3 * COURSE),
 ];
 
 export function openingShape(style: number): OpeningShape {

@@ -51,6 +51,8 @@ const CHECKER_SHADE = 0.78;
 /** Floor tiles per maze cell along each axis. */
 const FLOOR_TILES = 2;
 const TRAIL_MIX = 0.3;
+/** How much the tiles of the floor differ in shade. */
+const TILE_SHADE_RANGE = 0.12;
 /** The stones of openings are the wall color pulled this far to gray. */
 const STONE_COLOR = [168 / 255, 164 / 255, 158 / 255];
 const STONE_MIX = 0.45;
@@ -512,29 +514,64 @@ export const WALL_FRAGMENT = /* glsl */ `
   }
 `;
 
+/** Define STEPS for the bricks of the stairs, which have `brick`. */
 export const SLAB_VERTEX = /* glsl */ `
+  ${WORLD_VERTEX}
+  #ifdef STEPS
+    attribute vec2 brick;
+    varying vec2 vBrick;
+  #endif
+  void main() {
+    #ifdef STEPS
+      vBrick = brick;
+    #endif
+    passWorld();
+  }
+`;
+
+/** Same as SLAB_VERTEX: the gems have no attributes of their own. */
+const PLAIN_VERTEX = /* glsl */ `
   ${WORLD_VERTEX}
   void main() {
     passWorld();
   }
 `;
 
-/** Floor and ceiling. Define FLOOR for the checkered floor with its trail. */
+/**
+ * Floor and ceiling, mottled and grainy as the bricks of the walls are.
+ * Define FLOOR for the checkered floor with its trail, STEPS for the
+ * bricks of the stairs.
+ */
 export const SLAB_FRAGMENT = /* glsl */ `
+  #ifdef STEPS
+    varying vec2 vBrick;
+  #endif
   uniform vec3 uColor;
   uniform vec3 uTrailColor;
   uniform sampler2D uVisited;
   uniform vec2 uMazeSize;
   ${LIGHTING_GLSL}
+  ${NOISE_GLSL}
   void main() {
     vec3 normal = normalize(vNormal);
     vec3 color = uColor;
-    #ifdef FLOOR
+    // Where the mottling of this tile or brick starts, so that no two
+    // look the same.
+    vec2 own = vec2(0.0);
+    #if defined(FLOOR) || defined(STEPS)
       // A cell's floor runs to the middle of the walls around it.
       vec2 cell = floor(
         (vWorld.xz - ${f(WALL_THICKNESS / 2)}) / ${f(PERIOD)});
       float visited = texture2D(uVisited, (cell + 0.5) / uMazeSize).r;
+      #ifdef STEPS
+        // Each brick has its own shade; only those walked on change color.
+        visited *= vBrick.y;
+        color *= vBrick.x;
+        own = vec2(vBrick.x * 530.0, vBrick.x * 290.0);
+      #endif
       color = mix(color, uTrailColor, ${f(TRAIL_MIX)} * visited);
+    #endif
+    #ifdef FLOOR
       // A checkerboard whose edges are softened over one pixel, so that it
       // does not shimmer in the distance.
       // Measured from the middle of a cell, so that tiles meet there and
@@ -546,7 +583,21 @@ export const SLAB_FRAGMENT = /* glsl */ `
       vec2 even = smoothstep(0.5 - width, 0.5 + width, wave);
       float light = even.x * even.y + (1.0 - even.x) * (1.0 - even.y);
       color *= mix(${f(CHECKER_SHADE)}, 1.0, light);
+      // Every tile has its own shade as well.
+      vec2 which = floor(tile);
+      own = which * vec2(5.3, 2.9);
+      color *= ${f(1 - TILE_SHADE_RANGE)} +
+        ${f(TILE_SHADE_RANGE)} * hash(which + 0.5);
     #endif
+    // Mottled and grainy, as the bricks of the walls are: measured across
+    // the surface, whichever way it faces.
+    vec3 facing = abs(normal);
+    vec2 across = facing.y > 0.5
+      ? vWorld.xz
+      : (facing.x > facing.z ? vWorld.zy : vWorld.xy);
+    color *= 0.84 +
+      0.12 * noise(across * 36.0 + own) +
+      0.12 * grain(across * 260.0 + own);
     vec4 fixedLight = fixedLights(normal);
     vec3 lit = surfaceLight(fixedLight, torchLight(normal));
     gl_FragColor = vec4(
@@ -701,7 +752,7 @@ export const COBWEB_FRAGMENT = /* glsl */ `
   }
 `;
 
-export const GEM_VERTEX = SLAB_VERTEX;
+export const GEM_VERTEX = PLAIN_VERTEX;
 
 export const GEM_FRAGMENT = /* glsl */ `
   ${LIGHTING_GLSL}

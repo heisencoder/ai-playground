@@ -41,7 +41,11 @@ Features:
   at random, placed so that the way out takes at least one stairway. A board
   gets about a quarter of its size in stairways (two or three on 10×10).
 - A stairway takes up two cells on both floors, between a landing on each.
-  Its walls are solid, and the way in has a doorway on both floors. More
+  The floor between is one course of bricks thick, so there are nine steps,
+  each of long bricks of the color of the floor that take the color of the
+  trail once walked. The floor tiles, the steps and the ceiling are mottled
+  and grainy like the wall bricks, and each tile has its own shade. Its walls are solid, and the way in has a doorway on
+  both floors: at the foot of the stairs always a tall arch, for headroom. More
   moss grows on the lower floor, about twice as much.
 - Seeded mazes: the URL is updated to `?size=N&seed=...`, so a maze can be
   shared or replayed. Leave the seed blank for a random one.
@@ -128,7 +132,9 @@ Features:
   clear line of sight to it. It lights the inside of the stone arch it
   stands in, but not the face of that arch or of the outer wall around it.
 - A replay after you escape: a map of the whole maze with the start and exit
-  marked and your route animated along it. The replay bar has back-to-start,
+  marked and your route animated along it; with two floors, both are shown
+  side by side (one above the other on a tall screen). Walls and stairways
+  you never saw are drawn darker than those on your map. The replay bar has back-to-start,
   rewind, play/pause, and fast-forward buttons (rewind and fast-forward run
   at 4x) and a slider for scrubbing to any step.
 - Up to three stars per run: escaping, collecting every gem, and beating the

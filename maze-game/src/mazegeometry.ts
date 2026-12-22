@@ -25,6 +25,7 @@ import {
 import { FLOOR_DROP, stairRun, type Stairway } from './floors';
 import { DX, DY, East, North, South, West, type Maze } from './maze';
 import type { Rgb } from './palette';
+import { BRICK_LENGTH, COURSES, MORTAR_WIDTH } from './textures';
 import {
   wallTorchAnchor,
   wallTorchPosition,
@@ -749,70 +750,167 @@ function stairBounds(stair: Stairway): {
 /** How far the gap for a stairway reaches into the walls beside it. */
 const SLAB_GAP_MARGIN = WALL_THICKNESS / 2;
 
-/** Width of the dark front edge of each step. */
-const STEP_EDGE = 0.03;
+/** Steps in a stairway: each one course of bricks high. */
+export const STAIR_STEPS = Math.round(FLOOR_DROP * COURSES);
+/** Length of the bricks of the steps: twice that of the bricks of a wall. */
+export const STEP_BRICK_LENGTH = 2 * BRICK_LENGTH;
+/** How far the bricks of the steps stand out of the mortar between them. */
+const STEP_BRICK_PROUD = 0.004;
+/** How dark the front of a step's brick is, next to its top. */
+const STEP_FRONT_SHADE = 0.85;
+/** How much the bricks of the steps differ in shade. */
+const STEP_SHADE_RANGE = 0.16;
 
-/** Steps in a stairway. */
-export const STAIR_STEPS = 8;
+/** A shade for a brick of the steps, the same every time. */
+function stepShade(a: number, b: number, c: number): number {
+  const mixed = Math.sin(a * 127.1 + b * 311.7 + c * 74.7) * 43758.5453;
+  return 1 - STEP_SHADE_RANGE * (mixed - Math.floor(mixed));
+}
 
 /**
- * The steps of the stairways and the sloping ceilings over them, in the
- * coordinates of the lower floor: the upper floor is at FLOOR_DROP.
+ * The stairways, in the coordinates of the lower floor (the upper floor
+ * is at FLOOR_DROP): the `bricks` of the steps and of the edge of the
+ * floor the stairs pass through, the `mortar` they lie in, and the sloping
+ * `ceilings`. Each corner of a brick has `brick`: its shade, and whether
+ * it is walked on (1) and so takes the color of the trail.
  */
 export function buildStairGeometries(stairs: readonly Stairway[]): {
-  steps: BufferGeometry;
-  risers: BufferGeometry;
+  bricks: BufferGeometry;
+  mortar: BufferGeometry;
   ceilings: BufferGeometry;
 } {
-  const steps = new MeshBuilder();
-  const risers = new MeshBuilder();
+  const bricks = new MeshBuilder();
+  const mortar = new MeshBuilder();
   const ceilings = new MeshBuilder();
-  for (const stair of stairs) {
+  const half = MORTAR_WIDTH / 2;
+  stairs.forEach((stair, number) => {
     const run = stairRun(stair);
     // Across the stairs, to the left of the way down.
-    const sideX = (run.dy * CELL_SIZE) / 2;
-    const sideZ = (-run.dx * CELL_SIZE) / 2;
+    const sideX = run.dy * CELL_SIZE;
+    const sideZ = -run.dx * CELL_SIZE;
+    // `side` runs from -0.5 to 0.5 across the stairs.
     const at = (along: number, side: number, y: number): Vec3 => [
       run.x + run.dx * along + sideX * side,
       y,
       run.y + run.dy * along + sideZ * side,
     ];
+    const brick = (shade: number, walked: number): CornerValues => {
+      const value = [shade, walked];
+      return [value, value, value, value];
+    };
+    const down: Vec3 = [run.dx, 0, run.dy];
     const tread = run.length / STAIR_STEPS;
     const rise = FLOOR_DROP / STAIR_STEPS;
     for (let step = 0; step < STAIR_STEPS; step++) {
       const y = FLOOR_DROP - step * rise;
       const from = step * tread;
       const to = from + tread;
-      const edge = to - STEP_EDGE;
-      steps.quad(
-        [at(from, -1, y), at(from, 1, y), at(edge, 1, y), at(edge, -1, y)],
+      mortar.quad(
+        [at(from, -0.5, y), at(from, 0.5, y), at(to, 0.5, y), at(to, -0.5, y)],
         [0, 1, 0],
       );
-      // The front edge of the step is as dark as its riser, so that the
-      // steps show from above too.
-      risers.quad(
-        [at(edge, -1, y), at(edge, 1, y), at(to, 1, y), at(to, -1, y)],
-        [0, 1, 0],
-      );
-      // The riser at its lower edge, facing down the stairs.
-      risers.quad(
+      mortar.quad(
         [
-          at(to, -1, y),
-          at(to, 1, y),
-          at(to, 1, y - rise),
-          at(to, -1, y - rise),
+          at(to, -0.5, y),
+          at(to, 0.5, y),
+          at(to, 0.5, y - rise),
+          at(to, -0.5, y - rise),
         ],
-        [run.dx, 0, run.dy],
+        down,
       );
+      // Long bricks across the step, their joints half a brick along
+      // from those of the steps above and below.
+      const joints = [-0.5];
+      for (
+        let joint = -0.5 + (step % 2 === 0 ? 1 : 0.5) * STEP_BRICK_LENGTH;
+        joint < 0.5 - 0.001;
+        joint += STEP_BRICK_LENGTH
+      ) {
+        joints.push(joint);
+      }
+      joints.push(0.5);
+      for (let i = 1; i < joints.length; i++) {
+        const left = joints[i - 1] + half;
+        const right = joints[i] - half;
+        const shade = stepShade(number, step, i);
+        const top = y + STEP_BRICK_PROUD;
+        const front = to + STEP_BRICK_PROUD;
+        bricks.quad(
+          [
+            at(from + MORTAR_WIDTH, left, top),
+            at(from + MORTAR_WIDTH, right, top),
+            at(front, right, top),
+            at(front, left, top),
+          ],
+          [0, 1, 0],
+          { brick: brick(shade, 1) },
+        );
+        bricks.quad(
+          [
+            at(front, left, top),
+            at(front, right, top),
+            at(front, right, y - rise + MORTAR_WIDTH),
+            at(front, left, y - rise + MORTAR_WIDTH),
+          ],
+          down,
+          { brick: brick(shade * STEP_FRONT_SHADE, 1) },
+        );
+      }
+    }
+    // The edge of the floor the stairs pass through, on both sides: one
+    // course of the same bricks between the walls of the two floors.
+    for (const side of [-1, 1]) {
+      const inward: Vec3 = [-sideX * side, 0, -sideZ * side];
+      const face = side * (0.5 - STEP_BRICK_PROUD);
+      mortar.quad(
+        [
+          at(0, side * 0.5, WALL_HEIGHT),
+          at(run.length, side * 0.5, WALL_HEIGHT),
+          at(run.length, side * 0.5, FLOOR_DROP),
+          at(0, side * 0.5, FLOOR_DROP),
+        ],
+        inward,
+      );
+      // Its top and bottom, back into the walls, whose faces are uneven.
+      const back = side * (0.5 + SLAB_GAP_MARGIN);
+      for (const [y, up] of [
+        [FLOOR_DROP, 1],
+        [WALL_HEIGHT, -1],
+      ] as const) {
+        mortar.quad(
+          [
+            at(0, side * 0.5, y),
+            at(run.length, side * 0.5, y),
+            at(run.length, back, y),
+            at(0, back, y),
+          ],
+          [0, up, 0],
+        );
+      }
+      const count = Math.ceil(run.length / STEP_BRICK_LENGTH);
+      for (let i = 0; i < count; i++) {
+        const start = i * STEP_BRICK_LENGTH + half;
+        const end = Math.min(run.length, (i + 1) * STEP_BRICK_LENGTH) - half;
+        bricks.quad(
+          [
+            at(start, face, WALL_HEIGHT + half),
+            at(end, face, WALL_HEIGHT + half),
+            at(end, face, FLOOR_DROP - half),
+            at(start, face, FLOOR_DROP - half),
+          ],
+          inward,
+          { brick: brick(stepShade(number, side, i + 0.5), 0) },
+        );
+      }
     }
     const slope = Math.hypot(run.length, FLOOR_DROP);
     const top = FLOOR_DROP + WALL_HEIGHT;
     ceilings.quad(
       [
-        at(0, -1, top),
-        at(0, 1, top),
-        at(run.length, 1, WALL_HEIGHT),
-        at(run.length, -1, WALL_HEIGHT),
+        at(0, -0.5, top),
+        at(0, 0.5, top),
+        at(run.length, 0.5, WALL_HEIGHT),
+        at(run.length, -0.5, WALL_HEIGHT),
       ],
       [
         (-run.dx * FLOOR_DROP) / slope,
@@ -820,10 +918,10 @@ export function buildStairGeometries(stairs: readonly Stairway[]): {
         (-run.dy * FLOOR_DROP) / slope,
       ],
     );
-  }
+  });
   return {
-    steps: steps.build(),
-    risers: risers.build(),
+    bricks: bricks.build(),
+    mortar: mortar.build(),
     ceilings: ceilings.build(),
   };
 }
