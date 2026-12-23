@@ -14,6 +14,7 @@ import {
   patternOrigin,
   type Brick,
   type BrickWork,
+  type HoleRow,
 } from './bricks';
 import {
   chunkAtWorld,
@@ -253,6 +254,115 @@ function addOpeningCore(
 }
 
 /**
+ * One end of a course of the hole of a secret door, as the mortar is cut
+ * there: `side` is -1 for the end at `from` and 1 for the one at `to`.
+ * Where the hole is wider in the course below or above, the brick at
+ * this end stands out into it, and the mortar keeps inside that brick.
+ */
+function holeEnd(
+  hole: readonly HoleRow[],
+  index: number,
+  side: -1 | 1,
+): {
+  /** Where the mortar ends, along the wall. */
+  edge: number;
+  /** Where it ends in the widest of this course and those next to it. */
+  clear: number;
+  bottom: number;
+  top: number;
+  wideBelow: boolean;
+  wideAbove: boolean;
+} {
+  const row = hole[index];
+  const end = (of: HoleRow): number => (side < 0 ? of.from : of.to);
+  const isWider = (other: HoleRow | undefined): boolean =>
+    other !== undefined && side * (end(other) - end(row)) > 0;
+  const [above, below] = [hole[index - 1], hole[index + 1]];
+  const wideBelow = isWider(below);
+  const wideAbove = isWider(above);
+  const outermost = [above, below]
+    .filter(isWider)
+    .reduce(
+      (most, other) => side * Math.max(side * most, side * end(other)),
+      end(row),
+    );
+  return {
+    edge: end(row) + side * CORE_INSET,
+    clear: outermost + side * CORE_INSET,
+    bottom: wideBelow ? row.bottom + MORTAR_WIDTH : row.bottom,
+    top: wideAbove ? row.top - MORTAR_WIDTH : row.top,
+    wideBelow,
+    wideAbove,
+  };
+}
+
+/**
+ * The mortar inside the hole that an open secret door leaves in the wall
+ * at a tile: at both ends of every course of it, and over the top.
+ */
+function addHoleLining(
+  builder: MeshBuilder,
+  hole: readonly HoleRow[],
+  tileX: number,
+  tileY: number,
+): void {
+  const alongX = (tileX & 1) === 1;
+  const near = tileStart(alongX ? tileY : tileX) + CORE_INSET;
+  const far = tileEnd(alongX ? tileY : tileX) - CORE_INSET;
+  const at = (along: number, y: number, across: number): Vec3 =>
+    alongX ? [along, y, across] : [across, y, along];
+  const attributes = (
+    corners: readonly (readonly [number, number])[],
+  ): Record<string, CornerValues> => ({
+    uv: corners.map(([along, y]) => [
+      along,
+      1 - y / WALL_HEIGHT,
+    ]) as unknown as CornerValues,
+    decalUv: same([0.5, 0.5]),
+    decal: same([0]),
+  });
+  /** A surface across the wall between two points of its face. */
+  const lining = (
+    from: readonly [number, number],
+    to: readonly [number, number],
+    normal: readonly [number, number],
+  ): void => {
+    builder.quad(
+      [
+        at(from[0], from[1], near),
+        at(to[0], to[1], near),
+        at(to[0], to[1], far),
+        at(from[0], from[1], far),
+      ],
+      alongX ? [normal[0], normal[1], 0] : [0, normal[1], normal[0]],
+      attributes([from, to, to, from]),
+    );
+  };
+  const roof = hole[0].top + CORE_INSET;
+  lining(
+    [hole[0].from - CORE_INSET, roof],
+    [hole[0].to + CORE_INSET, roof],
+    [0, -1],
+  );
+  hole.forEach((_, index) => {
+    for (const side of [-1, 1] as const) {
+      const { edge, bottom, top, wideBelow, wideAbove } = holeEnd(
+        hole,
+        index,
+        side,
+      );
+      // Past the course above and below, to close the joint between
+      // them, where bricks hide it.
+      lining(
+        [edge, wideBelow ? bottom : Math.max(0, bottom - MORTAR_WIDTH)],
+        [edge, wideAbove ? top : Math.min(roof, top + MORTAR_WIDTH)],
+        [-side, 0],
+      );
+    }
+  });
+}
+
+/**
  * The mortar the bricks are set in: the faces of every wall tile that
  * border open floor, set back behind the faces of the bricks. Attributes:
  * `uv`, the place in the crack images (along the wall in world units, and
@@ -340,31 +450,70 @@ export function buildWallGeometry(
           phase >= 0 ? patternOrigin(tileStart(tileAlong), phase) : 0;
         const at = (along: number, y: number): Vec3 =>
           alongX ? [along, y, plane] : [plane, y, along];
-        builder.quad(
-          [
-            at(start, 0),
-            at(stop, 0),
-            at(stop, WALL_HEIGHT),
-            at(start, WALL_HEIGHT),
-          ],
-          [DX[facing], 0, DY[facing]],
-          {
-            // Rows of the crack images run down from the top of the wall.
-            uv: [
-              [start - origin, 1],
-              [stop - origin, 1],
-              [stop - origin, 0],
-              [start - origin, 0],
-            ],
-            decalUv: [
-              [across(start), 1],
-              [across(stop), 1],
-              [across(stop), 0],
-              [across(start), 0],
-            ],
-            decal: same([value & DECAL_KIND_MASK]),
-          },
-        );
+        /** A piece of the face, between two places along and two heights. */
+        const piece = (
+          from: number,
+          to: number,
+          bottom: number,
+          top: number,
+        ): void => {
+          // Rows of the crack images run down from the top of the wall.
+          const down = (y: number): number => 1 - y / WALL_HEIGHT;
+          builder.quad(
+            [at(from, bottom), at(to, bottom), at(to, top), at(from, top)],
+            [DX[facing], 0, DY[facing]],
+            {
+              uv: [
+                [from - origin, down(bottom)],
+                [to - origin, down(bottom)],
+                [to - origin, down(top)],
+                [from - origin, down(top)],
+              ],
+              decalUv: [
+                [across(from), down(bottom)],
+                [across(to), down(bottom)],
+                [across(to), down(top)],
+                [across(from), down(top)],
+              ],
+              decal: same([value & DECAL_KIND_MASK]),
+            },
+          );
+        };
+        const hole = work.holes.get(tileY * map.width + tileX);
+        if (hole === undefined) {
+          piece(start, stop, 0, WALL_HEIGHT);
+          continue;
+        }
+        // Around the hole of a secret door, which is a little larger in
+        // the mortar than in the bricks.
+        piece(start, stop, hole[0].top + CORE_INSET, WALL_HEIGHT);
+        hole.forEach((row, index) => {
+          const rowTop = index === 0 ? row.top + CORE_INSET : row.top;
+          for (const side of [-1, 1] as const) {
+            const { edge, clear, bottom, top } = holeEnd(hole, index, side);
+            const outer = side < 0 ? start : stop;
+            // Beside the hole, and then behind the brick that stands
+            // out into it.
+            piece(
+              Math.min(outer, clear),
+              Math.max(outer, clear),
+              row.bottom,
+              rowTop,
+            );
+            if (clear !== edge) {
+              piece(
+                Math.min(clear, edge),
+                Math.max(clear, edge),
+                bottom,
+                index === 0 ? rowTop : top,
+              );
+            }
+          }
+        });
+      }
+      const hole = work.holes.get(tileY * map.width + tileX);
+      if (hole !== undefined) {
+        addHoleLining(builder, hole, tileX, tileY);
       }
     }
   }
@@ -504,6 +653,9 @@ export interface BrickBlock {
  * `wall` (which way its wall runs, where the cell beside it starts, and
  * the decal values of the wall's two faces) and `tone` (its brightness,
  * how well moss takes to it, and where the crack images start). Blocks of
+ * Other bricks hold `secret`: the number of the secret door that takes
+ * each away when it opens, or 0; how far it is set back in its wall as
+ * part of the door's panel; and 1 for the mortar behind the panel.
  * `whole` bricks also hold `stone`: the cosine and sine of the angle each
  * is turned by, what it is made of, and its taper; and `lean`: see Brick.
  */
@@ -558,6 +710,7 @@ export function buildBrickGeometries(
     const tone = new Float32Array(bricks.length * VEC3_SIZE);
     const stone = new Float32Array(bricks.length * VEC4_SIZE);
     const lean = new Float32Array(bricks.length * VEC2_SIZE);
+    const secret = new Float32Array(bricks.length * VEC3_SIZE);
     const { whole } = bricks[0];
     const low = [Infinity, Infinity, Infinity];
     const high = [-Infinity, -Infinity, -Infinity];
@@ -574,6 +727,7 @@ export function buildBrickGeometries(
       );
       tone.set([brick.shade, brick.moss, brick.pattern], i * VEC3_SIZE);
       lean.set(brick.lean, i * VEC2_SIZE);
+      secret.set([brick.secret, brick.sink, brick.plug ? 1 : 0], i * VEC3_SIZE);
       stone.set(
         [
           Math.cos(brick.turn),
@@ -600,6 +754,8 @@ export function buildBrickGeometries(
     if (whole) {
       own.stone = new InstancedBufferAttribute(stone, VEC4_SIZE);
       own.lean = new InstancedBufferAttribute(lean, VEC2_SIZE);
+    } else {
+      own.secret = new InstancedBufferAttribute(secret, VEC3_SIZE);
     }
     const [detailed, plain] = templates[whole ? 1 : 0].map((template) => {
       const geometry = new InstancedBufferGeometry();

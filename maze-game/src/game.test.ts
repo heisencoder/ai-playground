@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   burnTorch,
+  createFloor,
   createGame,
+  createGameFromFloors,
   defaultMaxPath,
   gemCountFor,
   gemsCollected,
@@ -14,6 +16,7 @@ import {
   DIRECTIONS,
   DX,
   DY,
+  East,
   hasWall,
   North,
   rotate,
@@ -22,6 +25,8 @@ import {
   type Maze,
 } from './maze';
 
+import { emptyDecor } from './decor';
+import type { SecretDoor } from './secretdoors';
 import { buildMaze, type Opening, createGameFromMaze } from './testing';
 import { TORCH_MAX, TORCH_MIN, TORCH_START } from './torch';
 
@@ -321,5 +326,46 @@ describe('the longest passage', () => {
       createGame({ width: 12, height: 12, seed: 'p', maxPath }).floors[0].maze
         .walls;
     expect(walls(2)).not.toEqual(walls(200));
+  });
+});
+
+describe('secret doors', () => {
+  /** Two cells side by side with a wall between them; the player faces it. */
+  function twoCells(secrets: SecretDoor[]): GameState {
+    const maze = buildMaze(2, 1, [], { x: 0, y: 0 }, { x: 1, y: 0 });
+    const state = createGameFromFloors(
+      { width: 2, height: 1, seed: 'unused' },
+      [createFloor(maze, new Set(), [], emptyDecor(maze), [], secrets)],
+      [],
+    );
+    state.pose = { ...state.pose, dir: East };
+    return state;
+  }
+
+  it('lets the player walk through, and is found by that', () => {
+    const door: SecretDoor = { x: 0, y: 0, dir: East, found: false };
+    const state = twoCells([door]);
+    const event = step(state, 'forward');
+    expect(event?.kind).toBe('move');
+    expect(event?.openedDoor).toBe(true);
+    expect(state.pose.x).toBe(1);
+    expect(door.found).toBe(true);
+    // It is open from then on.
+    expect(hasWall(state.floors[0].maze, 0, 0, East)).toBe(false);
+  });
+
+  it('can be walked through from the other side', () => {
+    const door: SecretDoor = { x: 0, y: 0, dir: East, found: false };
+    const state = twoCells([door]);
+    step(state, 'forward');
+    // The way back is an opening like any other.
+    expect(step(state, 'backward')?.openedDoor).toBe(false);
+    expect(state.pose.x).toBe(0);
+  });
+
+  it('leaves any other wall solid', () => {
+    const state = twoCells([]);
+    expect(step(state, 'forward')?.kind).toBe('bump');
+    expect(state.pose.x).toBe(0);
   });
 });

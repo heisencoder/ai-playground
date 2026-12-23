@@ -1,3 +1,4 @@
+import type { SecretDoor } from './secretdoors';
 import { cssColor, PLAYER_COLOR } from './palette';
 import { STAIR_CELLS, stairCell, type Stairway } from './floors';
 import {
@@ -11,6 +12,7 @@ import {
 import {
   drawArrow,
   drawDot,
+  drawSecretDoor,
   MAP_COLORS,
   strokeBarredWall,
   strokeStairs,
@@ -94,6 +96,8 @@ export interface ReplayFloor {
    * they never saw are drawn darker. Everything is bright if not given.
    */
   readonly seen?: Knowledge;
+  /** The floor's secret doors: all are shown, found or not. */
+  readonly secrets?: readonly SecretDoor[];
 }
 
 /** Walls and stairways the player never saw. */
@@ -109,7 +113,7 @@ const LABEL_COLOR = 'rgba(232, 228, 220, 0.6)';
  */
 function drawFloorBackdrop(
   ctx: CanvasRenderingContext2D,
-  { maze, grilles, seen }: ReplayFloor,
+  { maze, grilles, seen, secrets = [] }: ReplayFloor,
   points: readonly ReplayPoint[],
   scale: number,
   stairs: readonly Stairway[],
@@ -158,6 +162,9 @@ function drawFloorBackdrop(
       });
     ctx.strokeStyle = found ? MAP_COLORS.stairs : UNSEEN_STAIRS;
     strokeStairs(ctx, stair, scale);
+  }
+  for (const door of secrets) {
+    drawSecretDoor(ctx, door, scale);
   }
 
   ctx.lineWidth = lineWidth(scale, ROUTE_WIDTH, MIN_ROUTE_PX);

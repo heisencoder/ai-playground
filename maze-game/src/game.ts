@@ -1,3 +1,4 @@
+import { placeSecretDoors, secretDoorAt, type SecretDoor } from './secretdoors';
 import {
   cellIndex,
   deadEnds,
@@ -6,6 +7,7 @@ import {
   DY,
   East,
   generateMaze,
+  openWall,
   hasWall,
   inBounds,
   isExitMove,
@@ -112,6 +114,8 @@ export interface FloorState {
   readonly rooms: readonly Room[];
   /** Moss, cracks, doorways and other details on the walls. */
   readonly decor: Decor;
+  /** Walls that can be walked through: see secretdoors.ts. */
+  readonly secrets: SecretDoor[];
 }
 
 export interface GameState {
@@ -164,6 +168,8 @@ export interface StepEvent {
   readonly collectedGem: boolean;
   /** Whether a move took the player into a cell for the first time. */
   readonly firstVisit: boolean;
+  /** Whether a move took the player through a secret door not yet open. */
+  readonly openedDoor?: boolean;
 }
 
 const CELLS_PER_GEM = 12;
@@ -251,6 +257,7 @@ export function createFloor(
   wallTorches: readonly WallTorch[] = [],
   decor: Decor = emptyDecor(maze),
   rooms: readonly Room[] = [],
+  secrets: SecretDoor[] = [],
 ): FloorState {
   return {
     maze,
@@ -260,6 +267,7 @@ export function createFloor(
     wallTorches,
     decor,
     rooms,
+    secrets,
   };
 }
 
@@ -369,7 +377,7 @@ export function createGame(config: GameConfig): GameState {
     stairs = building.stairs;
   }
   const totalGems = gemCountFor(config.width, config.height, count);
-  const floors = mazes.map((carved, index) => {
+  const furnished = mazes.map((carved, index) => {
     // Separate generators, so that one floor does not change another, and
     // torches do not change a seed's maze or gems.
     const tag = index === 0 ? '' : `:${index}`;
@@ -404,8 +412,17 @@ export function createGame(config: GameConfig): GameState {
         ? { rooms, mossFactor: LOWER_FLOOR_MOSS, tallDoors: stairFeet(stairs) }
         : { rooms },
     );
-    return createFloor(maze, gems, wallTorches, decor, rooms);
+    return { maze, gems, wallTorches, decor, rooms };
   });
+  const secrets = placeSecretDoors(
+    furnished,
+    stairs,
+    createRng(`${config.seed}:secrets`),
+  );
+  const floors = furnished.map(
+    ({ maze, gems, wallTorches, decor, rooms }, index) =>
+      createFloor(maze, gems, wallTorches, decor, rooms, secrets[index]),
+  );
   return createGameFromFloors(config, floors, stairs);
 }
 
@@ -433,14 +450,23 @@ function travel(state: GameState, moveDir: Direction): StepEvent {
     collectedGem: false,
     firstVisit: false,
   };
-  const { maze } = currentFloor(state);
+  const { maze, secrets } = currentFloor(state);
+  let openedDoor = false;
   if (isExitMove(maze, from.x, from.y, moveDir)) {
     state.status = 'escaped';
     state.steps += 1;
     return { ...base, kind: 'escape', to: from };
   }
   if (hasWall(maze, from.x, from.y, moveDir)) {
-    return { ...base, kind: 'bump', to: from };
+    const index = secretDoorAt(secrets, from.x, from.y, moveDir);
+    if (index < 0) {
+      return { ...base, kind: 'bump', to: from };
+    }
+    // Walking through a secret door opens it for good: its panel goes,
+    // and it is a wall no longer.
+    secrets[index].found = true;
+    openedDoor = true;
+    openWall(maze, from.x, from.y, moveDir);
   }
   const x = from.x + DX[moveDir];
   const y = from.y + DY[moveDir];
@@ -465,7 +491,7 @@ function travel(state: GameState, moveDir: Direction): StepEvent {
   state.torch = clampTorch(
     clampTorch(state.torch - cost) + (collectedGem ? TORCH_GEM_BOOST : 0),
   );
-  return { ...base, kind: 'move', to, collectedGem, firstVisit };
+  return { ...base, kind: 'move', to, collectedGem, firstVisit, openedDoor };
 }
 
 function apply(state: GameState, action: Action): StepEvent {

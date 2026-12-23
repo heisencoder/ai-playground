@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { strokeBarredWall, strokeWall } from './mapdraw';
+import { drawSecretDoor, strokeBarredWall, strokeWall } from './mapdraw';
 import { East, North } from './maze';
 
 /** Records the lines and dots drawn on it. */
@@ -67,5 +67,32 @@ describe('strokeBarredWall', () => {
         expect(x - dots[i - 1][0]).toBeGreaterThan(2 * radius);
       }
     });
+  });
+});
+
+describe('drawSecretDoor', () => {
+  function draw(scale: number): { letters: string[]; lines: number[][] } {
+    const { ctx, lines } = recorder();
+    const letters: string[] = [];
+    Object.assign(ctx, {
+      strokeText: (): void => undefined,
+      fillText: (text: string): void => {
+        letters.push(text);
+      },
+    });
+    drawSecretDoor(ctx, { x: 1, y: 2, dir: East, found: true }, scale);
+    return { letters, lines };
+  }
+
+  it('draws the wall, and an S on it where there is room', () => {
+    const { letters, lines } = draw(40);
+    expect(lines).toEqual([[80, 80, 80, 120]]);
+    expect(letters).toEqual(['S']);
+  });
+
+  it('draws only the wall on a small map', () => {
+    const { letters, lines } = draw(8);
+    expect(lines).toEqual([[16, 16, 16, 24]]);
+    expect(letters).toEqual([]);
   });
 });

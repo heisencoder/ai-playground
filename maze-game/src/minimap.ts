@@ -15,6 +15,7 @@ import { chandelierRooms, roomCells } from './rooms';
 import {
   drawArrow,
   drawDot,
+  drawSecretDoor,
   MAP_COLORS,
   strokeBarredWall,
   strokeStairs,
@@ -61,7 +62,7 @@ export function drawFloorMap(
   scale: number,
   camera: CameraPose | null,
 ): void {
-  const { maze, seen, visited, gems, decor, wallTorches, rooms } =
+  const { maze, seen, visited, gems, decor, wallTorches, rooms, secrets } =
     state.floors[floor];
   ctx.lineWidth = lineWidth(scale, MAP_WALL_WIDTH);
   ctx.lineCap = 'round';
@@ -107,6 +108,12 @@ export function drawFloorMap(
   ctx.stroke();
   for (const [x, y, dir] of barred) {
     strokeBarredWall(ctx, x, y, dir, scale);
+  }
+  // A secret door is on the map once the player has been through it.
+  for (const door of secrets) {
+    if (door.found) {
+      drawSecretDoor(ctx, door, scale);
+    }
   }
   if (
     isPlaced(maze.exit) &&

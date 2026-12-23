@@ -1,3 +1,4 @@
+import type { SecretDoor } from './secretdoors';
 import { type Decor } from './decor';
 import {
   EXIT_DOOR_STYLE,
@@ -27,6 +28,7 @@ import {
   TILE_OPEN,
   TILE_WALL,
   tileEnd,
+  tileOfCell,
   tileStart,
   WALL_THICKNESS,
   type TileMap,
@@ -108,6 +110,17 @@ const SALT = {
 const GAP_MIX = { a: 7, b: 13, c: 3 };
 const FACE_MIX = { a: 5, b: 3, c: 11 };
 
+/** A secret door has a panel of bricks set back, this many courses high. */
+export const SECRET_DOOR_COURSES = 6;
+/** Half the width of that panel, in half bricks: it is two bricks wide. */
+const SECRET_DOOR_HALF_WIDTH = 2;
+/** How far the bricks of the panel are set back: the width of the mortar. */
+export const SECRET_DOOR_DEPTH = MORTAR_WIDTH;
+/** The mortar behind the panel stops this far short of the bricks beside it. */
+const PLUG_GAP = 0.0005;
+/** A sunken brick still stands this far out of the mortar around it. */
+const SECRET_DOOR_PROUD = 0.001;
+
 /** A brick's wall runs along x, or along z, or it is the filling of a post. */
 export const ALONG_X = 0;
 export const ALONG_Z = 1;
@@ -159,10 +172,39 @@ export interface Brick {
   readonly lean: readonly [number, number];
   /** What it is made of: one of the MATERIAL values. */
   readonly material: number;
+  /**
+   * How far each face of the brick is set back in its wall, for a brick
+   * of the panel of a secret door. 0 for any other brick.
+   */
+  readonly sink: number;
+  /**
+   * The number of the secret door, counted from 1, that takes the brick
+   * away when it opens. 0 for most bricks.
+   */
+  readonly secret: number;
+  /**
+   * Whether it is not a brick but the mortar behind the panel of a
+   * secret door, which goes with the panel.
+   */
+  readonly plug: boolean;
+}
+
+/** One course of the hole that an open secret door leaves in its wall. */
+export interface HoleRow {
+  /** Along the wall, in world units: the ends of the bricks beside it. */
+  readonly from: number;
+  readonly to: number;
+  readonly bottom: number;
+  readonly top: number;
 }
 
 export interface BrickWork {
   readonly bricks: readonly Brick[];
+  /**
+   * For each wall tile with a secret door, by its index in the tile map,
+   * the courses of the hole the door leaves, from the top down.
+   */
+  readonly holes: ReadonlyMap<number, readonly HoleRow[]>;
   /**
    * For every wall tile, 0 or 1: in courses of that parity (counted from
    * the top) the wall's bricks start and end inside its posts. -1 for
@@ -448,8 +490,21 @@ export function patternOrigin(spanStart: number, phase: number): number {
 }
 
 /** Lays every brick of the maze's walls. */
-export function layBricks(maze: Maze, map: TileMap, decor: Decor): BrickWork {
+export function layBricks(
+  maze: Maze,
+  map: TileMap,
+  decor: Decor,
+  secrets: readonly SecretDoor[] = [],
+): BrickWork {
   const { width, height, tiles } = map;
+  /** The number of the secret door in each wall tile, counted from 1. */
+  const secretTiles = new Map<number, number>();
+  secrets.forEach((door, index) => {
+    const tileX = tileOfCell(door.x) + DX[door.dir];
+    const tileY = tileOfCell(door.y) + DY[door.dir];
+    secretTiles.set(tileY * width + tileX, index + 1);
+  });
+  const holes = new Map<number, HoleRow[]>();
   const styles = new Uint8Array(width * height);
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
@@ -596,6 +651,9 @@ export function layBricks(maze: Maze, map: TileMap, decor: Decor): BrickWork {
             shade: hash2(seed, SALT.shade),
             moss: hash2(seed, SALT.moss),
             ...whole,
+            sink: 0,
+            secret: 0,
+            plug: false,
           });
         }
         continue;
@@ -627,11 +685,20 @@ export function layBricks(maze: Maze, map: TileMap, decor: Decor): BrickWork {
         course: number,
         depth: number,
         shape: Pick<Brick, 'whole' | 'turn' | 'taper' | 'lean' | 'material'>,
+        secret = 0,
       ): void => {
         const inset = (WALL_THICKNESS * (1 - depth)) / 2;
-        const a0 =
-          tileStart(acrossTile) + inset + setBack(seed, 1, SALT.nearFace);
-        const a1 = tileEnd(acrossTile) - inset - setBack(seed, 1, SALT.farFace);
+        const near = setBack(seed, 1, SALT.nearFace);
+        const far = setBack(seed, 1, SALT.farFace);
+        const a0 = tileStart(acrossTile) + inset + near;
+        const a1 = tileEnd(acrossTile) - inset - far;
+        // Not so far that the mortar would close over a face.
+        const sink = !secret
+          ? 0
+          : Math.min(
+              SECRET_DOOR_DEPTH,
+              CORE_INSET - SECRET_DOOR_PROUD - Math.max(near, far),
+            );
         bricks.push({
           min: alongX ? [from[0], from[1], a0] : [a0, from[1], from[0]],
           max: alongX ? [to[0], to[1], a1] : [a1, to[1], to[0]],
@@ -644,6 +711,9 @@ export function layBricks(maze: Maze, map: TileMap, decor: Decor): BrickWork {
           shade: hash2(seed, SALT.shade),
           moss: hash2(seed, SALT.moss),
           ...shape,
+          sink,
+          secret,
+          plug: false,
         });
       };
       for (let course = 0; course < COURSES; course++) {
@@ -668,6 +738,13 @@ export function layBricks(maze: Maze, map: TileMap, decor: Decor): BrickWork {
         }
         const bottom = edges[course + 1] + gap(seed, SALT.below, SALT.bed);
         const top = edges[course] - gap(seed, SALT.above, SALT.bed);
+        const door =
+          style === 0 && course >= COURSES - SECRET_DOOR_COURSES
+            ? (secretTiles.get(key) ?? 0)
+            : 0;
+        /** The ends of the bricks on either side of the door's panel. */
+        let holeFrom = -Infinity;
+        let holeTo = Infinity;
         for (let index = 0; index + 1 < marks.length; index++) {
           const [fromMark, toMark] = [marks[index], marks[index + 1]];
           // Joints in the middle of the wall are not quite evenly spaced.
@@ -702,7 +779,30 @@ export function layBricks(maze: Maze, map: TileMap, decor: Decor): BrickWork {
           const to = nominalTo - endGap(toMark, 1, index + 1);
           const own = seed + index * SALT.brickStep;
           if (style === 0) {
-            place([from, bottom], [to, top], own, course, 1, whole);
+            // The panel of a secret door: the bricks in the middle of the
+            // wall, from the floor up.
+            const middle = (fromMark + toMark) / 2 - units / 2;
+            const inPanel = Math.abs(middle) <= SECRET_DOOR_HALF_WIDTH;
+            place(
+              [from, bottom],
+              [to, top],
+              own,
+              course,
+              1,
+              // The tops and bottoms of the bricks around the hole that
+              // the door leaves show once it is open.
+              secretTiles.has(key) && !(inPanel && door !== 0)
+                ? { ...whole, whole: true }
+                : whole,
+              inPanel ? door : 0,
+            );
+            if (door !== 0 && !inPanel) {
+              if (middle < 0) {
+                holeFrom = Math.max(holeFrom, to);
+              } else {
+                holeTo = Math.min(holeTo, from);
+              }
+            }
             continue;
           }
           const pieces = cutBrick(
@@ -725,6 +825,52 @@ export function layBricks(maze: Maze, map: TileMap, decor: Decor): BrickWork {
                 lean: [piece.leanFrom * CELL_SIZE, piece.leanTo * CELL_SIZE],
               },
             );
+          });
+        }
+        if (door !== 0) {
+          // The hole runs up to the brick above it, and down to the floor.
+          const row: HoleRow = {
+            from: holeFrom,
+            to: holeTo,
+            bottom: course === COURSES - 1 ? 0 : edges[course + 1],
+            top:
+              course === COURSES - SECRET_DOOR_COURSES
+                ? edges[course] + MORTAR_WIDTH / 2
+                : edges[course],
+          };
+          holes.set(key, [...(holes.get(key) ?? []), row]);
+          // The mortar behind the panel, which goes when the panel does.
+          // It runs on behind the joints with the courses above and
+          // below, where the hole is narrower there.
+          const plugBottom = Math.max(0, row.bottom - MORTAR_WIDTH);
+          const plugTop =
+            course === COURSES - SECRET_DOOR_COURSES
+              ? row.top
+              : row.top + MORTAR_WIDTH;
+          const along = [row.from + PLUG_GAP, row.to - PLUG_GAP];
+          const across = [
+            tileStart(acrossTile) + CORE_INSET,
+            tileEnd(acrossTile) - CORE_INSET,
+          ];
+          bricks.push({
+            min: alongX
+              ? [along[0], plugBottom, across[0]]
+              : [across[0], plugBottom, along[0]],
+            max: alongX
+              ? [along[1], plugTop, across[1]]
+              : [across[1], plugTop, along[1]],
+            axis: alongX ? ALONG_X : ALONG_Z,
+            course,
+            spanStart,
+            pattern: patternOrigin(spanStart, phase),
+            decalPlus: 0,
+            decalMinus: 0,
+            shade: 0,
+            moss: 0,
+            ...whole,
+            sink: 0,
+            secret: door,
+            plug: true,
           });
         }
       }
@@ -750,5 +896,5 @@ export function layBricks(maze: Maze, map: TileMap, decor: Decor): BrickWork {
       });
     }
   }
-  return { bricks, phases };
+  return { bricks, phases, holes };
 }

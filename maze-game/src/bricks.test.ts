@@ -8,8 +8,12 @@ import {
   layBricks,
   patternOrigin,
   POST,
+  SECRET_DOOR_COURSES,
+  SECRET_DOOR_DEPTH,
   type Brick,
 } from './bricks';
+import { EPSILON } from './math';
+import type { SecretDoor } from './secretdoors';
 import { emptyDecor, placeDecor } from './decor';
 import {
   DOOR_ARCH,
@@ -564,6 +568,89 @@ describe('patternOrigin', () => {
           expect(nearest / scale).toBeLessThan(0.02);
         }
       }
+    }
+  });
+});
+
+describe('the panel of a secret door', () => {
+  const maze = buildMaze(2, 2, [], { x: 0, y: 1 }, { x: 1, y: 0 });
+  const map = buildTileMap(maze);
+  const door: SecretDoor = { x: 0, y: 0, dir: East, found: false };
+  const { bricks, holes } = layBricks(maze, map, emptyDecor(maze), [door]);
+  const sunk = bricks.filter((brick) => brick.sink > 0);
+  const middle = (tileStart(2) + tileEnd(2)) / 2;
+  const wallMiddle = (tileStart(1) + tileEnd(1)) / 2;
+
+  it('is in the wall of the door and no other', () => {
+    expect(sunk.length).toBeGreaterThan(0);
+    for (const brick of sunk) {
+      expect((brick.min[0] + brick.max[0]) / 2).toBeCloseTo(middle, 1);
+      expect(brick.min[2]).toBeGreaterThanOrEqual(tileStart(1));
+      expect(brick.max[2]).toBeLessThanOrEqual(tileEnd(1));
+    }
+    const plain = layBricks(maze, map, emptyDecor(maze)).bricks;
+    expect(plain.every((brick) => brick.sink === 0)).toBe(true);
+  });
+
+  it('is six courses high from the floor and about two bricks wide', () => {
+    const tops = new Set(sunk.map((brick) => brick.max[1].toFixed(4)));
+    expect(tops.size).toBe(SECRET_DOOR_COURSES);
+    expect(Math.min(...sunk.map((brick) => brick.min[1]))).toBeCloseTo(0, 1);
+    const from = Math.min(...sunk.map((brick) => brick.min[2]));
+    const to = Math.max(...sunk.map((brick) => brick.max[2]));
+    // Courses are laid half a brick apart, so the panel has a toothed
+    // edge: two bricks in one course, three in the next.
+    expect(to - from).toBeLessThanOrEqual(3 * BRICK_LENGTH + EPSILON);
+    expect(to - from).toBeGreaterThanOrEqual(2 * BRICK_LENGTH - 0.02);
+    expect((from + to) / 2).toBeCloseTo(wallMiddle, 2);
+  });
+
+  it('goes with the mortar behind it when the door opens', () => {
+    const taken = bricks.filter((brick) => brick.secret === 1);
+    expect(taken.filter((brick) => !brick.plug)).toEqual(sunk);
+    const plugs = taken.filter((brick) => brick.plug);
+    expect(plugs).toHaveLength(SECRET_DOOR_COURSES);
+    for (const plug of plugs) {
+      // Behind the faces of the bricks, and between those beside the panel.
+      expect(plug.min[0]).toBeCloseTo(tileStart(2) + CORE_INSET);
+      expect(plug.max[0]).toBeCloseTo(tileEnd(2) - CORE_INSET);
+      for (const brick of bricks.filter(
+        (other) =>
+          other.secret === 0 &&
+          other.course === plug.course &&
+          Math.abs((other.min[0] + other.max[0]) / 2 - middle) < 0.1,
+      )) {
+        expect(brick.max[2] <= plug.min[2] || brick.min[2] >= plug.max[2]).toBe(
+          true,
+        );
+      }
+    }
+  });
+
+  it('leaves a hole as wide as the panel in every course of it', () => {
+    const rows = holes.get(1 * map.width + 2) ?? [];
+    expect(rows).toHaveLength(SECRET_DOOR_COURSES);
+    rows.forEach((row) => {
+      const inRow = sunk.filter(
+        (brick) => brick.min[1] >= row.bottom && brick.max[1] <= row.top,
+      );
+      expect(inRow.length).toBeGreaterThanOrEqual(2);
+      for (const brick of inRow) {
+        expect(brick.min[2]).toBeGreaterThan(row.from);
+        expect(brick.max[2]).toBeLessThan(row.to);
+      }
+    });
+  });
+
+  it('is set back by about the mortar, and never behind it', () => {
+    for (const brick of sunk) {
+      expect(brick.sink).toBeLessThanOrEqual(SECRET_DOOR_DEPTH);
+      expect(brick.sink).toBeGreaterThan(SECRET_DOOR_DEPTH / 2);
+      // Both faces still stand out of the mortar.
+      expect(brick.min[0] + brick.sink).toBeLessThan(tileStart(2) + CORE_INSET);
+      expect(brick.max[0] - brick.sink).toBeGreaterThan(
+        tileEnd(2) - CORE_INSET,
+      );
     }
   });
 });

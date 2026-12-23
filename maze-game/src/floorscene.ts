@@ -1,3 +1,4 @@
+import { SECRET_DOOR_SECONDS } from './secretdoors';
 import {
   DoubleSide,
   Mesh,
@@ -91,6 +92,7 @@ import {
   SOLID_VERTEX,
   WALL_FRAGMENT,
   WALL_VERTEX,
+  SECRET_SLOTS,
 } from './shaders';
 import {
   BRICK_TEXTURE_HEIGHT,
@@ -263,6 +265,8 @@ export class FloorScene {
   readonly seen: Uint8Array;
   /** 1 for each cell walked on, for the color of the floor. */
   readonly visitedTexture: DataTexture;
+  /** How far open each secret door is: see `uSecretOpen` in the shaders. */
+  private readonly secretOpen = new Array<number>(SECRET_SLOTS).fill(0);
   private readonly gemMaterial: ShaderMaterial;
   private readonly gems = new Map<number, Mesh>();
   /** The walls, in the chunks that have any. */
@@ -370,7 +374,8 @@ export class FloorScene {
    */
   private buildWalls(grid: ChunkGrid): ChunkMeshes[] {
     const { art, level } = this;
-    const { maze, map, decor, palette, wallTorches, chandeliers } = level;
+    const { maze, map, decor, palette, wallTorches, chandeliers, secrets } =
+      level;
     const directions = this.pool.own(
       dataTexture(
         buildTorchDirections(
@@ -395,7 +400,10 @@ export class FloorScene {
     const mortarMaterial = this.lit(WALL_VERTEX, WALL_FRAGMENT, wallUniforms, {
       MORTAR: '',
     });
-    const brickMaterial = this.lit(BRICK_VERTEX, WALL_FRAGMENT, wallUniforms);
+    const brickMaterial = this.lit(BRICK_VERTEX, WALL_FRAGMENT, {
+      ...wallUniforms,
+      uSecretOpen: { value: this.secretOpen },
+    });
     // The bricks and stones around openings.
     const stoneMaterial = this.lit(BRICK_VERTEX, WALL_FRAGMENT, wallUniforms, {
       WHOLE: '',
@@ -418,7 +426,7 @@ export class FloorScene {
     cobwebMaterial.depthWrite = false;
     cobwebMaterial.side = DoubleSide;
 
-    const work = layBricks(maze, map, decor);
+    const work = layBricks(maze, map, decor, secrets);
     const chunks: ChunkMeshes[] = [];
     for (let chunk = 0; chunk < grid.columns * grid.rows; chunk++) {
       const { x, z } = chunkCenter(grid, chunk);
@@ -625,6 +633,23 @@ export class FloorScene {
   isShaft(cell: number): boolean {
     const { maze } = this.level;
     return isShaft(maze, cell % maze.width, Math.floor(cell / maze.width));
+  }
+
+  /**
+   * Fades away the panel of each secret door the player has been through;
+   * `seconds` is the time since the frame before.
+   */
+  syncSecrets(doors: readonly { found: boolean }[], seconds: number): void {
+    doors.forEach((door, index) => {
+      // Slot 0 is for the bricks of no door, and stays closed.
+      const slot = index + 1;
+      if (door.found && slot < SECRET_SLOTS && this.secretOpen[slot] < 1) {
+        this.secretOpen[slot] = Math.min(
+          1,
+          this.secretOpen[slot] + seconds / SECRET_DOOR_SECONDS,
+        );
+      }
+    });
   }
 
   /** Adds and removes gem meshes to match the frame, and animates them. */
