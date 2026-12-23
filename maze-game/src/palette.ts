@@ -1,6 +1,9 @@
 import { randomInt, type Rng } from './rng';
 
+/** A color: red, green and blue, each 0..BYTE_MAX. */
 export type Rgb = readonly [number, number, number];
+/** The largest value of a byte: full strength of a color channel. */
+export const BYTE_MAX = 255;
 
 export interface Palette {
   readonly name: string;

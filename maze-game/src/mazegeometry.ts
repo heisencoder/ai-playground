@@ -1,6 +1,6 @@
 import {
   BufferAttribute,
-  BufferGeometry,
+  type BufferGeometry,
   InstancedBufferAttribute,
   InstancedBufferGeometry,
   Sphere,
@@ -31,7 +31,18 @@ import {
 } from './doorframe';
 import { FLOOR_DROP, stairRun, type Stairway } from './floors';
 import { DX, DY, East, North, South, West, type Maze } from './maze';
-import type { Rgb } from './palette';
+import {
+  cross,
+  dot,
+  MeshBuilder,
+  normalize,
+  same,
+  sub,
+  type CornerValues,
+  type Corners,
+  type Vec3,
+} from './meshbuilder';
+import { BYTE_MAX, type Rgb } from './palette';
 import { BRICK_LENGTH, COURSES, MORTAR_WIDTH } from './textures';
 import {
   wallTorchAnchor,
@@ -57,10 +68,6 @@ import {
  */
 export const WALL_HEIGHT = 1;
 
-export type Vec3 = readonly [number, number, number];
-
-const CHANNEL_MAX = 255;
-
 /** Wall torch shape: heights above the floor and sizes, in world units. */
 const STEM_WALL_HEIGHT = 0.46;
 const HANDLE_BOTTOM = 0.5;
@@ -80,144 +87,8 @@ const CROSS_BAR_HEIGHTS: readonly number[] = [0.22, 0.56];
 const BAR_SEAT = 0.012;
 const BAR_COLOR: Rgb = [58, 56, 62];
 
-function sub(a: Vec3, b: Vec3): Vec3 {
-  return [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-}
-
-function cross(a: Vec3, b: Vec3): Vec3 {
-  return [
-    a[1] * b[2] - a[2] * b[1],
-    a[2] * b[0] - a[0] * b[2],
-    a[0] * b[1] - a[1] * b[0],
-  ];
-}
-
-function dot(a: Vec3, b: Vec3): number {
-  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-}
-
-function normalize(a: Vec3): Vec3 {
-  const length = Math.hypot(a[0], a[1], a[2]);
-  return [a[0] / length, a[1] / length, a[2] / length];
-}
-
-type Corners = readonly [Vec3, Vec3, Vec3, Vec3];
-type CornerValues = readonly [
-  readonly number[],
-  readonly number[],
-  readonly number[],
-  readonly number[],
-];
-
-/** Collects quads, with any per-corner attributes, into one geometry. */
-class MeshBuilder {
-  private readonly positions: number[] = [];
-  private readonly normals: number[] = [];
-  private readonly indices: number[] = [];
-  private readonly extras = new Map<string, number[]>();
-  private readonly sizes = new Map<string, number>();
-
-  /**
-   * Adds a quad whose corners are given in order around its edge. It is
-   * lit as a surface with this `normal`, and is seen from the side that
-   * `toward` points to: the same way, unless given.
-   */
-  quad(
-    corners: Corners,
-    normal: Vec3,
-    attributes: Readonly<Record<string, CornerValues>> = {},
-    toward: Vec3 = normal,
-  ): void {
-    const base = this.positions.length / 3;
-    for (const corner of corners) {
-      this.positions.push(...corner);
-      this.normals.push(...normal);
-    }
-    for (const [name, values] of Object.entries(attributes)) {
-      let target = this.extras.get(name);
-      if (target === undefined) {
-        target = [];
-        this.extras.set(name, target);
-        this.sizes.set(name, values[0].length);
-      }
-      for (const value of values) {
-        target.push(...value);
-      }
-    }
-    const facing = cross(
-      sub(corners[1], corners[0]),
-      sub(corners[2], corners[0]),
-    );
-    if (dot(facing, toward) >= 0) {
-      this.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
-    } else {
-      this.indices.push(base, base + 2, base + 1, base, base + 3, base + 2);
-    }
-  }
-
-  /** Adds a triangle that faces the way `normal` points. */
-  triangle(
-    corners: readonly [Vec3, Vec3, Vec3],
-    normal: Vec3,
-    attributes: Readonly<Record<string, readonly (readonly number[])[]>> = {},
-  ): void {
-    const base = this.positions.length / 3;
-    for (const corner of corners) {
-      this.positions.push(...corner);
-      this.normals.push(...normal);
-    }
-    for (const [name, values] of Object.entries(attributes)) {
-      let target = this.extras.get(name);
-      if (target === undefined) {
-        target = [];
-        this.extras.set(name, target);
-        this.sizes.set(name, values[0].length);
-      }
-      for (const value of values) {
-        target.push(...value);
-      }
-    }
-    const facing = cross(
-      sub(corners[1], corners[0]),
-      sub(corners[2], corners[0]),
-    );
-    if (dot(facing, normal) >= 0) {
-      this.indices.push(base, base + 1, base + 2);
-    } else {
-      this.indices.push(base, base + 2, base + 1);
-    }
-  }
-
-  build(): BufferGeometry {
-    const geometry = new BufferGeometry();
-    const set = (name: string, values: number[], size: number): void => {
-      geometry.setAttribute(
-        name,
-        new BufferAttribute(new Float32Array(values), size),
-      );
-    };
-    set('position', this.positions, 3);
-    set('normal', this.normals, 3);
-    for (const [name, values] of this.extras) {
-      set(name, values, this.sizes.get(name) ?? 1);
-    }
-    geometry.setIndex(this.indices);
-    geometry.computeBoundingSphere();
-    return geometry;
-  }
-}
-
-/** Whether a geometry has nothing in it to draw. */
-export function isEmptyGeometry(geometry: BufferGeometry): boolean {
-  return (geometry.index?.count ?? 0) === 0;
-}
-
-function same(value: readonly number[]): CornerValues {
-  return [value, value, value, value];
-}
-
 function unit(color: Rgb, shade = 1): number[] {
-  return color.map((channel) => (channel / CHANNEL_MAX) * shade);
+  return color.map((channel) => (channel / BYTE_MAX) * shade);
 }
 
 /** Brightness of the mortar, as a share of the wall's color. */
