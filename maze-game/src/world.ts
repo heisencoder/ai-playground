@@ -98,6 +98,16 @@ export function buildTileMap(
       }
     }
   }
+  // A post that no wall runs into is not there: the middle of a room.
+  for (let ty = 2; ty < height - 1; ty += 2) {
+    for (let tx = 2; tx < width - 1; tx += 2) {
+      const post = ty * width + tx;
+      const around = [post - 1, post + 1, post - width, post + width];
+      if (around.every((tile) => tiles[tile] === TILE_OPEN)) {
+        tiles[post] = TILE_OPEN;
+      }
+    }
+  }
   if (isPlaced(maze.exit)) {
     tiles[tileOfCell(maze.exit.x)] = TILE_EXIT;
   }

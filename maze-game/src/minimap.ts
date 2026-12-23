@@ -11,6 +11,7 @@ import {
   North,
   type Direction,
 } from './maze';
+import { chandelierRooms, roomCells } from './rooms';
 import {
   drawArrow,
   drawDot,
@@ -48,8 +49,9 @@ const FULL_MARGIN = 28;
  * Draws what the player has seen of one floor, `scale` pixels to the
  * cell: floors of seen cells (brighter where they have walked), walls
  * whose faces have been in view (those with barred openings as a gap with
- * dots across it), stairways, and the gems, wall torches and glowing moss
- * that have been in view, whether or not the floor of their cell has.
+ * dots across it), stairways, and the gems, wall torches, chandeliers and
+ * glowing moss that have been in view, whether or not the floor of their
+ * cell has.
  * With a camera, the player's marker as well.
  */
 export function drawFloorMap(
@@ -59,7 +61,8 @@ export function drawFloorMap(
   scale: number,
   camera: CameraPose | null,
 ): void {
-  const { maze, seen, visited, gems, decor, wallTorches } = state.floors[floor];
+  const { maze, seen, visited, gems, decor, wallTorches, rooms } =
+    state.floors[floor];
   ctx.lineWidth = lineWidth(scale, MAP_WALL_WIDTH);
   ctx.lineCap = 'round';
 
@@ -158,6 +161,15 @@ export function drawFloorMap(
         TORCH_RADIUS,
         scale,
       );
+    }
+  }
+  for (const room of chandelierRooms(rooms)) {
+    const known = roomCells(room).some(
+      ({ x, y }) => seen.features[cellIndex(maze, x, y)] !== 0,
+    );
+    if (known) {
+      // Where its four cells meet.
+      drawDot(ctx, room.x + 1, room.y + 1, TORCH_RADIUS, scale);
     }
   }
   if (camera !== null) {

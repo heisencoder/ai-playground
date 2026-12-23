@@ -45,6 +45,7 @@ import {
   sideIndex,
 } from './maze';
 import { createRng } from './rng';
+import { chandelierRooms, roomCells } from './rooms';
 import { buildMaze, sampleLight, type Opening } from './testing';
 import { hallwayLength, WALL_TORCH_RANGE_CELLS } from './walltorch';
 import { buildTileMap, cellCenter, TILE_GRILLE, TILE_WALL } from './world';
@@ -485,14 +486,19 @@ describe('barred openings', () => {
     expect(count).toBeGreaterThan(40);
   });
 
-  it('mostly have a gem, a wall torch or glowing moss in view through them', () => {
+  it('mostly have a gem or a light in view through them', () => {
     let withView = 0;
     let total = 0;
     let wallsWithView = 0;
     let walls = 0;
-    for (const { maze, decor, wallTorches, gems } of games) {
+    for (const { maze, decor, wallTorches, rooms, gems } of games) {
       const lit = new Set(gems);
-      for (const spot of [...wallTorches, ...decor.glowMoss]) {
+      const chandelierCells = chandelierRooms(rooms).flatMap(roomCells);
+      for (const spot of [
+        ...wallTorches,
+        ...decor.glowMoss,
+        ...chandelierCells,
+      ]) {
         lit.add(spot.y * maze.width + spot.x);
       }
       for (let y = 0; y < maze.height; y++) {

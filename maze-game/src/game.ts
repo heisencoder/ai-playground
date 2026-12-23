@@ -31,6 +31,13 @@ import {
   stairCell,
   type Stairway,
 } from './floors';
+import {
+  chandelierRooms,
+  openRooms,
+  placeRooms,
+  roomCells,
+  type Room,
+} from './rooms';
 import { createRng, shuffle, type Rng } from './rng';
 import {
   clampTorch,
@@ -101,6 +108,8 @@ export interface FloorState {
   readonly seen: Knowledge;
   /** Fixed torches mounted on the maze walls. */
   readonly wallTorches: readonly WallTorch[];
+  /** The rooms of two by two cells. */
+  readonly rooms: readonly Room[];
   /** Moss, cracks, doorways and other details on the walls. */
   readonly decor: Decor;
 }
@@ -205,6 +214,7 @@ function sightFor(
   gems: ReadonlySet<number>,
   wallTorches: readonly WallTorch[],
   decor: Decor,
+  rooms: readonly Room[],
 ): Sight {
   const lit = new Set(gems);
   if (isPlaced(maze.exit)) {
@@ -228,6 +238,9 @@ function sightFor(
       }
     }
   }
+  for (const { x, y } of chandelierRooms(rooms).flatMap(roomCells)) {
+    lit.add(cellIndex(maze, x, y));
+  }
   return { grilles: decor.grilles, lit };
 }
 
@@ -237,6 +250,7 @@ export function createFloor(
   gems: Set<number>,
   wallTorches: readonly WallTorch[] = [],
   decor: Decor = emptyDecor(maze),
+  rooms: readonly Room[] = [],
 ): FloorState {
   return {
     maze,
@@ -245,6 +259,7 @@ export function createFloor(
     seen: createKnowledge(maze),
     wallTorches,
     decor,
+    rooms,
   };
 }
 
@@ -260,7 +275,13 @@ function look(state: GameState): void {
         floor.seen,
         pose,
         torchCells(state.torch),
-        sightFor(floor.maze, floor.gems, floor.wallTorches, floor.decor),
+        sightFor(
+          floor.maze,
+          floor.gems,
+          floor.wallTorches,
+          floor.decor,
+          floor.rooms,
+        ),
       );
     }
   });
@@ -348,28 +369,42 @@ export function createGame(config: GameConfig): GameState {
     stairs = building.stairs;
   }
   const totalGems = gemCountFor(config.width, config.height, count);
-  const floors = mazes.map((maze, index) => {
+  const floors = mazes.map((carved, index) => {
     // Separate generators, so that one floor does not change another, and
     // torches do not change a seed's maze or gems.
     const tag = index === 0 ? '' : `:${index}`;
     const share =
       Math.floor((totalGems * (index + 1)) / count) -
       Math.floor((totalGems * index) / count);
-    const gems = placeGems(maze, createRng(`${config.seed}:gems${tag}`), share);
+    const gems = placeGems(
+      carved,
+      createRng(`${config.seed}:gems${tag}`),
+      share,
+    );
     const wallTorches = placeWallTorches(
-      maze,
+      carved,
       createRng(`${config.seed}:torches${tag}`),
     );
+    // Rooms go only where neither a gem nor a torch is.
+    const rooms = placeRooms(
+      carved,
+      createRng(`${config.seed}:rooms${tag}`),
+      new Set([
+        ...gems,
+        ...wallTorches.map(({ x, y }) => cellIndex(carved, x, y)),
+      ]),
+    );
+    const maze = openRooms(carved, rooms);
     const decor = placeDecor(
       maze,
       createRng(`${config.seed}:decor${tag}`),
       wallTorches,
       gems,
       index === LOWER
-        ? { mossFactor: LOWER_FLOOR_MOSS, tallDoors: stairFeet(stairs) }
-        : {},
+        ? { rooms, mossFactor: LOWER_FLOOR_MOSS, tallDoors: stairFeet(stairs) }
+        : { rooms },
     );
-    return createFloor(maze, gems, wallTorches, decor);
+    return createFloor(maze, gems, wallTorches, decor, rooms);
   });
   return createGameFromFloors(config, floors, stairs);
 }
