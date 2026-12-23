@@ -1,3 +1,4 @@
+import { clamp01, easeInOut, HALF_TURN, QUARTER_TURN } from './math';
 import type { Pose, StepEvent } from './game';
 import { DX, DY, type Direction } from './maze';
 import { cellCenter } from './world';
@@ -18,7 +19,6 @@ export interface CameraPose {
   pitch: number;
 }
 
-const QUARTER_TURN = Math.PI / 2;
 /**
  * The camera sits this far behind the center of the occupied cell, so the
  * cell's own side walls are inside the field of view.
@@ -32,14 +32,6 @@ const BOB_AMOUNT = 0.012;
 
 export function directionAngle(dir: Direction): number {
   return (dir - 1) * QUARTER_TURN;
-}
-
-export function easeInOut(t: number): number {
-  return t * t * (3 - 2 * t);
-}
-
-export function clamp01(t: number): number {
-  return Math.min(1, Math.max(0, t));
 }
 
 /** Places the camera for a heading, set back from the center of a cell. */
@@ -76,7 +68,7 @@ export function sampleCamera(event: StepEvent, progress: number): CameraPose {
   const t = clamp01(progress);
   const eased = easeInOut(t);
   const camera = restingCamera(event.from);
-  const arc = Math.sin(Math.PI * t);
+  const arc = Math.sin(HALF_TURN * t);
   const fromX = cellCenter(event.from.x);
   const fromY = cellCenter(event.from.y);
   switch (event.kind) {

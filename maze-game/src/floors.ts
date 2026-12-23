@@ -7,6 +7,7 @@ import {
   type Cell,
   type Direction,
   type Maze,
+  ALL_WALLS,
 } from './maze';
 import { randomInt, shuffle, type Rng } from './rng';
 import { COURSES } from './textures';
@@ -28,7 +29,8 @@ export const FLOOR_DROP = 1 + FLOOR_THICKNESS;
 /** Cells a stairway takes up between its two landings. */
 export const STAIR_CELLS = 2;
 /** Stairways per cell of board width, on average. */
-export const STAIRS_PER_SIZE = 1 / 4;
+const CELLS_PER_STAIRWAY = 4;
+export const STAIRS_PER_SIZE = 1 / CELLS_PER_STAIRWAY;
 /** Smallest board a stairway and its landings fit on. */
 export const MIN_STAIR_SIZE = STAIR_CELLS + 2;
 
@@ -112,8 +114,6 @@ export function stairCountFor(width: number, height: number, rng: Rng): number {
   const size = Math.min(width, height);
   return Math.max(1, Math.floor(size * STAIRS_PER_SIZE + rng()));
 }
-
-const ALL_WALLS = 0b1111;
 
 /** Working state while a building is generated. */
 interface Plan {
@@ -562,9 +562,11 @@ export function footingAt(
 }
 
 /** How far from a stairway its other floor may still be in view. */
-const STAIR_VIEW_NEAR = 2.5 * PERIOD;
+const STAIR_VIEW_NEAR_CELLS = 2.5;
+const STAIR_VIEW_NEAR = STAIR_VIEW_NEAR_CELLS * PERIOD;
 /** The same, looking straight along the stairway. */
-const STAIR_VIEW_ALONG = 12 * PERIOD;
+const STAIR_VIEW_ALONG_CELLS = 12;
+const STAIR_VIEW_ALONG = STAIR_VIEW_ALONG_CELLS * PERIOD;
 
 /**
  * The stairways through which the other floor may be in view from a world

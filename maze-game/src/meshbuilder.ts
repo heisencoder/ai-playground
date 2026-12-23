@@ -35,7 +35,10 @@ export type CornerValues = readonly [
 /** Values of named attributes at each corner of a polygon. */
 type Attributes = Readonly<Record<string, readonly (readonly number[])[]>>;
 
-const POSITION_SIZE = 3;
+/** The numbers in a vector of each size, as attributes are laid out. */
+export const VEC2_SIZE = 2;
+export const VEC3_SIZE = 3;
+export const VEC4_SIZE = 4;
 
 /** The same value at all four corners of a quad. */
 export function same(value: readonly number[]): CornerValues {
@@ -88,7 +91,7 @@ export class MeshBuilder {
     attributes: Attributes,
     toward: Vec3,
   ): void {
-    const base = this.positions.length / POSITION_SIZE;
+    const base = this.positions.length / VEC3_SIZE;
     for (const corner of corners) {
       this.positions.push(...corner);
       this.normals.push(...normal);
@@ -123,8 +126,8 @@ export class MeshBuilder {
         new BufferAttribute(new Float32Array(values), size),
       );
     };
-    set('position', this.positions, POSITION_SIZE);
-    set('normal', this.normals, POSITION_SIZE);
+    set('position', this.positions, VEC3_SIZE);
+    set('normal', this.normals, VEC3_SIZE);
     for (const [name, values] of this.extras) {
       set(name, values, this.sizes.get(name) ?? 1);
     }

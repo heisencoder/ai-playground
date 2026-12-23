@@ -19,6 +19,10 @@ import {
   strokeStairs,
   strokeWall,
   traceWall,
+  floorName,
+  lineWidth,
+  MAP_DETAIL_WIDTH,
+  MAP_WALL_WIDTH,
 } from './mapdraw';
 import { isBarred, isEdgeSeen } from './visibility';
 import { worldToCell } from './world';
@@ -34,11 +38,11 @@ const TORCH_OFFSET = 0.32;
 const MOSS_OFFSET = 0.38;
 
 const LABEL_PX = 14;
+/** Gap between a floor of the full map and its name. */
+const LABEL_GAP_PX = 6;
 const LABEL_COLOR = 'rgba(232, 228, 220, 0.75)';
-const LABEL_HERE = '#ffc45a';
 /** Gap around and between the floors of the full-screen map. */
 const FULL_MARGIN = 28;
-const FLOOR_NAMES = ['Upper floor', 'Lower floor'];
 
 /**
  * Draws what the player has seen of one floor, `scale` pixels to the
@@ -56,7 +60,7 @@ export function drawFloorMap(
   camera: CameraPose | null,
 ): void {
   const { maze, seen, visited, gems, decor, wallTorches } = state.floors[floor];
-  ctx.lineWidth = Math.max(1, scale * 0.12);
+  ctx.lineWidth = lineWidth(scale, MAP_WALL_WIDTH);
   ctx.lineCap = 'round';
 
   // Each kind of thing is drawn in one go: a large map has thousands of
@@ -121,7 +125,7 @@ export function drawFloorMap(
     }
   }
   ctx.strokeStyle = MAP_COLORS.stairs;
-  ctx.lineWidth = Math.max(1, scale * 0.07);
+  ctx.lineWidth = lineWidth(scale, MAP_DETAIL_WIDTH);
   for (const stair of state.stairs) {
     // Shown once any of it has been seen from this floor.
     const known = [1, STAIR_CELLS].some((step) => {
@@ -246,14 +250,14 @@ export function drawFullMap(
     ctx.save();
     ctx.translate(origin.x, origin.y);
     if (state.floors.length > 1) {
-      ctx.fillStyle = floor === here ? LABEL_HERE : LABEL_COLOR;
+      ctx.fillStyle = floor === here ? MAP_COLORS.player : LABEL_COLOR;
       ctx.font = `${LABEL_PX}px system-ui, sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
       ctx.fillText(
-        FLOOR_NAMES[floor] ?? `Floor ${floor + 1}`,
+        floorName(floor),
         (maze.width * scale) / 2,
-        maze.height * scale + 6,
+        maze.height * scale + LABEL_GAP_PX,
       );
     }
     drawFloorMap(ctx, state, floor, scale, floor === here ? camera : null);

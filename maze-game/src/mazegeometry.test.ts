@@ -1,7 +1,7 @@
 import type { BufferGeometry } from 'three';
 import { describe, expect, it } from 'vitest';
 import { COBWEB_LAYERS, patternsOf } from './decals';
-import { cobwebsOf, DECAL_FLIP, decorIndex, emptyDecor } from './decor';
+import { cobwebsOf, DECAL_FLIP, emptyDecor } from './decor';
 import {
   DOOR_ARCH,
   DOOR_STYLES,
@@ -12,7 +12,7 @@ import {
   WINDOW_SQUARE,
 } from './doorframe';
 import { createGame } from './game';
-import { East, North, West, type Maze } from './maze';
+import { East, North, West, type Maze, sideIndex } from './maze';
 import {
   buildBrickGeometries,
   buildCobwebGeometry,
@@ -195,8 +195,8 @@ describe('buildWallGeometry', () => {
 
   it('marks only the face a decal is on', () => {
     const decor = emptyDecor(maze);
-    decor.walls[decorIndex(maze, 0, 2, West)] = DECAL_MOSS_PATCH;
-    decor.walls[decorIndex(maze, 0, 1, East)] = DECAL_MOSS_PATCH | DECAL_FLIP;
+    decor.walls[sideIndex(maze, 0, 2, West)] = DECAL_MOSS_PATCH;
+    decor.walls[sideIndex(maze, 0, 1, East)] = DECAL_MOSS_PATCH | DECAL_FLIP;
     const geometry = buildWallGeometry(
       maze,
       map,
@@ -393,8 +393,8 @@ describe('the mortar around an opening', () => {
     );
     const decor = emptyDecor(maze);
     const styles = barred ? decor.grilles : decor.doors;
-    styles[decorIndex(maze, 0, 0, East)] = style;
-    styles[decorIndex(maze, 1, 0, West)] = style;
+    styles[sideIndex(maze, 0, 0, East)] = style;
+    styles[sideIndex(maze, 1, 0, West)] = style;
     const map = buildTileMap(maze, decor.grilles);
     const geometry = buildWallGeometry(
       maze,
@@ -481,8 +481,8 @@ describe('buildBarGeometry', () => {
   const build = (style: number): BufferGeometry => {
     const maze = buildMaze(2, 1, [], { x: 0, y: 0 }, { x: 1, y: 0 });
     const decor = emptyDecor(maze);
-    decor.grilles[decorIndex(maze, 0, 0, East)] = style;
-    decor.grilles[decorIndex(maze, 1, 0, West)] = style;
+    decor.grilles[sideIndex(maze, 0, 0, East)] = style;
+    decor.grilles[sideIndex(maze, 1, 0, West)] = style;
     const map = buildTileMap(maze, decor.grilles);
     return buildBarGeometry(maze, map, decor);
   };
@@ -551,7 +551,7 @@ describe('buildCobwebGeometry', () => {
     const decor = emptyDecor(maze);
     // On the west wall of the dead end at the top, in its north corner.
     const kind = patternsOf('cobweb')[1];
-    decor.walls[decorIndex(maze, 0, 0, West)] = kind;
+    decor.walls[sideIndex(maze, 0, 0, West)] = kind;
     expect(cobwebsOf(maze, decor)).toEqual([
       { spot: { x: 0, y: 0, dir: West }, corner: North, variant: 1 },
     ]);
@@ -600,7 +600,7 @@ describe('buildCobwebGeometry', () => {
   it('follows each web with a copy for its shadow on each wall, in each light', () => {
     const maze = corridor();
     const decor = emptyDecor(maze);
-    decor.walls[decorIndex(maze, 0, 0, West)] = patternsOf('cobweb')[0];
+    decor.walls[sideIndex(maze, 0, 0, West)] = patternsOf('cobweb')[0];
     const geometry = buildCobwebGeometry(maze, decor);
     const positions = values(geometry, 'position');
     const normals = values(geometry, 'normal');

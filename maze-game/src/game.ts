@@ -18,6 +18,7 @@ import {
   type Cell,
   type Direction,
   type Maze,
+  sideIndex,
 } from './maze';
 import { emptyDecor, placeDecor, type Decor, type WallSpot } from './decor';
 import {
@@ -195,7 +196,7 @@ function sightFor(
     // A torch lights the cells next to its own as well, where the way is
     // open or barred.
     for (const dir of DIRECTIONS) {
-      const index = cellIndex(maze, torch.x, torch.y) * 4 + dir;
+      const index = sideIndex(maze, torch.x, torch.y, dir);
       if (!hasWall(maze, torch.x, torch.y, dir) || decor.grilles[index] !== 0) {
         const x = torch.x + DX[dir];
         const y = torch.y + DY[dir];

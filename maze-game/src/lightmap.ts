@@ -74,6 +74,8 @@ export interface LightBand {
  * keeps it off the face of the wall beside the opening.
  */
 const OPENING_MARGIN = 0.03;
+/** The top of an opening is looked up no closer to its sides than this. */
+const OPENING_EDGE = 0.001;
 /** A source this close to an opening counts as standing in it. */
 const AT_SOURCE = 1e-6;
 
@@ -94,7 +96,10 @@ function passOpening(
   if (u < shape.left + OPENING_MARGIN || u > shape.right - OPENING_MARGIN) {
     return false;
   }
-  const top = openingTop(style, Math.min(Math.max(u, 0.001), 0.999));
+  const top = openingTop(
+    style,
+    Math.min(Math.max(u, OPENING_EDGE), 1 - OPENING_EDGE),
+  );
   const rest = 1 - t;
   if (rest < AT_SOURCE) {
     return height >= shape.sill && height <= top;

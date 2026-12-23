@@ -1,3 +1,4 @@
+import { FULL_TURN } from './math';
 import { STAIR_CELLS, stairCell, type Stairway } from './floors';
 import { walkRay } from './raycaster';
 import { CELL_SIZE, cellCenter, PERIOD, type TileMap } from './world';
@@ -109,8 +110,8 @@ const SIGHT_RAYS = 1024;
  * from its middle: the middle, and close to its sides and corners. The
  * camera is never farther from the middle of its cell than this.
  */
-const SIGHT_OFFSETS = [-0.45 * CELL_SIZE, 0, 0.45 * CELL_SIZE];
-const FULL_TURN = 2 * Math.PI;
+const SIGHT_REACH = 0.45 * CELL_SIZE;
+const SIGHT_OFFSETS = [-SIGHT_REACH, 0, SIGHT_REACH];
 
 /**
  * Which chunks of a floor can be seen from each of its cells. Worked out

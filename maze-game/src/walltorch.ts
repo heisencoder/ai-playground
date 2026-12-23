@@ -1,3 +1,4 @@
+import { BYTE_MAX } from './palette';
 import {
   DIRECTIONS,
   DX,
@@ -209,16 +210,23 @@ export function buildTorchLight(
  * share of `TORCH_DIRECTION_RANGE` mapped from -1..1 to 0..255. Samples
  * that no torch reaches point nowhere in particular.
  */
+/** The bytes of one sample of an RGBA image. */
+const RGBA_CHANNELS = 4;
+/** The byte of an offset of nothing: the middle of its range. */
+const DIRECTION_NOWHERE = 128;
+
 export function buildTorchDirections(
   light: LightMap,
   torches: readonly WallTorch[],
 ): Uint8Array {
   const { columns, rows } = light;
-  const data = new Uint8Array(columns * rows * 4).fill(128);
+  const data = new Uint8Array(columns * rows * RGBA_CHANNELS).fill(
+    DIRECTION_NOWHERE,
+  );
   const encode = (offset: number): number =>
     Math.round(
       (Math.min(1, Math.max(-1, offset / TORCH_DIRECTION_RANGE)) * 0.5 + 0.5) *
-        255,
+        BYTE_MAX,
     );
   for (const torch of torches) {
     const flame = wallTorchPosition(torch);
@@ -241,7 +249,7 @@ export function buildTorchDirections(
         column <= columnEnd;
         column++
       ) {
-        const index = (row * columns + column) * 4;
+        const index = (row * columns + column) * RGBA_CHANNELS;
         data[index] = encode(flame.x - (column + 0.5) / LIGHT_MAP_RESOLUTION);
         data[index + 1] = encode(flame.y - (row + 0.5) / LIGHT_MAP_RESOLUTION);
       }

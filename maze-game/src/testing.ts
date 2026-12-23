@@ -16,12 +16,11 @@ import {
   type Cell,
   type Direction,
   type Maze,
+  ALL_WALLS,
 } from './maze';
 import type { WallTorch } from './walltorch';
 
 /** Helpers for the tests: nothing here is part of the game. */
-
-const ALL_WALLS = 0b1111;
 
 /** An opening in the wall on the `dir` side of cell (x, y). */
 export type Opening = readonly [x: number, y: number, dir: Direction];

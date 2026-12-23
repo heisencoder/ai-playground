@@ -1,3 +1,5 @@
+import { clamp01 } from './math';
+import { BYTE_MAX } from './palette';
 import {
   LIGHT_MAP_RESOLUTION,
   type LightMap,
@@ -16,8 +18,6 @@ export const CHANNEL_GEM = 1;
 export const CHANNEL_MOSS = 2;
 export const CHANNEL_EXIT = 3;
 export const LIGHT_CHANNELS = 4;
-
-const BYTE_MAX = 255;
 
 export interface LightImage {
   readonly columns: number;
@@ -79,7 +79,7 @@ export function writeLightChannel(
 ): void {
   const { columns, rows, data } = image;
   const toByte = (value: number): number =>
-    Math.round(Math.min(1, Math.max(0, value)) * BYTE_MAX);
+    Math.round(clamp01(value) * BYTE_MAX);
   const tileOfColumn = new Int32Array(columns);
   for (let column = 0; column < columns; column++) {
     tileOfColumn[column] = tileIndexAt((column + 0.5) / LIGHT_MAP_RESOLUTION);

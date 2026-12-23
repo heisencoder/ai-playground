@@ -1,3 +1,4 @@
+import { EPSILON, hash3 } from './math';
 import {
   BufferAttribute,
   type BufferGeometry,
@@ -41,6 +42,9 @@ import {
   type CornerValues,
   type Corners,
   type Vec3,
+  VEC2_SIZE,
+  VEC3_SIZE,
+  VEC4_SIZE,
 } from './meshbuilder';
 import { BYTE_MAX, type Rgb } from './palette';
 import { BRICK_LENGTH, COURSES, MORTAR_WIDTH } from './textures';
@@ -53,6 +57,7 @@ import {
   CELL_SIZE,
   cellCenter,
   tileEnd,
+  tileOfCell,
   tileStart,
   TILE_GRILLE,
   TILE_OPEN,
@@ -86,6 +91,19 @@ const CROSS_BAR_HEIGHTS: readonly number[] = [0.22, 0.56];
 /** How far a bar runs on into the stone around its opening. */
 const BAR_SEAT = 0.012;
 const BAR_COLOR: Rgb = [58, 56, 62];
+
+/**
+ * How far, as a share of its bevel, a corner of a brick's face is drawn in
+ * to find which way the face is wound.
+ */
+const WINDING_PROBE = 0.1;
+/** The corners of a quad as two triangles, seen from in front and behind. */
+const QUAD_FRONT = [0, 1, 2, 0, 2, 3];
+const QUAD_BACK = [0, 2, 1, 0, 3, 2];
+/** A rod whose direction has more than this of "up" counts as upright. */
+const NEARLY_UPRIGHT = 0.9;
+/** How far apart in their rhythm the flames of two torches are. */
+const FLAME_PHASE_STEP = 1.7;
 
 function unit(color: Rgb, shade = 1): number[] {
   return color.map((channel) => (channel / BYTE_MAX) * shade);
@@ -145,7 +163,7 @@ function addOpeningCore(
     let normalU = from[1] - to[1];
     let normalH = to[0] - from[0];
     const length = Math.hypot(normalU, normalH);
-    if (length < 1e-9) {
+    if (length < EPSILON) {
       return;
     }
     const side =
@@ -348,7 +366,7 @@ function brickTemplate(
     points: readonly (readonly [Vec3, Vec3])[],
     facing: Vec3,
   ): void => {
-    const base = corner.length / 3;
+    const base = corner.length / VEC3_SIZE;
     const unit = normalize(facing);
     for (const [at, drawnIn] of points) {
       corner.push(...at);
@@ -357,13 +375,13 @@ function brickTemplate(
     }
     const drawn = (n: number): Vec3 =>
       points[n][0].map(
-        (v, i) => v * (1 - 0.1 * points[n][1][i]),
+        (v, i) => v * (1 - WINDING_PROBE * points[n][1][i]),
       ) as unknown as Vec3;
     const wound = cross(sub(drawn(1), drawn(0)), sub(drawn(2), drawn(0)));
     if (dot(wound, facing) >= 0) {
-      index.push(base, base + 1, base + 2, base, base + 2, base + 3);
+      index.push(...QUAD_FRONT.map((n) => base + n));
     } else {
-      index.push(base, base + 2, base + 1, base, base + 3, base + 2);
+      index.push(...QUAD_BACK.map((n) => base + n));
     }
   };
   /** A vector with the given parts along axes a, b and c. */
@@ -376,9 +394,9 @@ function brickTemplate(
   };
   const SIGNS = [-1, 1];
   const Y = 1;
-  for (let a = 0; a < 3; a++) {
-    const b = (a + 1) % 3;
-    const c = (a + 2) % 3;
+  for (let a = 0; a < VEC3_SIZE; a++) {
+    const b = (a + 1) % VEC3_SIZE;
+    const c = (a + 2) % VEC3_SIZE;
     for (const sign of SIGNS) {
       // The face across axis a, drawn in from all four of its edges.
       if (a !== Y || caps) {
@@ -471,9 +489,15 @@ export function buildBrickGeometries(
     [false, true].map((plain) => {
       const template = brickTemplate(plain, caps);
       return {
-        corner: new BufferAttribute(new Float32Array(template.corner), 3),
-        bevel: new BufferAttribute(new Float32Array(template.bevel), 3),
-        normal: new BufferAttribute(new Float32Array(template.normal), 3),
+        corner: new BufferAttribute(
+          new Float32Array(template.corner),
+          VEC3_SIZE,
+        ),
+        bevel: new BufferAttribute(new Float32Array(template.bevel), VEC3_SIZE),
+        normal: new BufferAttribute(
+          new Float32Array(template.normal),
+          VEC3_SIZE,
+        ),
         index: template.index,
       };
     });
@@ -496,28 +520,28 @@ export function buildBrickGeometries(
   }
   const geometries: BrickBlock[] = [];
   for (const [key, bricks] of blocks) {
-    const box = new Float32Array(bricks.length * 3);
-    const size = new Float32Array(bricks.length * 3);
-    const wall = new Float32Array(bricks.length * 4);
-    const tone = new Float32Array(bricks.length * 3);
-    const stone = new Float32Array(bricks.length * 4);
-    const lean = new Float32Array(bricks.length * 2);
+    const box = new Float32Array(bricks.length * VEC3_SIZE);
+    const size = new Float32Array(bricks.length * VEC3_SIZE);
+    const wall = new Float32Array(bricks.length * VEC4_SIZE);
+    const tone = new Float32Array(bricks.length * VEC3_SIZE);
+    const stone = new Float32Array(bricks.length * VEC4_SIZE);
+    const lean = new Float32Array(bricks.length * VEC2_SIZE);
     const { whole } = bricks[0];
     const low = [Infinity, Infinity, Infinity];
     const high = [-Infinity, -Infinity, -Infinity];
     bricks.forEach((brick, i) => {
-      for (let axis = 0; axis < 3; axis++) {
-        box[i * 3 + axis] = (brick.min[axis] + brick.max[axis]) / 2;
-        size[i * 3 + axis] = (brick.max[axis] - brick.min[axis]) / 2;
+      for (let axis = 0; axis < VEC3_SIZE; axis++) {
+        box[i * VEC3_SIZE + axis] = (brick.min[axis] + brick.max[axis]) / 2;
+        size[i * VEC3_SIZE + axis] = (brick.max[axis] - brick.min[axis]) / 2;
         low[axis] = Math.min(low[axis], brick.min[axis]);
         high[axis] = Math.max(high[axis], brick.max[axis]);
       }
       wall.set(
         [brick.axis, brick.spanStart, brick.decalPlus, brick.decalMinus],
-        i * 4,
+        i * VEC4_SIZE,
       );
-      tone.set([brick.shade, brick.moss, brick.pattern], i * 3);
-      lean.set(brick.lean, i * 2);
+      tone.set([brick.shade, brick.moss, brick.pattern], i * VEC3_SIZE);
+      lean.set(brick.lean, i * VEC2_SIZE);
       stone.set(
         [
           Math.cos(brick.turn),
@@ -525,7 +549,7 @@ export function buildBrickGeometries(
           brick.material,
           brick.taper,
         ],
-        i * 4,
+        i * VEC4_SIZE,
       );
     });
     const center = new Vector3(
@@ -536,14 +560,14 @@ export function buildBrickGeometries(
     const radius =
       Math.hypot(high[0] - low[0], high[1] - low[1], high[2] - low[2]) / 2;
     const own: Record<string, InstancedBufferAttribute> = {
-      box: new InstancedBufferAttribute(box, 3),
-      size: new InstancedBufferAttribute(size, 3),
-      wall: new InstancedBufferAttribute(wall, 4),
-      tone: new InstancedBufferAttribute(tone, 3),
+      box: new InstancedBufferAttribute(box, VEC3_SIZE),
+      size: new InstancedBufferAttribute(size, VEC3_SIZE),
+      wall: new InstancedBufferAttribute(wall, VEC4_SIZE),
+      tone: new InstancedBufferAttribute(tone, VEC3_SIZE),
     };
     if (whole) {
-      own.stone = new InstancedBufferAttribute(stone, 4);
-      own.lean = new InstancedBufferAttribute(lean, 2);
+      own.stone = new InstancedBufferAttribute(stone, VEC4_SIZE);
+      own.lean = new InstancedBufferAttribute(lean, VEC2_SIZE);
     }
     const [detailed, plain] = templates[whole ? 1 : 0].map((template) => {
       const geometry = new InstancedBufferGeometry();
@@ -646,10 +670,12 @@ const STEP_FRONT_SHADE = 0.85;
 /** How much the bricks of the steps differ in shade. */
 const STEP_SHADE_RANGE = 0.16;
 
+/** A joint closer than this to the end of a step is left out. */
+const STEP_JOINT_SLACK = 0.001;
+
 /** A shade for a brick of the steps, the same every time. */
 function stepShade(a: number, b: number, c: number): number {
-  const mixed = Math.sin(a * 127.1 + b * 311.7 + c * 74.7) * 43758.5453;
-  return 1 - STEP_SHADE_RANGE * (mixed - Math.floor(mixed));
+  return 1 - STEP_SHADE_RANGE * hash3(a, b, c);
 }
 
 /**
@@ -708,7 +734,7 @@ export function buildStairGeometries(stairs: readonly Stairway[]): {
       const joints = [-0.5];
       for (
         let joint = -0.5 + (step % 2 === 0 ? 1 : 0.5) * STEP_BRICK_LENGTH;
-        joint < 0.5 - 0.001;
+        joint < 0.5 - STEP_JOINT_SLACK;
         joint += STEP_BRICK_LENGTH
       ) {
         joints.push(joint);
@@ -822,7 +848,7 @@ const PORTAL_MARGIN = 0.03;
  */
 export function buildPortalGeometry(maze: Maze): BufferGeometry {
   const builder = new MeshBuilder();
-  const left = tileStart(maze.exit.x * 2 + 1);
+  const left = tileStart(tileOfCell(maze.exit.x));
   const shape = openingShape(EXIT_DOOR_STYLE);
   const x0 = left + (shape.left - PORTAL_MARGIN) * CELL_SIZE;
   const x1 = left + (shape.right + PORTAL_MARGIN) * CELL_SIZE;
@@ -858,7 +884,8 @@ function addBar(
   pivot?: Vec3,
 ): void {
   const axis = normalize(sub(to, from));
-  const helper: Vec3 = Math.abs(axis[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0];
+  const helper: Vec3 =
+    Math.abs(axis[1]) > NEARLY_UPRIGHT ? [1, 0, 0] : [0, 1, 0];
   const side = normalize(cross(axis, helper));
   const other = cross(axis, side);
   const corner = (end: Vec3, a: number, b: number): Vec3 => [
@@ -1038,7 +1065,7 @@ export function buildFlameGeometry(
         [1, 1],
         [-1, 1],
       ],
-      phase: same([index * 1.7]),
+      phase: same([index * FLAME_PHASE_STEP]),
     });
   });
   return builder.build();
@@ -1082,7 +1109,7 @@ export function buildCobwebGeometry(
   const weightA = 1 - weightB - weightC;
   for (const { spot, corner, variant } of cobwebsOf(maze, decor)) {
     const { x, y, dir } = spot;
-    if (region && !inRegion(region, x * 2 + 1, y * 2 + 1)) {
+    if (region && !inRegion(region, tileOfCell(x), tileOfCell(y))) {
       continue;
     }
     const half = CELL_SIZE / 2 - COBWEB_GAP;

@@ -1,6 +1,7 @@
 import type { Rgb } from './palette';
-import { clamp01, createRaster, drawLine, smoothstep } from './raster';
-import { CRACK_LAYERS, hash2, noise2 } from './textures';
+import { clamp01, hash2, smoothstep } from './math';
+import { createRaster, drawLine } from './raster';
+import { CRACK_LAYERS, noise2 } from './textures';
 
 /** The kinds of detail a wall face can carry. */
 export type DecalCategory =

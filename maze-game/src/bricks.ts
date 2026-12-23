@@ -1,4 +1,4 @@
-import { decorIndex, type Decor } from './decor';
+import { type Decor } from './decor';
 import {
   EXIT_DOOR_STYLE,
   MATERIAL_BRICK,
@@ -11,12 +11,15 @@ import {
   East,
   inBounds,
   North,
+  opposite,
   South,
   West,
   type Direction,
   type Maze,
+  sideIndex,
 } from './maze';
-import { COURSES, courseEdges, hash2, MORTAR_WIDTH } from './textures';
+import { centered, EPSILON, hash2 } from './math';
+import { COURSES, courseEdges, MORTAR_WIDTH } from './textures';
 import {
   CELL_SIZE,
   TILE_EXIT,
@@ -74,6 +77,36 @@ const MIN_LEAN = 0.003;
 const CUT_HEIGHTS = 3;
 /** How far into a brick's course something may reach and not cut it. */
 const CUT_SLACK = 0.009;
+
+/** How many times the search for the edge of an opening halves its range. */
+const EDGE_ROUNDS = 12;
+/** Areas of cut pieces closer than this count as the same. */
+const AREA_EPSILON = 1e-9;
+/**
+ * Numbers that keep the random choices made for one brick apart from each
+ * other, and from those of the bricks next to it.
+ */
+const SALT = {
+  shade: 91,
+  moss: 57,
+  postFace: 1,
+  postJoint: 2,
+  bed: 3,
+  below: 4,
+  above: 5,
+  nearFace: 4,
+  farFace: 5,
+  endFace: 6,
+  endJoint: 7,
+  joint: 5,
+  jointStep: 17,
+  brickStep: 31,
+  pieceStep: 7,
+  stoneStep: 53,
+};
+/** How the three numbers of a joint, and of a face, are mixed into two. */
+const GAP_MIX = { a: 7, b: 13, c: 3 };
+const FACE_MIX = { a: 5, b: 3, c: 11 };
 
 /** A brick's wall runs along x, or along z, or it is the filling of a post. */
 export const ALONG_X = 0;
@@ -163,8 +196,8 @@ export function faceDecal(
     return 0;
   }
   // The face looks toward `facing`, so it is the opposite side of its cell.
-  const side = ((facing + 2) % 4) as Direction;
-  return decor.walls[decorIndex(maze, cellX, cellY, side)];
+  const side = opposite(facing);
+  return decor.walls[sideIndex(maze, cellX, cellY, side)];
 }
 
 /**
@@ -193,12 +226,12 @@ export function openingStyle(
   if ((tileX & 1) === 0 && (tileY & 1) === 1) {
     const x = tileX / 2 - 1;
     const y = (tileY - 1) / 2;
-    return inBounds(maze, x, y) ? styles[decorIndex(maze, x, y, East)] : 0;
+    return inBounds(maze, x, y) ? styles[sideIndex(maze, x, y, East)] : 0;
   }
   if ((tileX & 1) === 1 && (tileY & 1) === 0) {
     const x = (tileX - 1) / 2;
     const y = tileY / 2 - 1;
-    return inBounds(maze, x, y) ? styles[decorIndex(maze, x, y, South)] : 0;
+    return inBounds(maze, x, y) ? styles[sideIndex(maze, x, y, South)] : 0;
   }
   return 0;
 }
@@ -236,20 +269,20 @@ function clearRuns(
   height: number,
 ): [number, number][] {
   const runs: [number, number][] = [];
-  if (to - from < 1e-6) {
+  if (to - from < EPSILON) {
     return runs;
   }
   const steps = Math.max(1, Math.ceil((to - from) / CUT_STEP));
   const at = (step: number): number =>
     step === 0
-      ? from + 1e-6
+      ? from + EPSILON
       : step === steps
-        ? to - 1e-6
+        ? to - EPSILON
         : from + ((to - from) * step) / steps;
   /** Where between a clear place and a blocked one the edge is. */
   const edge = (clear: number, blocked: number): number => {
     let [inside, outside] = [clear, blocked];
-    for (let round = 0; round < 12; round++) {
+    for (let round = 0; round < EDGE_ROUNDS; round++) {
       const middle = (inside + outside) / 2;
       if (isBlocked(style, middle, height)) {
         outside = middle;
@@ -350,11 +383,11 @@ export function cutBrick(
         endHigh -= endOver;
       }
       // An end made by a cut leaves half a joint to whatever is beside it.
-      if (startLow > from + 1e-6 || startHigh > from + 1e-6) {
+      if (startLow > from + EPSILON || startHigh > from + EPSILON) {
         startLow += half;
         startHigh += half;
       }
-      if (endLow < to - 1e-6 || endHigh < to - 1e-6) {
+      if (endLow < to - EPSILON || endHigh < to - EPSILON) {
         endLow -= half;
         endHigh -= half;
       }
@@ -372,7 +405,7 @@ export function cutBrick(
         continue;
       }
       const area = ((lengths[0] + lengths[1]) / 2) * height;
-      if (best === null || area > best.area + 1e-9) {
+      if (best === null || area > best.area + AREA_EPSILON) {
         best = {
           piece: {
             from: (startLow + startHigh) / 2,
@@ -402,6 +435,8 @@ export function cutBrick(
 }
 
 const ARMS: readonly Direction[] = [West, East, North, South];
+/** The sides of a post, in the order their joints are numbered. */
+const POST_SIDES: readonly Direction[] = [West, North, East, South];
 
 /**
  * Where the crack images, which are drawn over a plain bond, start along a
@@ -507,10 +542,12 @@ export function layBricks(maze: Maze, map: TileMap, decor: Decor): BrickWork {
   const half = MORTAR_WIDTH / 2;
   /** The gap a brick leaves to the next: half the mortar, more or less. */
   const gap = (a: number, b: number, c: number): number =>
-    half + (hash2(a * 7 + c, b * 13 + c * 3) - 0.5) * MORTAR_JITTER;
+    half +
+    centered(hash2(a * GAP_MIX.a + c, b * GAP_MIX.b + c * GAP_MIX.c)) *
+      MORTAR_JITTER;
   /** How far a face that shows is set back from the face of the wall. */
   const setBack = (a: number, b: number, c: number): number =>
-    hash2(a * 5 + c * 11, b * 3 + c) * FACE_JITTER;
+    hash2(a * FACE_MIX.a + c * FACE_MIX.c, b * FACE_MIX.b + c) * FACE_JITTER;
   const isOpen = (x: number, y: number): boolean => !isSolid(x, y);
   const whole = {
     whole: false,
@@ -531,20 +568,21 @@ export function layBricks(maze: Maze, map: TileMap, decor: Decor): BrickWork {
             continue;
           }
           const seed = key * COURSES + course;
-          const side = (dx: number, dy: number, n: number): number =>
-            isOpen(tileX + dx, tileY + dy)
-              ? setBack(seed, n, 1)
-              : gap(seed, n, 2);
+          const [west, north, east, south] = POST_SIDES.map((dir, n) =>
+            isOpen(tileX + DX[dir], tileY + DY[dir])
+              ? setBack(seed, n, SALT.postFace)
+              : gap(seed, n, SALT.postJoint),
+          );
           bricks.push({
             min: [
-              tileStart(tileX) + side(-1, 0, 0),
-              edges[course + 1] + gap(seed, 4, 3),
-              tileStart(tileY) + side(0, -1, 1),
+              tileStart(tileX) + west,
+              edges[course + 1] + gap(seed, SALT.below, SALT.bed),
+              tileStart(tileY) + north,
             ],
             max: [
-              tileEnd(tileX) - side(1, 0, 2),
-              edges[course] - gap(seed, 5, 3),
-              tileEnd(tileY) - side(0, 1, 3),
+              tileEnd(tileX) - east,
+              edges[course] - gap(seed, SALT.above, SALT.bed),
+              tileEnd(tileY) - south,
             ],
             axis: POST,
             course,
@@ -552,8 +590,8 @@ export function layBricks(maze: Maze, map: TileMap, decor: Decor): BrickWork {
             pattern: 0,
             decalPlus: 0,
             decalMinus: 0,
-            shade: hash2(seed, 91),
-            moss: hash2(seed, 57),
+            shade: hash2(seed, SALT.shade),
+            moss: hash2(seed, SALT.moss),
             ...whole,
           });
         }
@@ -588,8 +626,9 @@ export function layBricks(maze: Maze, map: TileMap, decor: Decor): BrickWork {
         shape: Pick<Brick, 'whole' | 'turn' | 'taper' | 'lean' | 'material'>,
       ): void => {
         const inset = (WALL_THICKNESS * (1 - depth)) / 2;
-        const a0 = tileStart(acrossTile) + inset + setBack(seed, 1, 4);
-        const a1 = tileEnd(acrossTile) - inset - setBack(seed, 1, 5);
+        const a0 =
+          tileStart(acrossTile) + inset + setBack(seed, 1, SALT.nearFace);
+        const a1 = tileEnd(acrossTile) - inset - setBack(seed, 1, SALT.farFace);
         bricks.push({
           min: alongX ? [from[0], from[1], a0] : [a0, from[1], from[0]],
           max: alongX ? [to[0], to[1], a1] : [a1, to[1], to[0]],
@@ -599,8 +638,8 @@ export function layBricks(maze: Maze, map: TileMap, decor: Decor): BrickWork {
           pattern: patternOrigin(spanStart, phase),
           decalPlus,
           decalMinus,
-          shade: hash2(seed, 91),
-          moss: hash2(seed, 57),
+          shade: hash2(seed, SALT.shade),
+          moss: hash2(seed, SALT.moss),
           ...shape,
         });
       };
@@ -624,15 +663,16 @@ export function layBricks(maze: Maze, map: TileMap, decor: Decor): BrickWork {
             marks.push(at);
           }
         }
-        const bottom = edges[course + 1] + gap(seed, 4, 3);
-        const top = edges[course] - gap(seed, 5, 3);
+        const bottom = edges[course + 1] + gap(seed, SALT.below, SALT.bed);
+        const top = edges[course] - gap(seed, SALT.above, SALT.bed);
         for (let index = 0; index + 1 < marks.length; index++) {
           const [fromMark, toMark] = [marks[index], marks[index + 1]];
           // Joints in the middle of the wall are not quite evenly spaced.
           const jitter = (mark: number, n: number): number =>
             mark <= 0 || mark >= units
               ? 0
-              : (hash2(seed, n * 17 + 5) - 0.5) * JOINT_JITTER;
+              : centered(hash2(seed, n * SALT.jointStep + SALT.joint)) *
+                JOINT_JITTER;
           const nominalFrom =
             spanStart + fromMark * WALL_THICKNESS + jitter(fromMark, index);
           const nominalTo =
@@ -642,8 +682,8 @@ export function layBricks(maze: Maze, map: TileMap, decor: Decor): BrickWork {
               // An end that runs through a post shows if nothing stands
               // past the post.
               return isOpen(tileX + sign * 2 * stepX, tileY + sign * 2 * stepY)
-                ? setBack(seed, n, 6)
-                : gap(seed, n, 7);
+                ? setBack(seed, n, SALT.endFace)
+                : gap(seed, n, SALT.endJoint);
             }
             // An end at a post through which a brick of a wall across
             // this one runs butts against the face of that brick: the
@@ -653,11 +693,11 @@ export function layBricks(maze: Maze, map: TileMap, decor: Decor): BrickWork {
               (mark === 0 || mark === units) &&
               crossing >= 0 &&
               (alongX ? DX[crossing] === 0 : DY[crossing] === 0);
-            return gap(seed, n, 7) * (butts ? 2 : 1);
+            return gap(seed, n, SALT.endJoint) * (butts ? 2 : 1);
           };
           const from = nominalFrom + endGap(fromMark, -1, index);
           const to = nominalTo - endGap(toMark, 1, index + 1);
-          const own = seed + index * 31;
+          const own = seed + index * SALT.brickStep;
           if (style === 0) {
             place([from, bottom], [to, top], own, course, 1, whole);
             continue;
@@ -673,7 +713,7 @@ export function layBricks(maze: Maze, map: TileMap, decor: Decor): BrickWork {
             place(
               [spanStart + piece.from * CELL_SIZE, piece.bottom],
               [spanStart + piece.to * CELL_SIZE, piece.top],
-              own + n * 7,
+              own + n * SALT.pieceStep,
               course,
               1,
               {
@@ -693,7 +733,7 @@ export function layBricks(maze: Maze, map: TileMap, decor: Decor): BrickWork {
         place(
           [at - stone.halfWidth, stone.h - stone.halfHeight],
           [at + stone.halfWidth, stone.h + stone.halfHeight],
-          key * 53 + n,
+          key * SALT.stoneStep + n,
           Math.min(COURSES - 1, Math.floor((1 - stone.h) * COURSES)),
           stone.depth,
           {

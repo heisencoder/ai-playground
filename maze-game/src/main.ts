@@ -1,9 +1,8 @@
+import { clamp01, easeInOut } from './math';
 import './style.css';
 import { Sound } from './audio';
 import {
   cameraFocus,
-  clamp01,
-  easeInOut,
   restingCamera,
   sampleCamera,
   type CameraPose,

@@ -10,7 +10,7 @@ import {
   POST,
   type Brick,
 } from './bricks';
-import { decorIndex, emptyDecor, placeDecor } from './decor';
+import { emptyDecor, placeDecor } from './decor';
 import {
   DOOR_ARCH,
   DOOR_SQUARE,
@@ -24,7 +24,7 @@ import {
   openingShape,
   WINDOW_SQUARE,
 } from './doorframe';
-import { East, generateMaze, South, West, type Maze } from './maze';
+import { East, generateMaze, South, West, type Maze, sideIndex } from './maze';
 import { createRng } from './rng';
 import { buildMaze, type Opening } from './testing';
 import {
@@ -361,8 +361,8 @@ describe('layBricks', () => {
     );
     const decor = emptyDecor(maze);
     const styles = barred ? decor.grilles : decor.doors;
-    styles[decorIndex(maze, 0, 0, East)] = style;
-    styles[decorIndex(maze, 1, 0, West)] = style;
+    styles[sideIndex(maze, 0, 0, East)] = style;
+    styles[sideIndex(maze, 1, 0, West)] = style;
     const map = buildTileMap(maze, decor.grilles);
     return layBricks(maze, map, decor).bricks.filter(
       (brick) =>
@@ -451,7 +451,7 @@ describe('layBricks', () => {
     expect(found.length).toBeGreaterThan(0);
     const maze = buildMaze(2, 2, corner, { x: 0, y: 1 }, { x: 1, y: 0 });
     const decor = emptyDecor(maze);
-    decor.doors[decorIndex(maze, 0, 0, East)] = DOOR_SQUARE;
+    decor.doors[sideIndex(maze, 0, 0, East)] = DOOR_SQUARE;
     const { bricks, phases } = layBricks(maze, buildTileMap(maze), decor);
     const map = buildTileMap(maze);
     expect(phases[1 * map.width + 2]).toBeGreaterThanOrEqual(0);

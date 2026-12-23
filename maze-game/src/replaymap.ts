@@ -1,3 +1,4 @@
+import { cssColor, PLAYER_COLOR } from './palette';
 import { STAIR_CELLS, stairCell, type Stairway } from './floors';
 import {
   DIRECTIONS,
@@ -14,13 +15,28 @@ import {
   strokeBarredWall,
   strokeStairs,
   strokeWall,
+  floorName,
+  lineWidth,
+  MAP_DETAIL_WIDTH,
 } from './mapdraw';
 import { sampleReplay, type ReplayPoint } from './replay';
 import { isBarred, isEdgeSeen, type Knowledge } from './visibility';
 
 const PADDING_CELLS = 0.9;
 const FLOOR = 'rgba(255, 255, 255, 0.07)';
-const ROUTE_AHEAD = 'rgba(255, 196, 90, 0.18)';
+/** How strongly the part of the route still to come is drawn. */
+const ROUTE_AHEAD_ALPHA = 0.18;
+const ROUTE_AHEAD = cssColor(PLAYER_COLOR, ROUTE_AHEAD_ALPHA);
+/** Widths of the walls and of the route, in cells; the route's in pixels at least. */
+const WALL_WIDTH = 0.1;
+const ROUTE_WIDTH = 0.16;
+const MIN_ROUTE_PX = 1.5;
+/** How far below its middle a marker's letter is set, of its height. */
+const LABEL_DROP = 0.05;
+/** Where the exit's marker is drawn: just above the top row, in cells. */
+const EXIT_MARKER_Y = -0.45;
+/** How far into the padding under a floor its name is written. */
+const FLOOR_LABEL_DROP = 0.45;
 const MARKER_RADIUS = 0.3;
 const LABEL_SCALE = 0.42;
 const MIN_LABEL_PX = 7;
@@ -64,7 +80,7 @@ function drawMarker(
     ctx.font = `bold ${fontPx}px system-ui, sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(label, x * scale, y * scale + fontPx * 0.05);
+    ctx.fillText(label, x * scale, y * scale + fontPx * LABEL_DROP);
   }
 }
 
@@ -85,7 +101,6 @@ const UNSEEN_WALL = '#55535a';
 const UNSEEN_STAIRS = '#4a4440';
 const LABEL_PX = 13;
 const LABEL_COLOR = 'rgba(232, 228, 220, 0.6)';
-const FLOOR_NAMES = ['Upper floor', 'Lower floor'];
 
 /**
  * Draws one whole floor, `scale` pixels to the cell, with the start and
@@ -107,7 +122,7 @@ function drawReplayFloor(
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
-  ctx.lineWidth = Math.max(1, scale * 0.1);
+  ctx.lineWidth = lineWidth(scale, WALL_WIDTH);
   const known = (x: number, y: number, dir: Direction): boolean =>
     seen === undefined || isEdgeSeen(maze, seen, x, y, dir);
   // What the player never saw first, so that what they did lies on top.
@@ -135,7 +150,7 @@ function drawReplayFloor(
     }
   }
 
-  ctx.lineWidth = Math.max(1, scale * 0.07);
+  ctx.lineWidth = lineWidth(scale, MAP_DETAIL_WIDTH);
   for (const stair of stairs) {
     const found =
       seen === undefined ||
@@ -148,7 +163,7 @@ function drawReplayFloor(
   }
 
   if (points.length > 0) {
-    ctx.lineWidth = Math.max(1.5, scale * 0.16);
+    ctx.lineWidth = lineWidth(scale, ROUTE_WIDTH, MIN_ROUTE_PX);
     ctx.strokeStyle = ROUTE_AHEAD;
     traceRoute(ctx, points, points.length - 1, scale, floor);
     ctx.strokeStyle = MAP_COLORS.player;
@@ -166,7 +181,14 @@ function drawReplayFloor(
     );
   }
   if (isPlaced(maze.exit)) {
-    drawMarker(ctx, maze.exit.x + 0.5, -0.45, MAP_COLORS.exit, 'E', scale);
+    drawMarker(
+      ctx,
+      maze.exit.x + 0.5,
+      EXIT_MARKER_Y,
+      MAP_COLORS.exit,
+      'E',
+      scale,
+    );
   }
   if (points.length > 0) {
     const head = sampleReplay(points, position);
@@ -219,9 +241,9 @@ export function drawReplayMap(
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
       ctx.fillText(
-        FLOOR_NAMES[index] ?? `Floor ${index + 1}`,
+        floorName(index),
         (maze.width * scale) / 2,
-        (maze.height + PADDING_CELLS * 0.45) * scale,
+        (maze.height + PADDING_CELLS * FLOOR_LABEL_DROP) * scale,
       );
     }
     ctx.restore();

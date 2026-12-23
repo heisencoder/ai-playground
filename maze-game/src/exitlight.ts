@@ -21,7 +21,10 @@ import {
 const RADIUS = 2.5;
 const STRENGTH = 0.35;
 /** Offsets along the portal face that are tested for visibility. */
-const PORTAL_SAMPLES = [-0.35, -0.175, 0, 0.175, 0.35];
+const PORTAL_HALF_SPAN = 0.35;
+const PORTAL_SAMPLES = [-1, -0.5, 0, 0.5, 1].map(
+  (share) => share * PORTAL_HALF_SPAN,
+);
 const INSIDE_PORTAL = 0.05;
 /** Height above the floor from which the portal is taken to shine. */
 const PORTAL_HEIGHT = 0.4;

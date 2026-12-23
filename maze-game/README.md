@@ -164,6 +164,7 @@ Individual scripts: `format`, `format:check`, `lint`, `typecheck`, `test`,
 | File                  | Purpose                                               |
 | --------------------- | ----------------------------------------------------- |
 | `src/rng.ts`          | Seeded random number generator                        |
+| `src/math.ts`         | Angles, easing and hashes shared by the other files   |
 | `src/maze.ts`         | Maze model and generation (depth-first backtracker)   |
 | `src/game.ts`         | Game rules: movement, gems, torch, escaping           |
 | `src/torch.ts`        | Torch range limits and dimming rates                  |

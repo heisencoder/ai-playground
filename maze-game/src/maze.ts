@@ -13,8 +13,10 @@ export const DX: readonly number[] = [0, 1, 0, -1];
 /** Row delta for each direction. */
 export const DY: readonly number[] = [-1, 0, 1, 0];
 
-const DIRECTION_COUNT = 4;
-const ALL_WALLS = 0b1111;
+/** The sides of a cell: one in each direction. */
+export const SIDES = DIRECTIONS.length;
+/** The `walls` of a cell with a wall on every side. */
+export const ALL_WALLS = 0b1111;
 
 export interface Cell {
   readonly x: number;
@@ -57,17 +59,29 @@ export function isShaft(maze: Maze, x: number, y: number): boolean {
 }
 
 export function opposite(dir: Direction): Direction {
-  return ((dir + 2) % DIRECTION_COUNT) as Direction;
+  return ((dir + 2) % SIDES) as Direction;
 }
 
 /** Rotates a direction by a number of clockwise quarter turns (may be negative). */
 export function rotate(dir: Direction, quarterTurns: number): Direction {
-  return ((((dir + quarterTurns) % DIRECTION_COUNT) + DIRECTION_COUNT) %
-    DIRECTION_COUNT) as Direction;
+  return ((((dir + quarterTurns) % SIDES) + SIDES) % SIDES) as Direction;
 }
 
 export function cellIndex(maze: Maze, x: number, y: number): number {
   return y * maze.width + x;
+}
+
+/**
+ * Index of a side of a cell in an array with one entry per side, such as
+ * those of `Decor`.
+ */
+export function sideIndex(
+  maze: Maze,
+  x: number,
+  y: number,
+  dir: number,
+): number {
+  return cellIndex(maze, x, y) * SIDES + dir;
 }
 
 export function inBounds(maze: Maze, x: number, y: number): boolean {

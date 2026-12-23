@@ -1,3 +1,4 @@
+import { DEGREES_PER_RADIAN } from './math';
 import {
   LinearSRGBColorSpace,
   PerspectiveCamera,
@@ -52,7 +53,6 @@ const MAX_ASPECT = 2.67;
 const NEAR = 0.02;
 const FAR = 200;
 const MAX_PIXEL_RATIO = 2;
-const DEGREES_PER_RADIAN = 180 / Math.PI;
 const BLACK = 0x000000;
 /** World height the camera rises per unit of head bob. */
 const BOB_HEIGHT = 2;

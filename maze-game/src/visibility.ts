@@ -10,6 +10,7 @@ import {
   rotate,
   type Direction,
   type Maze,
+  sideIndex,
 } from './maze';
 
 /** What the player has seen so far; this is what the map draws. */
@@ -47,7 +48,7 @@ export function isBarred(
   y: number,
   dir: Direction,
 ): boolean {
-  return (grilles[cellIndex(maze, x, y) * 4 + dir] ?? 0) !== 0;
+  return (grilles[sideIndex(maze, x, y, dir)] ?? 0) !== 0;
 }
 
 export function createKnowledge(maze: Maze): Knowledge {
