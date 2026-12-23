@@ -12,7 +12,8 @@ import {
 } from './maze';
 import { randomInt, shuffle, type Rng } from './rng';
 import { COURSES } from './textures';
-import { chooseEnds, Walks } from './walks';
+import { Walks } from './walks';
+import { carveFitting, chooseEnds, medianWayOut, type Ends } from './wayout';
 import { CELL_SIZE, cellCenter, PERIOD } from './world';
 
 /**
@@ -382,10 +383,67 @@ function placesInRow(plan: Plan, y: number): number[] {
   return places;
 }
 
+/** A building that has been carved, and where its start and exit go. */
+interface CarvedBuilding {
+  readonly building: Building;
+  readonly walks: Walks;
+  readonly ends: Ends;
+}
+
+/**
+ * Places the stairways, carves both floors and chooses the start and the
+ * exit, always so that the way out uses at least one stairway.
+ */
+function carveBuilding(
+  width: number,
+  height: number,
+  rng: Rng,
+  maxPath: number,
+): CarvedBuilding {
+  const cells = width * height;
+  const plan: Plan = {
+    width,
+    height,
+    shaft: new Uint8Array(cells),
+    claimed: new Uint8Array(cells),
+    stairs: [],
+  };
+  placeStairs(plan, stairCountFor(width, height, rng), rng);
+  const walls = [UPPER, LOWER].map(() => new Uint8Array(cells).fill(ALL_WALLS));
+  carve(plan, walls, rng, maxPath);
+  openStairs(plan, walls);
+
+  const floors = [UPPER, LOWER].map((floor) => ({
+    width,
+    height,
+    walls: walls[floor],
+    start: NOWHERE,
+    exit: NOWHERE,
+    shaft: plan.shaft,
+  }));
+  const building = { width, height, floors, stairs: plan.stairs };
+  const regions = regionsOf(building);
+  const walks = new Walks(floors, (x, y, floor) =>
+    floorAfterMove(plan.stairs, x, y, floor),
+  );
+  // The other floor is never part of the start's region, so there is
+  // always a place for the exit.
+  const ends = chooseEnds(
+    walks,
+    placesInRow(plan, height - 1),
+    placesInRow(plan, 0),
+    medianWayOut(width, height, FLOOR_COUNT, maxPath),
+    rng,
+    (from, to) => regions[from] !== regions[to],
+  );
+  return { building, walks, ends };
+}
+
 /**
  * Generates a maze on two floors. The start is on the bottom row of one
- * floor and the exit on the top row of one, far apart (see chooseEnds) and
- * always so that the way out uses at least one stairway.
+ * floor and the exit on the top row of one. The way out uses at least one
+ * stairway, and is about as long as the median for the size and `maxPath`:
+ * see chooseEnds and carveFitting.
  */
 export function generateBuilding(
   width: number,
@@ -400,55 +458,17 @@ export function generateBuilding(
   ) {
     throw new RangeError(`Invalid size for two floors: ${width}x${height}`);
   }
-  const cells = width * height;
-  const plan: Plan = {
-    width,
-    height,
-    shaft: new Uint8Array(cells),
-    claimed: new Uint8Array(cells),
-    stairs: [],
-  };
-  placeStairs(plan, stairCountFor(width, height, rng), rng);
-  const walls = [UPPER, LOWER].map(() => new Uint8Array(cells).fill(ALL_WALLS));
-  carve(plan, walls, rng, maxPath);
-  openStairs(plan, walls);
-
-  const blank = (floor: number): Maze => ({
-    width,
-    height,
-    walls: walls[floor],
-    start: NOWHERE,
-    exit: NOWHERE,
-    shaft: plan.shaft,
-  });
-  const blanks = [UPPER, LOWER].map(blank);
-  const regions = regionsOf({
-    width,
-    height,
-    floors: blanks,
-    stairs: plan.stairs,
-  });
-  const walks = new Walks(blanks, (x, y, floor) =>
-    floorAfterMove(plan.stairs, x, y, floor),
+  const { building, walks, ends } = carveFitting(() =>
+    carveBuilding(width, height, rng, maxPath),
   );
-  // The other floor is never part of the start's region, so there is
-  // always a place for the exit.
-  const { start, exit } = chooseEnds(
-    walks,
-    placesInRow(plan, height - 1),
-    placesInRow(plan, 0),
-    rng,
-    (from, to) => regions[from] !== regions[to],
-  );
+  const { start, exit } = ends;
   return {
-    width,
-    height,
-    floors: blanks.map((maze, floor) => ({
+    ...building,
+    floors: building.floors.map((maze, floor) => ({
       ...maze,
       start: floor === walks.floorAt(start) ? walks.cellAt(start) : NOWHERE,
       exit: floor === walks.floorAt(exit) ? walks.cellAt(exit) : NOWHERE,
     })),
-    stairs: plan.stairs,
   };
 }
 

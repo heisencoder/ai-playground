@@ -34,11 +34,17 @@ Features:
 
 - Board size from 4×4 to 40×40 (default 10×10), set in the menu or with
   `?size=`.
-- A way out of about the same difficulty from maze to maze: once the maze is
-  carved, the steps from every possible start on the south edge to every
-  possible exit on the north edge are counted, and the start and exit are
-  picked at random among the pairs farther apart than 75% of them. Rooms are
-  made after that, and each one on the way can shorten it by two steps.
+- A way out of about the same length for every maze with the same settings.
+  The median number of steps from the south edge to the north edge was
+  measured for a range of sizes, one floor and two, and max path lengths, and
+  is kept as a table in `src/wayout.ts`. Once a maze is carved, the start and
+  exit are chosen so that the way between them is from the median to 10%
+  longer, or as close to that as the maze allows. Of 20 such pairs, taken at
+  random, the one with the most dead ends in view of the way out is used. If
+  the longest way out is under 90% of the median, or the shortest over 120%,
+  the maze is carved again, up to two more times; that happens to fewer than
+  3% of mazes. Rooms are made after that, and each one on the way can shorten
+  it by two steps.
 - Two floors, one under the other, joined by stairways (on by default; turn it
   off in the menu or with `?floors=1`). The floors are one maze: apart from
   the ways across a room, there is one route between any two cells, so each
@@ -81,13 +87,13 @@ Features:
   junctions and dead ends, and a shorter way out.
 - Seeded mazes: the URL is updated to `?size=N&seed=...`, so a maze can be
   shared or replayed. Leave the seed blank for a random one.
-- Gems to collect. Some are spread evenly along the way out, on it or in a
-  cell right beside it. There are enough of them that a player who takes one
-  step a second, and twice as many steps as the shortest way, keeps the torch
-  as bright as it was at the start; with fewer wrong turns it gets brighter.
-  The rest are mostly in dead ends. A gem casts a blue light
-  that fills its own cell and spills into the cells next to it, until it is
-  picked up.
+- Gems to collect, always in dead ends and never on the shortest way out.
+  Some are spread along that way, where the gem or its glow can be seen from
+  it, as evenly as the dead ends allow: enough, where there are enough such
+  dead ends, for a player who takes one step a second to keep the torch
+  going for three times as many steps as the shortest way has. A gem
+  casts a blue light that fills its own cell and spills into the cells next
+  to it, until it is picked up.
 - A torch that dims. It starts by lighting five cells ahead and loses range
   with time and with every step into a cell you have not visited. Turns, and
   steps into cells you have visited, cost only the time they take. Each gem
@@ -208,7 +214,8 @@ Individual scripts: `format`, `format:check`, `lint`, `typecheck`, `test`,
 | `src/math.ts`         | Angles, easing and hashes shared by the other files   |
 | `src/maze.ts`         | Maze model: cells, walls and directions               |
 | `src/carve.ts`        | Maze generation (depth-first backtracker)             |
-| `src/walks.ts`        | Distances through a maze; picks the start and exit    |
+| `src/walks.ts`        | Distances and routes through a maze, on all floors    |
+| `src/wayout.ts`       | Median way out; picks the start and the exit          |
 | `src/gems.ts`         | How many gems there are, and where                    |
 | `src/game.ts`         | Game rules: movement, gems, torch, escaping           |
 | `src/torch.ts`        | Torch range limits and dimming rates                  |

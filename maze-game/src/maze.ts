@@ -117,17 +117,3 @@ export function isExitMove(
 ): boolean {
   return dir === North && x === maze.exit.x && y === maze.exit.y;
 }
-
-/** Cells with exactly one open side. */
-export function deadEnds(maze: Maze): Cell[] {
-  const result: Cell[] = [];
-  for (let y = 0; y < maze.height; y++) {
-    for (let x = 0; x < maze.width; x++) {
-      const open = DIRECTIONS.filter((dir) => !hasWall(maze, x, y, dir)).length;
-      if (open === 1) {
-        result.push({ x, y });
-      }
-    }
-  }
-  return result;
-}

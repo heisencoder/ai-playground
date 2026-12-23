@@ -1,8 +1,9 @@
 import { floorAfterMove, type Stairway } from './floors';
-import { deadEnds, isPlaced, isShaft, type Maze } from './maze';
+import { isPlaced, type Maze } from './maze';
 import { randomInt, shuffle, type Rng } from './rng';
 import { TORCH_GEM_BOOST, torchRatesFor } from './torch';
 import { Walks } from './walks';
+import { endsInView, type NearbyEnd } from './wayout';
 
 const CELLS_PER_GEM = 12;
 const MAX_GEMS = 40;
@@ -23,11 +24,12 @@ export const SECONDS_PER_STEP = 1;
  * shortest way, wrong turns included, with the torch as bright at the end
  * as at the start. With fewer wrong turns it gets brighter.
  */
-export const STEPS_PER_ROUTE_STEP = 2;
+export const STEPS_PER_ROUTE_STEP = 3;
 
 /**
- * How many of a board's gems lie along the way out: enough to make up for
- * what the torch loses on it.
+ * How many of a board's gems should be in view of the way out: enough to
+ * make up for what the torch loses on it. Few mazes have dead ends in view
+ * for more than that, and some have fewer.
  */
 export function routeGemCount(
   maze: Maze,
@@ -46,47 +48,40 @@ export function routeGemCount(
 }
 
 /**
- * Spreads gems evenly along the way out. The way is split into as many
- * equal stretches as there are gems, and one goes near the middle of each:
- * on the way itself, or in a cell right beside it, in view from it.
+ * Spreads gems evenly along the way out, in dead ends that can be seen from
+ * it. The way is split into as many equal stretches as there are gems, and
+ * each gets one near its middle, or the nearest there is to that.
  */
 function placeRouteGems(
-  walks: Walks,
-  route: readonly number[],
-  isFree: (place: number) => boolean,
+  ends: readonly NearbyEnd[],
+  routeLength: number,
   rng: Rng,
   count: number,
 ): number[] {
-  const onRoute = new Set(route);
+  const left = [...ends];
   const gems: number[] = [];
-  const stretch = route.length / count;
-  /** The free places on and beside part of the way. */
-  const placesNear = (from: number, to: number): number[] =>
-    route
-      .slice(Math.floor(from), Math.ceil(to))
-      .flatMap((place) => [
-        place,
-        ...walks.nextTo(place).filter((next) => !onRoute.has(next)),
-      ])
-      .filter((place) => isFree(place) && !gems.includes(place));
-  for (let i = 0; i < count; i++) {
-    const from = i * stretch;
-    const middle = placesNear(from + stretch / 4, from + (stretch * 3) / 4);
+  const stretch = routeLength / count;
+  for (let i = 0; i < count && left.length > 0; i++) {
+    const middle = (i + 1 / 2) * stretch;
+    const away = ({ at }: NearbyEnd): number => Math.abs(at - middle);
+    const near = left.filter((end) => away(end) <= stretch / 4);
+    const nearest = Math.min(...left.map(away));
     const options =
-      middle.length > 0 ? middle : placesNear(from, from + stretch);
-    if (options.length > 0) {
-      gems.push(options[randomInt(rng, options.length)]);
-    }
+      near.length > 0 ? near : left.filter((end) => away(end) === nearest);
+    const chosen = options[randomInt(rng, options.length)];
+    left.splice(left.indexOf(chosen), 1);
+    gems.push(chosen.place);
   }
   return gems;
 }
 
 /**
- * Chooses the cells of a maze's gems, for each of its floors. Some are
- * spread evenly along the way from the start to the exit, so that a player
- * who keeps to it has light enough (see routeGemCount). The rest are shared
- * out so that each floor has about as many as another, and favor dead ends
- * so that they reward exploration.
+ * Chooses the cells of a maze's gems, for each of its floors: always dead
+ * ends, and never on the way from the start to the exit. Some are spread
+ * evenly along that way, in view from it, so that a player who keeps to it
+ * has light enough (see routeGemCount). The rest are shared out so that each
+ * floor has about as many as another. There are fewer than `count` where
+ * the maze has not enough dead ends.
  */
 export function placeGems(
   mazes: readonly Maze[],
@@ -102,46 +97,39 @@ export function placeGems(
     return walks.place(floor, mazes[floor][end].x, mazes[floor][end].y);
   };
   const start = placeOf('start');
-  const isFree = (place: number): boolean => {
-    const { x, y } = walks.cellAt(place);
-    return place !== start && !isShaft(mazes[walks.floorAt(place)], x, y);
-  };
+  const parents = walks.parentsFrom(start);
   const route = walks.route(start, placeOf('exit'));
-  const onRoute = routeGemCount(
-    mazes[0],
-    mazes.length,
-    route.length - 1,
-    count,
+  const onRoute = new Set(route);
+  const ends = walks.deadEnds().filter((place) => !onRoute.has(place));
+  const total = Math.min(count, ends.length);
+  const nearRoute = placeRouteGems(
+    endsInView(parents, route, ends),
+    route.length,
+    rng,
+    routeGemCount(mazes[0], mazes.length, route.length - 1, total),
   );
+
   const gems = mazes.map(() => new Set<number>());
-  for (const place of placeRouteGems(walks, route, isFree, rng, onRoute)) {
+  for (const place of nearRoute) {
     gems[walks.floorAt(place)].add(place % walks.cells);
   }
-
-  // The places left on each floor, those to use first at the end.
-  const left = mazes.map((maze, floor) => {
-    const ends = deadEnds(maze).map(({ x, y }) => walks.place(floor, x, y));
-    const isEnd = new Set(ends);
-    const others = Array.from(
-      { length: walks.cells },
-      (_, cell) => floor * walks.cells + cell,
-    ).filter((place) => !isEnd.has(place));
-    return [...shuffle(rng, others), ...shuffle(rng, ends)].filter(
-      (place) => isFree(place) && !gems[floor].has(place % walks.cells),
-    );
-  });
-  let placed = gems.reduce((sum, { size }) => sum + size, 0);
-  for (; placed < count; placed++) {
+  const rest = shuffle(
+    rng,
+    ends.filter((place) => !nearRoute.includes(place)),
+  );
+  const left = mazes.map((_, floor) =>
+    rest.filter((place) => walks.floorAt(place) === floor),
+  );
+  for (let placed = nearRoute.length; placed < total; placed++) {
     // The next goes to the floor with the fewest, of those with room.
     const [floor] = mazes
       .map((_, index) => index)
       .filter((index) => left[index].length > 0)
       .sort((one, other) => gems[one].size - gems[other].size);
-    const place = left[floor]?.pop();
-    if (place === undefined) {
-      break;
+    const place = left[floor].pop();
+    if (place !== undefined) {
+      gems[floor].add(place % walks.cells);
     }
-    gems[floor].add(place % walks.cells);
   }
   return gems;
 }

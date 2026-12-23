@@ -7,10 +7,11 @@ import {
   routeGemCount,
   SECONDS_PER_STEP,
 } from './gems';
-import { isPlaced, isShaft, type Maze } from './maze';
+import { isPlaced, type Maze } from './maze';
 import { createRng } from './rng';
 import { TORCH_GEM_BOOST, TORCH_START, torchRatesFor } from './torch';
 import { Walks } from './walks';
+import { endsInView, type NearbyEnd } from './wayout';
 
 const SEEDS = Array.from({ length: 12 }, (_, index) => `gems${index}`);
 
@@ -53,74 +54,71 @@ const BOARDS = [
   [20, 2],
 ] as const;
 
-/** For each step of the way out, how many gems are on it or beside it. */
-function gemsAlong({ gems, walks, route }: Board): number[] {
-  const hasGem = (place: number): boolean =>
-    gems[walks.floorAt(place)].has(place % walks.cells);
-  return route.map(
-    (place) =>
-      [
-        place,
-        ...walks.nextTo(place).filter((next) => !route.includes(next)),
-      ].filter(hasGem).length,
+/** The gems in view from the way out, and where the ways to them leave it. */
+function gemsInView({ gems, walks, route }: Board): NearbyEnd[] {
+  const places = gems.flatMap((floor, index) =>
+    [...floor].map((cell) => index * walks.cells + cell),
   );
+  return endsInView(walks.parentsFrom(route[0]), route, places);
 }
 
 describe.each(BOARDS)('placeGems on %i cells a side, %i floors', (size, n) => {
   const boards = SEEDS.map((seed) => board(size, n, seed));
 
-  it('places every gem, off the start and the stairways', () => {
-    for (const { mazes, gems, total } of boards) {
-      expect(gems.reduce((sum, floor) => sum + floor.size, 0)).toBe(total);
-      mazes.forEach((maze, floor) => {
-        for (const gem of gems[floor]) {
-          const x = gem % size;
-          const y = Math.floor(gem / size);
-          expect(isShaft(maze, x, y)).toBe(false);
-          expect(x === maze.start.x && y === maze.start.y).toBe(false);
-        }
-      });
-    }
-  });
-
-  it('leaves no long part of the way out without a gem', () => {
-    for (const one of boards) {
-      const count = routeGemCount(
-        one.mazes[0],
-        n,
-        one.route.length - 1,
-        one.total,
+  it('places gems only in dead ends, and none on the way out', () => {
+    for (const { gems, total, walks, route } of boards) {
+      const ends = new Set(walks.deadEnds());
+      const places = gems.flatMap((floor, index) =>
+        [...floor].map((cell) => index * walks.cells + cell),
       );
-      const stretch = one.route.length / count;
-      const along = gemsAlong(one);
-      let since = 0;
-      for (const found of along) {
-        since = found > 0 ? 0 : since + 1;
-        // From the start of one stretch to the end of the next.
-        expect(since).toBeLessThanOrEqual(Math.ceil(stretch * 2));
+      const room = [...ends].filter((place) => !route.includes(place)).length;
+      expect(places).toHaveLength(Math.min(total, room));
+      for (const place of places) {
+        expect(ends.has(place)).toBe(true);
+        expect(route.includes(place)).toBe(false);
       }
     }
   });
 
-  it('keeps the torch bright for a steady player on the way out', () => {
+  it('puts as many as are needed in view of the way out, if it can', () => {
     for (const one of boards) {
-      const rates = torchRatesFor(size, size * n, one.total);
+      const { mazes, total, walks, route } = one;
+      const possible = endsInView(
+        walks.parentsFrom(route[0]),
+        route,
+        walks.deadEnds(),
+      ).length;
+      const needed = routeGemCount(mazes[0], n, route.length - 1, total);
+      expect(gemsInView(one).length).toBeGreaterThanOrEqual(
+        Math.min(possible, needed),
+      );
+    }
+  });
+
+  it('nearly always keeps the torch bright on the way out', () => {
+    let bright = 0;
+    for (const one of boards) {
+      const { walks, route, total } = one;
+      const { perSecond, perNewCell } = torchRatesFor(size, size * n, total);
+      const stepsTo = walks.from(route[0]);
+      const inView = gemsInView(one);
       let torch = TORCH_START;
       let sum = 0;
-      gemsAlong(one).forEach((found, index) => {
-        if (index > 0) {
-          torch -= rates.perSecond * SECONDS_PER_STEP + rates.perNewCell;
+      route.forEach((_, index) => {
+        torch -= index > 0 ? perSecond * SECONDS_PER_STEP + perNewCell : 0;
+        for (const { place, at } of inView) {
+          if (at === index) {
+            // There and back again.
+            const steps = stepsTo[place] - at;
+            torch -= steps * (2 * perSecond * SECONDS_PER_STEP + perNewCell);
+            torch += TORCH_GEM_BOOST;
+          }
         }
-        // Into a cell beside the way and back again, at worst, for each.
-        torch -= found * (rates.perSecond * SECONDS_PER_STEP * 2);
-        torch -= found * rates.perNewCell;
-        torch += found * TORCH_GEM_BOOST;
-        expect(torch).toBeGreaterThan(TORCH_START - 1);
         sum += torch;
       });
-      expect(sum / one.route.length).toBeGreaterThan(TORCH_START);
-      expect(torch).toBeGreaterThan(TORCH_START);
+      bright += sum / route.length > TORCH_START ? 1 : 0;
     }
+    expect(bright / boards.length).toBeGreaterThanOrEqual(0.75);
   });
 });
 

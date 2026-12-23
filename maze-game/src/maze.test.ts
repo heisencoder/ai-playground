@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { generateMaze } from './carve';
 import {
-  deadEnds,
   DIRECTIONS,
   DX,
   DY,
@@ -18,6 +17,7 @@ import {
 } from './maze';
 import { createRng } from './rng';
 import { shortestPathLength } from './testing';
+import { Walks } from './walks';
 
 function countOpenEdges(maze: Maze): number {
   let open = 0;
@@ -75,7 +75,8 @@ describe('generateMaze', () => {
       let count = 0;
       for (let seed = 0; seed < 5; seed++) {
         const rng = createRng(`ends${seed}`);
-        count += deadEnds(generateMaze(30, 30, rng, maxPath)).length;
+        count += new Walks([generateMaze(30, 30, rng, maxPath)]).deadEnds()
+          .length;
       }
       return count;
     };
@@ -149,16 +150,6 @@ describe('maze helpers', () => {
     expect(isExitMove(maze, x, y, North)).toBe(true);
     expect(isExitMove(maze, x, y, South)).toBe(false);
     expect(isExitMove(maze, x, y + 1, North)).toBe(false);
-  });
-
-  it('finds dead ends', () => {
-    const maze = generateMaze(8, 8, createRng('dead'));
-    const ends = deadEnds(maze);
-    expect(ends.length).toBeGreaterThan(0);
-    for (const { x, y } of ends) {
-      const walls = DIRECTIONS.filter((dir) => hasWall(maze, x, y, dir));
-      expect(walls).toHaveLength(3);
-    }
   });
 
   it('measures path length', () => {

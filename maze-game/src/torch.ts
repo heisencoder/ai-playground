@@ -11,8 +11,8 @@ export const TORCH_GEM_BOOST = 1;
  * that the board's gems add, spread over all of its cells. Scaling by that
  * keeps the balance between dimming and gems the same on every board size.
  *
- * Enough gems lie along the way out to make up for these costs at a steady
- * pace, some wrong turns included: see routeGemCount in gems.ts. A slower
+ * Gems in view of the way out are meant to make up for these costs at a
+ * steady pace, some wrong turns included: see routeGemCount in gems.ts. A slower
  * player, or one who strays farther, loses range.
  */
 const COST_PER_NEW_CELL = 0.1;
