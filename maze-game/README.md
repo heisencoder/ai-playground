@@ -34,12 +34,13 @@ Features:
 
 - Board size from 4×4 to 40×40 (default 10×10), set in the menu or with
   `?size=`.
-- Two floors, one under the other, joined by stairways (on by default; turn
-  it off in the menu or with `?floors=1`). The floors are one maze: there is
-  one route between any two cells, so each floor is in separate parts that
-  only the stairways join. The start and the exit are each on a floor chosen
-  at random, placed so that the way out takes at least one stairway. A board
-  gets about a quarter of its size in stairways (two or three on 10×10).
+- Two floors, one under the other, joined by stairways (on by default; turn it
+  off in the menu or with `?floors=1`). The floors are one maze: apart from
+  the ways across a room, there is one route between any two cells, so each
+  floor is in separate parts that only the stairways join. The start and the
+  exit are each on a floor chosen at random, placed so that the way out takes
+  at least one stairway. A board gets about a quarter of its size in stairways
+  (two or three on 10×10).
 - A stairway takes up two cells on both floors, between a landing on each.
   The floor between is one course of bricks thick, so there are nine steps,
   each of long bricks of the color of the floor that take the color of the
@@ -47,6 +48,14 @@ Features:
   and grainy like the wall bricks, and each tile has its own shade. Its walls are solid, and the way in has a doorway on
   both floors: at the foot of the stairs always a tall arch, for headroom. More
   moss grows on the lower floor, about twice as much.
+- Rooms of two by two cells, here and there: where a passage curves around
+  the free end of a wall, that wall is sometimes taken out. That is only
+  done where none of the four cells has a gem, a wall torch, a stairway or
+  the exit in it. Every way out of a room has a doorway. In about half of
+  the rooms an iron chandelier hangs over the middle, down to the height of
+  a doorway, with six small candles that each flicker on their own. All of
+  them together give as much light as one wall torch. The light of no two
+  chandeliers overlaps.
 - Max path length, set in the menu or with `?path=`: how many cells a
   passage grows before the maze branches off from somewhere else. It is
   twice the square root of the board size unless set (13 on 40×40); smaller values give shorter passages with more
@@ -67,8 +76,9 @@ Features:
 - Torches mounted on the walls by a stem, with a flickering flame, mostly
   in long hallways, each lighting two cells around it where there is a
   clear line of sight. One hangs in the cell where you start; they stand
-  close together near the start and thin out toward the exit, and no two
-  lit areas overlap.
+  close together near the start and thin out toward the exit, and the lit
+  areas of no two of them overlap. Where one overlaps that of a chandelier,
+  the brighter light counts.
 - Walls built of single bricks, each one its own small 3D shape with
   slanted edges and a slightly different size, set in mortar that lies a
   little behind their faces. A wall is half a brick thick, so each brick
@@ -78,29 +88,30 @@ Features:
   a brick in turn; and a wall that meets another butts against it, with
   a full joint of mortar between. A wall with an opening is bonded into the
   walls around it in the same way.
-- Details on the walls that vary from maze to maze: moss in several small
-  and large shapes, more common toward the south, thicker on some bricks
-  than others and darker in the mortar; rare glowing moss that lights its
-  cell and the ones next to it a dim yellow, more common toward the north
-  and never near a wall torch; cracks that break across bricks and follow
-  the mortar between them; water stains; the odd set of tally marks; and
-  cobwebs strung across top corners, fixed unevenly to both walls. A web
+- Details on the walls that vary from maze to maze: moss in several small and
+  large shapes, more common toward the south, thicker on some bricks than
+  others and darker in the mortar; rare glowing moss that lights its cell and
+  the ones next to it a dim yellow, more common toward the north and never
+  near a wall torch or a chandelier; cracks that break across bricks and
+  follow the mortar between them; water stains; the odd set of tally marks;
+  and cobwebs strung across top corners, fixed unevenly to both walls. A web
   casts a shadow only in real light, your torch's or a wall torch's, thrown
-  away from that light, and the shadow shifts as the light flickers. No pattern appears twice in the same cell or
-  in cells that touch.
-- Doorways where a corridor leaves a long hallway and at the entrances of
-  dead ends, in four styles: a round arch and a pointed arch of wedge-shaped
-  stones, a stone lintel on two corner stones, and a braced beam of grained
-  timber. Each is built of single stones, like the walls, and fits their
-  courses: its sides are half a brick in from the ends of the wall, a round
-  arch reaches just under the top course, and a lintel takes the place of
-  one course. The bricks around it are cut to fit, on a slant where they meet an arch, and mortar fills what is
-  left. Doorways do not block movement or light. The exit portal stands
-  inside a stone arch of its own.
-- Walls you can see through but not walk through: a doorway or a window
-  closed with iron bars. They are placed mostly where a gem, a wall torch
-  or glowing moss is in view through them, and the light of those passes
-  through into the cell on the other side.
+  away from that light, and the shadow shifts as the light flickers. No
+  pattern appears twice in the same cell or in cells that touch.
+- Doorways where a corridor leaves a long hallway, at the entrances of dead
+  ends and in every way out of a room, in four styles: a round arch and a
+  pointed arch of wedge-shaped stones, a stone lintel on two corner stones,
+  and a braced beam of grained timber. Each is built of single stones, like
+  the walls, and fits their courses: its sides are half a brick in from the
+  ends of the wall, a round arch reaches just under the top course, and a
+  lintel takes the place of one course. The bricks around it are cut to fit,
+  on a slant where they meet an arch, and mortar fills what is left. Doorways
+  do not block movement or light. The exit portal stands inside a stone arch
+  of its own.
+- Walls you can see through but not walk through: a doorway or a window closed
+  with iron bars. They are placed mostly where a gem, a wall torch, a
+  chandelier or glowing moss is in view through them, and the light of those
+  passes through into the cell on the other side.
 - Light passes a doorway or a barred opening only through the opening
   itself: between its sides, above its sill and under its top. A window
   throws a patch of light on the wall across from it and leaves the floor
@@ -120,18 +131,18 @@ Features:
 - Glowing moss has a brightness of its own that other light does not add
   to: it looks the same until your torch is brighter than its glow.
 - An automap that draws what you have seen: the corridor ahead as far as the
-  torch reaches, the sides of each of those cells, and one cell into each
-  side passage. Only walls whose faces have been in view are drawn. Cells
-  you have walked on are brighter, and leave a faint trail on the floor.
-  Wall torches and glowing moss you have seen are marked. A wall with a
-  barred opening is drawn as a gap with dots across it, and you see through
-  it: straight on along the corridor, or into the one cell behind it when
-  it is beside you. A cell farther along the corridor than your torch
-  reaches is added too if something else lights it: the cell of a gem, of
-  glowing moss or of the exit, and the cell of a wall torch with the cells
-  next to it. Its floor, its walls and the lit cells right beside it are
-  drawn; the dark cells before it are not. Nothing is added around a
-  corner or on a diagonal.
+  torch reaches, the sides of each of those cells, and one cell into each side
+  passage. Only walls whose faces have been in view are drawn. Cells you have
+  walked on are brighter, and leave a faint trail on the floor. Wall torches,
+  chandeliers and glowing moss you have seen are marked. A wall with a barred
+  opening is drawn as a gap with dots across it, and you see through it:
+  straight on along the corridor, or into the one cell behind it when it is
+  beside you. A cell farther along the corridor than your torch reaches is
+  added too if something else lights it: the cell of a gem, of glowing moss or
+  of the exit, and the cell of a wall torch with the cells next to it, and the
+  four cells of a room with a chandelier. Its floor, its walls and the lit
+  cells right beside it are drawn; the dark cells before it are not. Nothing
+  is added around a corner or on a diagonal.
 - The exit portal lights nearby floor and walls, but only where there is a
   clear line of sight to it. It lights the inside of the stone arch it
   stands in, but not the face of that arch or of the outer wall around it.
@@ -172,7 +183,8 @@ Individual scripts: `format`, `format:check`, `lint`, `typecheck`, `test`,
 | `src/maze.ts`         | Maze model and generation (depth-first backtracker)   |
 | `src/game.ts`         | Game rules: movement, gems, torch, escaping           |
 | `src/torch.ts`        | Torch range limits and dimming rates                  |
-| `src/walltorch.ts`    | Wall torch placement and their light                  |
+| `src/rooms.ts`        | Rooms of two by two cells: where, and their middles   |
+| `src/walltorch.ts`    | Wall torch placement; light of torches, chandeliers   |
 | `src/falloff.ts`      | Inverse-square light falloff and the fog that ends it |
 | `src/lightmap.ts`     | Occluded light maps for fixed lights, with blending   |
 | `src/gemlight.ts`     | Light cast by the remaining gems                      |
@@ -187,7 +199,7 @@ Individual scripts: `format`, `format:check`, `lint`, `typecheck`, `test`,
 | `src/lighttexture.ts` | Packs the fixed lights into one image for the shaders |
 | `src/bricks.ts`       | Lays every brick of the walls                         |
 | `src/meshbuilder.ts`  | Collects quads and triangles into one mesh            |
-| `src/mazegeometry.ts` | Meshes for walls, floor, bars, torches and cobwebs    |
+| `src/mazegeometry.ts` | Meshes for walls, floor, bars, lights and cobwebs     |
 | `src/textures.ts`     | The plain bond of the bricks, and the cracks over it  |
 | `src/shaders.ts`      | GLSL for lighting, walls, floor, gems, flames, portal |
 | `src/level.ts`        | The tile map and fixed lights of each floor           |

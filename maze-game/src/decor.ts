@@ -15,12 +15,14 @@ import {
   rotate,
   South,
   West,
+  type Cell,
   type Direction,
   type Maze,
   sideIndex,
   SIDES,
 } from './maze';
 import type { Rng } from './rng';
+import { chandelierRooms, roomCells, roomNumbers, type Room } from './rooms';
 import {
   hallwayLength,
   WALL_TORCH_RANGE_CELLS,
@@ -242,7 +244,9 @@ function placeDoors(
   rng: Rng,
   doors: Uint8Array,
   tallDoors: readonly WallSpot[],
+  rooms: readonly Room[],
 ): number {
+  const roomOf = roomNumbers(maze, rooms);
   let unplaced = 0;
   for (let y = 0; y < maze.height; y++) {
     for (let x = 0; x < maze.width; x++) {
@@ -271,7 +275,18 @@ function placeDoors(
           doors[sideIndex(maze, nx, ny, opposite(dir))] = style;
           continue;
         }
-        if (!doorwayFits(maze, x, y, dir) || rng() >= DOOR_CHANCE) {
+        // Every way out of a room has a doorway, and there is none inside.
+        const isOpen = inBounds(maze, nx, ny) && !hasWall(maze, x, y, dir);
+        const here = isOpen ? roomOf[cellIndex(maze, x, y)] : -1;
+        const there = isOpen ? roomOf[cellIndex(maze, nx, ny)] : -1;
+        const leavesRoom = here !== there;
+        if (!leavesRoom && here >= 0) {
+          continue;
+        }
+        if (
+          !leavesRoom &&
+          (!doorwayFits(maze, x, y, dir) || rng() >= DOOR_CHANCE)
+        ) {
           continue;
         }
         // No two doorways of one style in the same or neighboring cells,
@@ -279,7 +294,13 @@ function placeDoors(
         const cells: number[] = [];
         forNeighborhood(maze, x, y, (cell) => cells.push(cell));
         forNeighborhood(maze, nx, ny, (cell) => cells.push(cell));
-        const style = pickUnused(rng, DOOR_STYLES, doors, cells);
+        let style = pickUnused(rng, DOOR_STYLES, doors, cells);
+        if (style === null && leavesRoom) {
+          // A room may have more ways out than there are styles: then no
+          // two alike in the cells the doorway joins, if that can be.
+          const joined = [cellIndex(maze, x, y), cellIndex(maze, nx, ny)];
+          style = pickUnused(rng, DOOR_STYLES, doors, joined) ?? DOOR_STYLES[0];
+        }
         if (style === null) {
           unplaced++;
           continue;
@@ -332,10 +353,11 @@ function placeGrilles(
   wallTorches: readonly WallTorch[],
   glowMoss: readonly WallSpot[],
   gems: ReadonlySet<number>,
+  chandelierCells: readonly Cell[],
 ): number {
   const lit = new Set(gems);
   const taken = new Set<number>();
-  for (const spot of [...wallTorches, ...glowMoss]) {
+  for (const spot of [...wallTorches, ...glowMoss, ...chandelierCells]) {
     lit.add(cellIndex(maze, spot.x, spot.y));
   }
   for (const torch of wallTorches) {
@@ -398,6 +420,8 @@ export interface DecorOptions {
    * the player comes up under them.
    */
   readonly tallDoors?: readonly WallSpot[];
+  /** The rooms of the floor: every way out of one gets a doorway. */
+  readonly rooms?: readonly Room[];
 }
 
 const PATTERNS: Readonly<Record<DecalCategory, readonly number[]>> = {
@@ -412,12 +436,14 @@ const PATTERNS: Readonly<Record<DecalCategory, readonly number[]>> = {
 /**
  * Decorates a maze. Ordinary moss grows more often toward the south (the
  * damp end, where the player starts), glowing moss more often toward the
- * north and never within reach of a wall torch's light. Doorways stand
- * where a corridor leaves a long hallway and at the entrances of dead
- * ends. No pattern or doorway style is used twice in the same cell or in
- * cells next to each other, diagonally included. Barred openings go in
- * walls through which one of the `gems` (cell indices), a wall torch or
- * glowing moss can be seen. In a stairway (see Maze.shaft) the walls are left bare and
+ * north and never within reach of the light of a wall torch or a chandelier.
+ * Doorways stand where a corridor leaves a long hallway, at the entrances
+ * of dead ends and in every way out of a room. No pattern or doorway style
+ * is used twice in the same cell or in cells next to each other, diagonally
+ * included, except around a room when every style is already in use there.
+ * Barred openings go in walls through which one of
+ * the `gems` (cell indices), a wall torch, a chandelier or glowing moss can
+ * be seen. In a stairway (see Maze.shaft) the walls are left bare and
  * whole, and the way in always has a doorway.
  */
 export function placeDecor(
@@ -427,13 +453,14 @@ export function placeDecor(
   gems: ReadonlySet<number> = new Set(),
   options: DecorOptions = {},
 ): Decor {
-  const { mossFactor = 1, tallDoors = [] } = options;
+  const { mossFactor = 1, tallDoors = [], rooms = [] } = options;
+  const chandelierCells = chandelierRooms(rooms).flatMap(roomCells);
   const decor = emptyDecor(maze);
   const glowMoss: WallSpot[] = [];
-  let unplaced = placeDoors(maze, rng, decor.doors, tallDoors);
+  let unplaced = placeDoors(maze, rng, decor.doors, tallDoors, rooms);
   const glowAllowed = (x: number, y: number): boolean =>
-    wallTorches.every(
-      (torch) => apart(torch.x, torch.y, x, y) > WALL_TORCH_RANGE_CELLS,
+    [...wallTorches, ...chandelierCells].every(
+      (light) => apart(light.x, light.y, x, y) > WALL_TORCH_RANGE_CELLS,
     ) && glowMoss.every((spot) => apart(spot.x, spot.y, x, y) >= GLOW_SPACING);
   for (let y = 0; y < maze.height; y++) {
     // 0 at the north edge of the board, 1 at the south edge.
@@ -499,7 +526,15 @@ export function placeDecor(
     }
   }
   // Last, so that they do not change anything else a seed places.
-  unplaced += placeGrilles(maze, rng, decor, wallTorches, glowMoss, gems);
+  unplaced += placeGrilles(
+    maze,
+    rng,
+    decor,
+    wallTorches,
+    glowMoss,
+    gems,
+    chandelierCells,
+  );
   return { ...decor, glowMoss, unplaced };
 }
 

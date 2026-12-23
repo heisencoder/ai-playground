@@ -53,10 +53,11 @@ export function createLightImage(map: TileMap): LightImage {
  * samples, which would darken every surface where it meets a wall, so each
  * sample inside a wall takes the brightest value next to it. A wall is
  * several samples thick, so light never crosses to its far side. The
- * heights it reaches come from the same neighbor. A sample in the open
- * that is as bright counts as well, so that the face of a wall with an
- * opening is lit over its whole height right next to a light, and not
- * only at the heights of the opening.
+ * heights it reaches come from the same neighbor. A lit sample in the open
+ * goes before those inside a doorway or a barred opening, and a sample at
+ * the edge of such an opening takes its heights from it too: so the face of
+ * a wall with an opening is lit over its whole height, and not only at the
+ * heights at which light passes the opening.
  *
  * A dark sample takes the heights of the brightest sample next to it, so
  * that blending toward it dims the light without changing its shape.
@@ -88,6 +89,8 @@ export function writeLightChannel(
   for (let row = 0; row < rows; row++) {
     tileOfRow[row] = tileIndexAt((row + 0.5) / LIGHT_MAP_RESOLUTION);
   }
+  /** Whether a tile is a doorway or a barred opening. */
+  const isFramed = (tile: number): boolean => (map.openings?.[tile] ?? 0) !== 0;
   for (let row = region.row0; row < region.row1; row++) {
     const tileRow = tileOfRow[row];
     for (let column = region.column0; column < region.column1; column++) {
@@ -96,9 +99,9 @@ export function writeLightChannel(
       let from = index;
       const tile = tileRow * map.width + tileOfColumn[column];
       const inWall = map.tiles[tile] !== TILE_OPEN;
-      if (inWall || value === 0) {
+      if (inWall || value === 0 || isFramed(tile)) {
         let best = value;
-        let fromOpen = !inWall;
+        let fromRoom = false;
         const rowEnd = Math.min(rows - 1, row + 1);
         const columnEnd = Math.min(columns - 1, column + 1);
         for (let y = Math.max(0, row - 1); y <= rowEnd; y++) {
@@ -106,23 +109,20 @@ export function writeLightChannel(
             const at = y * columns + x;
             const level = light.data[at];
             // Most samples are dark, and so are those around them.
-            if (level === 0 || level < best) {
+            if (level === 0) {
               continue;
             }
-            // Close to a light every sample is at full strength: then
-            // one in the open still counts as brighter than one in a
-            // wall, whose heights are those of the opening it is in.
-            const open =
-              map.tiles[tileOfRow[y] * map.width + tileOfColumn[x]] ===
-              TILE_OPEN;
-            if (level > best || (open && !fromOpen)) {
+            const beside = tileOfRow[y] * map.width + tileOfColumn[x];
+            const inRoom = map.tiles[beside] === TILE_OPEN && !isFramed(beside);
+            if (inRoom === fromRoom ? level > best : inRoom) {
               best = level;
               from = at;
-              fromOpen = open;
+              fromRoom = inRoom;
             }
           }
         }
-        if (inWall) {
+        // The stones at the sides of a doorway are lit as a wall is.
+        if (inWall || (value === 0 && fromRoom && isFramed(tile))) {
           value = best;
         }
       }
@@ -145,4 +145,21 @@ export function grown(region: SampleRegion, image: LightImage): SampleRegion {
     column1: Math.min(image.columns, region.column1 + 1),
     row1: Math.min(image.rows, region.row1 + 1),
   };
+}
+
+/**
+ * One light map packed into an RGBA image of its own, prepared for the
+ * shaders as `writeLightChannel` does: red holds the light, green and blue
+ * the lowest and highest height it reaches.
+ */
+export function packLight(light: LightMap, map: TileMap): Uint8Array {
+  const image = createLightImage(map);
+  writeLightChannel(image, 0, light, map);
+  const packed = new Uint8Array(image.data.length);
+  for (let texel = 0; texel < packed.length; texel += LIGHT_CHANNELS) {
+    packed[texel] = image.data[texel];
+    packed[texel + 1] = image.low[texel];
+    packed[texel + 2] = image.high[texel];
+  }
+  return packed;
 }

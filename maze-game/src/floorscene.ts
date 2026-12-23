@@ -53,6 +53,7 @@ import {
   createLightImage,
   grown,
   LIGHT_CHANNELS,
+  packLight,
   writeLightChannel,
   type LightImage,
 } from './lighttexture';
@@ -60,6 +61,7 @@ import { isPlaced, isShaft } from './maze';
 import {
   buildBarGeometry,
   buildBrickGeometries,
+  buildChandelierGeometry,
   buildCobwebGeometry,
   buildFlameGeometry,
   buildPortalGeometry,
@@ -208,6 +210,7 @@ type Lighting = {
   uLight: IUniform<Texture | null>;
   uLightLow: IUniform<Texture | null>;
   uLightHigh: IUniform<Texture | null>;
+  uChandelierLight: IUniform<Texture | null>;
   uLightSize: IUniform<Vector2>;
   uEye: IUniform<Vector3>;
   uTorchPosition: IUniform<Vector3>;
@@ -222,6 +225,7 @@ function createLighting(): Lighting {
     uLight: { value: null },
     uLightLow: { value: null },
     uLightHigh: { value: null },
+    uChandelierLight: { value: null },
     uLightSize: { value: new Vector2(1, 1) },
     uEye: { value: new Vector3() },
     uTorchPosition: { value: new Vector3() },
@@ -293,6 +297,14 @@ export class FloorScene {
     lighting.uLight.value = light;
     lighting.uLightLow.value = low;
     lighting.uLightHigh.value = high;
+    lighting.uChandelierLight.value = this.pool.own(
+      dataTexture(
+        packLight(level.chandelierLight, map),
+        image.columns,
+        image.rows,
+        RGBAFormat,
+      ),
+    );
     lighting.uLightSize.value.set(image.worldWidth, image.worldHeight);
     lighting.uPortalX.value = cellCenter(maze.exit.x);
     this.visitedTexture = this.pool.own(
@@ -311,6 +323,7 @@ export class FloorScene {
     // and through the ceiling of every one but the highest.
     this.buildSlabs(index < count - 1 ? stairs : [], index > 0 ? stairs : []);
     this.buildPortal();
+    this.buildChandeliers();
     this.buildFlames();
   }
 
@@ -357,10 +370,15 @@ export class FloorScene {
    */
   private buildWalls(grid: ChunkGrid): ChunkMeshes[] {
     const { art, level } = this;
-    const { maze, map, decor, palette, wallTorches } = level;
+    const { maze, map, decor, palette, wallTorches, chandeliers } = level;
     const directions = this.pool.own(
       dataTexture(
-        buildTorchDirections(level.torchLight, wallTorches),
+        buildTorchDirections(
+          level.torchLight,
+          wallTorches,
+          level.chandelierLight,
+          chandeliers,
+        ),
         level.torchLight.columns,
         level.torchLight.rows,
         RGBAFormat,
@@ -491,9 +509,21 @@ export class FloorScene {
     );
   }
 
+  /**
+   * The chandeliers of the whole floor are one mesh: there are few of
+   * them, and each hangs over four cells, which may be in several chunks.
+   */
+  private buildChandeliers(): void {
+    this.addTo(
+      [],
+      buildChandelierGeometry(this.level.chandeliers),
+      this.lit(SOLID_VERTEX, SOLID_FRAGMENT, {}),
+    );
+  }
+
   private buildFlames(): void {
     const flames = this.add(
-      buildFlameGeometry(this.level.wallTorches),
+      buildFlameGeometry(this.level.wallTorches, this.level.chandeliers),
       this.pool.own(
         new ShaderMaterial({
           uniforms: { uTime: this.art.time },

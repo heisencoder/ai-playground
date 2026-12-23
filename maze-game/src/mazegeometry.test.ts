@@ -15,6 +15,8 @@ import { createGame } from './game';
 import { East, North, West, type Maze, sideIndex } from './maze';
 import {
   buildBrickGeometries,
+  buildChandelierGeometry,
+  CANDLES,
   buildCobwebGeometry,
   COBWEB_SHADOW_PLAYER,
   COBWEB_SHADOW_TORCH,
@@ -29,6 +31,7 @@ import {
   WALL_HEIGHT,
 } from './mazegeometry';
 import { CORE_INSET, layBricks } from './bricks';
+import { roomCenter } from './rooms';
 import { buildMaze, type Opening } from './testing';
 import { wallTorchAnchor, wallTorchPosition } from './walltorch';
 import {
@@ -692,5 +695,38 @@ describe('wall torches', () => {
     expect(new Set(corners.slice(0, 4).map(String)).size).toBe(4);
     // Each flame flickers to its own rhythm.
     expect(phases[0][0]).not.toBe(phases[4][0]);
+  });
+});
+
+describe('chandeliers', () => {
+  const room = { x: 1, y: 2, chandelier: true };
+  const center = roomCenter(room);
+
+  it('hang from the ceiling over the middle of the room, to the height of a doorway', () => {
+    const geometry = buildChandelierGeometry([room]);
+    expectOutwardWinding(geometry);
+    geometry.computeBoundingBox();
+    const box = geometry.boundingBox;
+    expect(box?.max.y).toBeCloseTo(WALL_HEIGHT);
+    const doorway = openingTop(DOOR_ARCH, 0.5);
+    expect(box?.min.y).toBeGreaterThanOrEqual(doorway);
+    expect(box?.min.y).toBeLessThan(doorway + 0.05);
+    expect((box?.min.x ?? 0) + (box?.max.x ?? 0)).toBeCloseTo(2 * center.x);
+    expect((box?.min.z ?? 0) + (box?.max.z ?? 0)).toBeCloseTo(2 * center.y);
+  });
+
+  it('have a small flame on every candle, each with its own rhythm', () => {
+    const torch = { x: 0, y: 1, dir: West } as const;
+    const geometry = buildFlameGeometry([torch], [room]);
+    const sizes = values(geometry, 'size').map(([size]) => size);
+    expect(sizes).toHaveLength(4 * (1 + CANDLES));
+    expect(sizes[0]).toBe(1);
+    // Together they cover as much as the flame of one torch.
+    const area = sizes
+      .filter((_, i) => i >= 4 && i % 4 === 0)
+      .reduce((sum, size) => sum + size * size, 0);
+    expect(area).toBeCloseTo(1);
+    const phases = values(geometry, 'phase').map(([phase]) => phase);
+    expect(new Set(phases).size).toBe(1 + CANDLES);
   });
 });

@@ -562,6 +562,9 @@ export function layBricks(maze: Maze, map: TileMap, decor: Decor): BrickWork {
       const key = tileY * width + tileX;
       const post = (tileX & 1) === 0 && (tileY & 1) === 0;
       if (post) {
+        if (!isSolid(tileX, tileY)) {
+          continue;
+        }
         // Courses that no wall's brick runs through get half a brick.
         for (let course = 0; course < COURSES; course++) {
           if (through(tileX, tileY, course) >= 0) {
