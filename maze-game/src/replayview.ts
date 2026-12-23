@@ -12,7 +12,11 @@ import {
   type Playback,
   type ReplayPoint,
 } from './replay';
-import { drawReplayMap } from './replaymap';
+import {
+  drawReplayBackdrop,
+  drawReplayProgress,
+  type ReplayFloor,
+} from './replaymap';
 
 const SLIDER_STEP = 0.01;
 
@@ -24,29 +28,50 @@ export class ReplayView {
   private readonly playButton = byId('replay-play', HTMLButtonElement);
   private readonly label = byId('replay-step', HTMLElement);
   private readonly playback: Playback = { position: 0, rate: 0 };
-  private floors: readonly FloorState[] = [];
+  /** The part of the map that stays the same while the replay plays. */
+  private readonly backdrop = document.createElement('canvas');
+  private readonly backdropCtx = context2d(this.backdrop);
+  private floors: readonly ReplayFloor[] = [];
   private stairs: readonly Stairway[] = [];
   private points: ReplayPoint[] = [];
   private widthPx = 0;
   private heightPx = 0;
+  /** Whether the screen no longer shows the state of the playback. */
+  private stale = false;
 
-  constructor() {
+  /** `onChange` is called when there is something new to draw. */
+  constructor(private readonly onChange: () => void) {
     this.slider.step = String(SLIDER_STEP);
     this.slider.addEventListener('input', () => {
       seek(this.playback, Number(this.slider.value), this.length);
+      this.changed();
     });
     this.playButton.addEventListener('click', () => {
       togglePlay(this.playback, this.length);
+      this.changed();
     });
     byId('replay-restart', HTMLButtonElement).addEventListener('click', () => {
       seek(this.playback, 0, this.length);
+      this.changed();
     });
     byId('replay-rewind', HTMLButtonElement).addEventListener('click', () => {
       toggleRate(this.playback, -FAST_RATE);
+      this.changed();
     });
     byId('replay-forward', HTMLButtonElement).addEventListener('click', () => {
       toggleRate(this.playback, FAST_RATE);
+      this.changed();
     });
+  }
+
+  /** Whether the replay is moving or has something left to draw. */
+  get active(): boolean {
+    return this.stale || this.playback.rate !== 0;
+  }
+
+  private changed(): void {
+    this.stale = true;
+    this.onChange();
   }
 
   private get length(): number {
@@ -59,7 +84,11 @@ export class ReplayView {
     stairs: readonly Stairway[],
     history: readonly Pose[],
   ): void {
-    this.floors = floors;
+    this.floors = floors.map(({ maze, decor, seen }) => ({
+      maze,
+      grilles: decor.grilles,
+      seen,
+    }));
     this.stairs = stairs;
     // Two floors are shown side by side, or one above the other.
     this.canvas.classList.toggle('two', floors.length > 1);
@@ -70,7 +99,7 @@ export class ReplayView {
     this.resize();
   }
 
-  /** Matches the canvas backing store to its displayed size. */
+  /** Matches the map to its displayed size. */
   resize(): void {
     this.widthPx = this.canvas.clientWidth;
     this.heightPx = this.canvas.clientHeight;
@@ -78,6 +107,18 @@ export class ReplayView {
     this.canvas.width = Math.round(this.widthPx * ratio);
     this.canvas.height = Math.round(this.heightPx * ratio);
     this.ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    this.backdrop.width = this.canvas.width;
+    this.backdrop.height = this.canvas.height;
+    this.backdropCtx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    drawReplayBackdrop(
+      this.backdropCtx,
+      this.floors,
+      this.points,
+      this.widthPx,
+      this.heightPx,
+      this.stairs,
+    );
+    this.changed();
   }
 
   /**
@@ -88,9 +129,11 @@ export class ReplayView {
     switch (code) {
       case 'Space':
         togglePlay(this.playback, this.length);
+        this.changed();
         return true;
       case 'ArrowLeft':
         seek(this.playback, Math.ceil(this.playback.position) - 1, this.length);
+        this.changed();
         return true;
       case 'ArrowRight':
         seek(
@@ -98,31 +141,38 @@ export class ReplayView {
           Math.floor(this.playback.position) + 1,
           this.length,
         );
+        this.changed();
         return true;
       default:
         return false;
     }
   }
 
-  /** Advances playback by `dt` seconds and redraws. */
+  /** Advances playback by `dt` seconds and redraws if anything changed. */
   update(dt: number): void {
-    if (this.floors.length === 0 || this.widthPx === 0) {
+    if (!this.active) {
       return;
     }
+    this.stale = false;
     advancePlayback(this.playback, dt, this.length);
     const { position, rate } = this.playback;
-    drawReplayMap(
+    this.ctx.clearRect(0, 0, this.widthPx, this.heightPx);
+    if (this.backdrop.width > 0 && this.backdrop.height > 0) {
+      this.ctx.drawImage(
+        this.backdrop,
+        0,
+        0,
+        this.backdrop.width / devicePixelRatio,
+        this.backdrop.height / devicePixelRatio,
+      );
+    }
+    drawReplayProgress(
       this.ctx,
-      this.floors.map(({ maze, decor, seen }) => ({
-        maze,
-        grilles: decor.grilles,
-        seen,
-      })),
+      this.floors,
       this.points,
       position,
       this.widthPx,
       this.heightPx,
-      this.stairs,
     );
     this.slider.value = String(position);
     this.playButton.textContent = rate === 0 ? '▶' : '⏸';

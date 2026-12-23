@@ -187,3 +187,15 @@ describe('playback', () => {
     expect(playback.position).toBe(length);
   });
 });
+
+describe('starting from either end', () => {
+  it('keeps playing after a frame in which no time has passed', () => {
+    const forward: Playback = { position: 0, rate: 1 };
+    advancePlayback(forward, 0, 10);
+    expect(forward).toEqual({ position: 0, rate: 1 });
+
+    const backward: Playback = { position: 10, rate: -FAST_RATE };
+    advancePlayback(backward, 0, 10);
+    expect(backward).toEqual({ position: 10, rate: -FAST_RATE });
+  });
+});

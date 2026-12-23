@@ -83,7 +83,9 @@ class App {
   private readonly hud = new Hud();
   private readonly info = byId('info', HTMLDivElement);
 
-  private readonly replay = new ReplayView();
+  private readonly replay = new ReplayView(() => {
+    this.wake();
+  });
   private readonly input = new InputQueue();
   private readonly sound = new Sound();
   private state: GameState;
@@ -102,6 +104,8 @@ class App {
   /** Whether the map on screen no longer shows the state of the game. */
   private mapStale = true;
   private confettiDrawn = false;
+  /** Whether the frame loop has stopped because nothing is changing. */
+  private asleep = false;
 
   constructor() {
     const query = readQuery(location.search);
@@ -129,6 +133,28 @@ class App {
 
   start(): void {
     requestAnimationFrame(this.frame);
+  }
+
+  /**
+   * Whether every later frame would look like the last one: the run is over,
+   * which covers the 3D view, and nothing in front of it is moving.
+   */
+  private get idle(): boolean {
+    return (
+      this.state.status === 'escaped' &&
+      this.transition === null &&
+      !this.confettiDrawn &&
+      !(this.replay.active && !this.win.hidden)
+    );
+  }
+
+  /** Starts the frame loop again after a change to an idle screen. */
+  private wake(): void {
+    if (this.asleep) {
+      this.asleep = false;
+      this.lastFrame = performance.now();
+      requestAnimationFrame(this.frame);
+    }
   }
 
   private get menuOpen(): boolean {
@@ -186,6 +212,7 @@ class App {
     this.showMaxPath();
     history.replaceState(null, '', buildQuery(size, seed, floors, maxPath));
     this.updateInfo();
+    this.wake();
   }
 
   private updateInfo(): void {
@@ -367,6 +394,7 @@ class App {
     this.minimap.height = Math.round(this.minimapHeight * ratio);
     this.minimapCtx.setTransform(ratio, 0, 0, ratio, 0, 0);
     this.mapStale = true;
+    this.wake();
   }
 
   private perform(action: Action, now: number): void {
@@ -537,14 +565,18 @@ class App {
     }
 
     const camera = this.advance(now);
-    this.view.render({
-      camera,
-      arrival: this.arrival(now),
-      floor: floorOf(this.state.pose),
-      floors: this.state.floors,
-      torchRange: this.state.torch,
-      time: this.sceneTime,
-    });
+    // The 3D view is the costliest thing to draw: leave it out while the
+    // fade covers it.
+    if (camera.fade < 1) {
+      this.view.render({
+        camera,
+        arrival: this.arrival(now),
+        floor: floorOf(this.state.pose),
+        floors: this.state.floors,
+        torchRange: this.state.torch,
+        time: this.sceneTime,
+      });
+    }
     const fade = String(camera.fade);
     if (this.fade.style.opacity !== fade) {
       this.fade.style.opacity = fade;
@@ -555,7 +587,11 @@ class App {
       this.replay.update(dt / MS_PER_SECOND);
     }
     this.drawConfetti(dt / MS_PER_SECOND);
-    requestAnimationFrame(this.frame);
+    if (this.idle) {
+      this.asleep = true;
+    } else {
+      requestAnimationFrame(this.frame);
+    }
   };
 }
 

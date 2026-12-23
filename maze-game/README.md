@@ -141,6 +141,9 @@ Features:
   you never saw are drawn darker than those on your map. The replay bar has back-to-start,
   rewind, play/pause, and fast-forward buttons (rewind and fast-forward run
   at 4x) and a slider for scrubbing to any step.
+- The "You escaped" screen fits its window without scrolling: the map takes
+  the room that the results leave. It draws only when something on it
+  changes, and the 3D view behind it is not drawn at all.
 - Up to three stars per run: escaping, collecting every gem, and beating the
   par time (1.2 s per cell).
 - A full-screen map of every floor, side by side (one above the other on a
