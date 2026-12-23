@@ -4,7 +4,7 @@ export const TORCH_START = 5;
 export const TORCH_MIN = 0;
 export const TORCH_MAX = 10;
 /** Range gained by picking up a gem. */
-export const TORCH_GEM_BOOST = 3;
+export const TORCH_GEM_BOOST = 1;
 
 /**
  * How fast the torch dims follows from the gems on the board: all the range
@@ -14,12 +14,11 @@ export const TORCH_GEM_BOOST = 3;
  *
  * Measured on a player who explores at random at that pace, walking out of
  * each dead end again, until the exit is found: with these values the torch
- * lights about five cells on average on every size of board. From 20x20 on
- * it is below one cell for about a tenth to a sixth of the time. A larger
- * `TORCH_GEM_BOOST` makes the torch swing more between bright and dark; a
- * larger `STEPS_PER_CELL` makes it brighter.
+ * lights about four to five cells on average. On 20x20 with two floors it is
+ * below one cell for about 7% of the time, on larger boards for about 10%. A
+ * larger `STEPS_PER_CELL` makes it brighter, with less time in the dark.
  */
-const STEPS_PER_CELL = 1.9;
+const STEPS_PER_CELL = 1.8;
 export const SECONDS_PER_STEP = 1;
 /** Share of the loss of a step into a new cell that is for the new cell. */
 const NEW_CELL_SHARE = 1 / 7;

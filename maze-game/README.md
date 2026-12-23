@@ -97,11 +97,11 @@ Features:
 - A torch that dims. It starts by lighting five cells ahead and loses range
   with time and with every step into a cell you have not visited. Turns, and
   steps into cells you have visited, cost only the time they take. Each gem
-  adds three cells of range, up to ten. At the minimum the torch is dim and
+  adds one cell of range, up to ten. At the minimum the torch is dim and
   lights only the cell you stand in, including the wall straight ahead. The
   rates follow from the gems and the size of the board: a player who explores
-  at one step a second has about five cells of range on average, and from
-  20×20 on is nearly in the dark for about a tenth to a sixth of the time. Fewer
+  at one step a second has about four to five cells of range on average, and
+  on large boards is nearly in the dark for about a tenth of the time. Fewer
   wrong turns or a quicker pace make it brighter. The HUD shows the
   current range.
 - Torches mounted on the walls by a stem, with a flickering flame, mostly
