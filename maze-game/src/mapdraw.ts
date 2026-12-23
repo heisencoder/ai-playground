@@ -1,3 +1,4 @@
+import type { SecretDoor } from './secretdoors';
 import {
   cssColor,
   EXIT_COLOR,
@@ -20,6 +21,7 @@ export const MAP_COLORS = {
   torch: '#ff9a3c',
   glowMoss: '#c9d24a',
   stairs: '#b9a48c',
+  secret: '#c79bff',
 } as const;
 
 /** The player's arrow: its length in cells, and in pixels at least. */
@@ -35,6 +37,49 @@ export const MAP_DETAIL_WIDTH = 0.07;
 /** Width in pixels of a line that is `cells` wide, and at least `least`. */
 export function lineWidth(scale: number, cells: number, least = 1): number {
   return Math.max(least, scale * cells);
+}
+
+/** The letter that marks a secret door, as on a dungeon map. */
+const SECRET_LETTER = 'S';
+/** Its height in cells, and the least in pixels at which it can be read. */
+const SECRET_LETTER_SIZE = 0.62;
+const MIN_SECRET_LETTER_PX = 9;
+/** Width of the dark edge around the letter, as a share of its height. */
+const SECRET_LETTER_EDGE = 0.3;
+const SECRET_LETTER_EDGE_COLOR = '#10131c';
+/** Width of the wall of a secret door, in cells: wider than other walls. */
+const SECRET_WALL_WIDTH = 0.16;
+
+/**
+ * Marks a secret door on a map: its wall in a color of its own, and where
+ * there is room for it an S across the wall.
+ */
+export function drawSecretDoor(
+  ctx: CanvasRenderingContext2D,
+  door: SecretDoor,
+  scale: number,
+): void {
+  ctx.save();
+  ctx.strokeStyle = MAP_COLORS.secret;
+  ctx.lineWidth = lineWidth(scale, SECRET_WALL_WIDTH);
+  ctx.lineCap = 'butt';
+  strokeWall(ctx, door.x, door.y, door.dir, scale);
+  const fontPx = scale * SECRET_LETTER_SIZE;
+  if (fontPx >= MIN_SECRET_LETTER_PX) {
+    const [x0, y0, x1, y1] = WALL_SEGMENTS[door.dir];
+    const x = (door.x + (x0 + x1) / 2) * scale;
+    const y = (door.y + (y0 + y1) / 2) * scale;
+    ctx.font = `bold ${fontPx}px system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = fontPx * SECRET_LETTER_EDGE;
+    ctx.strokeStyle = SECRET_LETTER_EDGE_COLOR;
+    ctx.strokeText(SECRET_LETTER, x, y);
+    ctx.fillStyle = MAP_COLORS.secret;
+    ctx.fillText(SECRET_LETTER, x, y);
+  }
+  ctx.restore();
 }
 
 const FLOOR_NAMES = ['Upper floor', 'Lower floor'];

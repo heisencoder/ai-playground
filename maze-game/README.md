@@ -48,6 +48,21 @@ Features:
   and grainy like the wall bricks, and each tile has its own shade. Its walls are solid, and the way in has a doorway on
   both floors: at the foot of the stairs always a tall arch, for headroom. More
   moss grows on the lower floor, about twice as much.
+- Secret doors: walls that can be walked through. Each looks like any
+  other wall but for a panel in the middle of it, two or three bricks wide
+  and six high, set back by the width of the mortar and a shade darker.
+  Walking through one opens it for good: the bricks of the panel fade away
+  in about a second and leave a hole with toothed sides, which is an
+  opening like any other from then on. A floor has at most the square root
+  of the board size of them, and often fewer: one goes only where the walk
+  around the wall is at least three times the board size, each is chosen
+  with the earlier ones in place so that no two save the same walk, and
+  none makes the way from the start to the exit shorter. They may join
+  parts of a floor that are otherwise linked only by the stairs. Only
+  plain walls become one: no decal, grille, doorway, torch or stairway. A
+  door is on the map once the player has walked through it, in purple with
+  an S where there is room for the letter; the map of the finished run
+  shows all of them.
 - Rooms of two by two cells, here and there: where a passage curves around
   the free end of a wall, that wall is sometimes taken out. That is only
   done where none of the four cells has a gem, a wall torch, a stairway or
@@ -187,6 +202,7 @@ Individual scripts: `format`, `format:check`, `lint`, `typecheck`, `test`,
 | `src/game.ts`         | Game rules: movement, gems, torch, escaping           |
 | `src/torch.ts`        | Torch range limits and dimming rates                  |
 | `src/rooms.ts`        | Rooms of two by two cells: where, and their middles   |
+| `src/secretdoors.ts`  | Secret doors: which walls, to shorten long walks back |
 | `src/walltorch.ts`    | Wall torch placement; light of torches, chandeliers   |
 | `src/falloff.ts`      | Inverse-square light falloff and the fog that ends it |
 | `src/lightmap.ts`     | Occluded light maps for fixed lights, with blending   |

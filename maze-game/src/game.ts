@@ -7,6 +7,7 @@ import {
   DY,
   East,
   generateMaze,
+  openWall,
   hasWall,
   inBounds,
   isExitMove,
@@ -167,6 +168,8 @@ export interface StepEvent {
   readonly collectedGem: boolean;
   /** Whether a move took the player into a cell for the first time. */
   readonly firstVisit: boolean;
+  /** Whether a move took the player through a secret door not yet open. */
+  readonly openedDoor?: boolean;
 }
 
 const CELLS_PER_GEM = 12;
@@ -448,6 +451,7 @@ function travel(state: GameState, moveDir: Direction): StepEvent {
     firstVisit: false,
   };
   const { maze, secrets } = currentFloor(state);
+  let openedDoor = false;
   if (isExitMove(maze, from.x, from.y, moveDir)) {
     state.status = 'escaped';
     state.steps += 1;
@@ -458,9 +462,11 @@ function travel(state: GameState, moveDir: Direction): StepEvent {
     if (index < 0) {
       return { ...base, kind: 'bump', to: from };
     }
-    const secret = secrets[index];
-    // A secret door is a wall to everything but the player's feet.
-    secret.found = true;
+    // Walking through a secret door opens it for good: its panel goes,
+    // and it is a wall no longer.
+    secrets[index].found = true;
+    openedDoor = true;
+    openWall(maze, from.x, from.y, moveDir);
   }
   const x = from.x + DX[moveDir];
   const y = from.y + DY[moveDir];
@@ -485,7 +491,7 @@ function travel(state: GameState, moveDir: Direction): StepEvent {
   state.torch = clampTorch(
     clampTorch(state.torch - cost) + (collectedGem ? TORCH_GEM_BOOST : 0),
   );
-  return { ...base, kind: 'move', to, collectedGem, firstVisit };
+  return { ...base, kind: 'move', to, collectedGem, firstVisit, openedDoor };
 }
 
 function apply(state: GameState, action: Action): StepEvent {

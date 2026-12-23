@@ -20,7 +20,7 @@ export interface Level {
   readonly map: TileMap;
   readonly decor: Decor;
   readonly wallTorches: readonly WallTorch[];
-  /** Walls that can be walked through; which have been is part of play. */
+  /** Walls that can be walked through. */
   readonly secrets: readonly SecretDoor[];
   /** The rooms with a chandelier. */
   readonly chandeliers: readonly Room[];

@@ -17,13 +17,12 @@ import {
   type Maze,
 } from './maze';
 import type { Rng } from './rng';
-import { torchLightFor } from './torchlight';
 import type { WallTorch } from './walltorch';
-import { cellCenter, PERIOD } from './world';
 
 /**
- * A secret door: a wall that looks like any other and can be walked
- * through. It stands between cell (x, y) and the cell on its `dir` side,
+ * A secret door: a wall that can be walked through. It looks like any
+ * other but for a panel of bricks set a little way back in it. It stands
+ * between cell (x, y) and the cell on its `dir` side,
  * which is always east or south, so that each has one description.
  */
 export interface SecretDoor {
@@ -33,6 +32,9 @@ export interface SecretDoor {
   /** Whether the player has walked through it. */
   found: boolean;
 }
+
+/** How long the panel of a secret door takes to fade away as it opens. */
+export const SECRET_DOOR_SECONDS = 1;
 
 /** The most secret doors a floor of a board of the given size gets. */
 export function maxSecretDoors(size: number): number {
@@ -60,47 +62,6 @@ export function secretDoorAt(
   const side = far ? opposite(dir) : dir;
   return doors.findIndex(
     (door) => door.x === fromX && door.y === fromY && door.dir === side,
-  );
-}
-
-/** Where the middle of a secret door is, in world units along x and y. */
-export function secretDoorCenter(door: SecretDoor): { x: number; y: number } {
-  return {
-    x: cellCenter(door.x) + (DX[door.dir] * PERIOD) / 2,
-    y: cellCenter(door.y) + (DY[door.dir] * PERIOD) / 2,
-  };
-}
-
-/**
- * Whether a secret door shows as a panel of bricks set back in its wall.
- * One the player has walked through always does. Any other shows only by
- * the light of the player's torch, where that lights the wall in full,
- * and only from a cell away or more: never from the cells it joins.
- */
-export function secretDoorShows(
-  door: SecretDoor,
-  player: { readonly x: number; readonly y: number },
-  torchRange: number,
-): boolean {
-  if (door.found) {
-    return true;
-  }
-  const beside =
-    (player.x === door.x && player.y === door.y) ||
-    (player.x === door.x + DX[door.dir] && player.y === door.y + DY[door.dir]);
-  if (beside) {
-    return false;
-  }
-  const center = secretDoorCenter(door);
-  const distance = Math.hypot(
-    center.x - cellCenter(player.x),
-    center.y - cellCenter(player.y),
-  );
-  // The torch lights a surface in full as far as its strength over the
-  // distance squared is 1 or more: see lightLevel.
-  return (
-    distance >= PERIOD &&
-    distance * distance <= torchLightFor(torchRange).intensity
   );
 }
 

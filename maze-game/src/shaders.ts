@@ -1,3 +1,5 @@
+import { maxSecretDoors } from './secretdoors';
+import { MAX_SIZE } from './settings';
 import { EXIT_COLOR, GEM_COLOR, unitColor } from './palette';
 import { DECAL_COUNT, EDGE_FADE } from './decals';
 import {
@@ -286,12 +288,12 @@ export const WALL_VERTEX = /* glsl */ `
 `;
 
 /**
- * The length of `uSecretShown`: one for no door, and one for each secret
+ * The length of `uSecretOpen`: one for no door, and one for each secret
  * door a floor may have on the largest board.
  */
-export const SECRET_SLOTS = 8;
-/** Share of its brightness a brick of a secret door loses when it is sunk. */
-const SECRET_DOOR_SHADE = 0.14;
+export const SECRET_SLOTS = maxSecretDoors(MAX_SIZE) + 1;
+/** Share of its brightness a brick loses by being set back in its wall. */
+const SECRET_DOOR_SHADE = 0.08;
 
 /**
  * The bricks: every one is a copy of the same unit brick, placed and
@@ -309,8 +311,11 @@ export const BRICK_VERTEX = /* glsl */ `
   varying vec2 vDecalUv;
   varying float vDecal;
   varying vec3 vTone;
-  /** How far the brick is sunk into its wall as part of a secret door. */
+  /** 1 for a brick set back in its wall as part of a secret door. */
   varying float vSunk;
+  /** How far open its secret door is, and 1 for the mortar behind one. */
+  varying float vOpen;
+  varying float vPlug;
   varying vec3 vMain;
   varying vec3 vWorld;
   varying vec3 vNormal;
@@ -334,15 +339,20 @@ export const BRICK_VERTEX = /* glsl */ `
         : vec3(-own.z, inWall.y, inWall.x);
     }
   #else
-    /** The number of its secret door, or 0, and how far it sinks. */
-    attribute vec2 secret;
-    /** How far each secret door shows, 0..1; none for number 0. */
-    uniform float uSecretShown[${SECRET_SLOTS}];
+    /**
+     * The number of the secret door that takes it away, or 0; how far it
+     * is set back in its wall; and 1 for mortar behind a door's panel.
+     */
+    attribute vec3 secret;
+    /** How far open each secret door is, 0..1; number 0 is no door. */
+    uniform float uSecretOpen[${SECRET_SLOTS}];
   #endif
   void main() {
     bool alongX = wall.x < 0.5;
     #ifdef WHOLE
       vSunk = 0.0;
+      vOpen = 0.0;
+      vPlug = 0.0;
       vec3 lengths = alongX ? size : size.zyx;
       vec3 own = position * (lengths - bevel * ${f(BRICK_CHAMFER)});
       own.x *= 1.0 + stone.w * position.y;
@@ -360,17 +370,19 @@ export const BRICK_VERTEX = /* glsl */ `
       // not streaked.
       vStone = vec3(own.xy + own.z * vec2(0.6, 0.8), stone.z);
     #else
-      // A brick of the panel of a secret door sinks into the wall on both
-      // of its faces, as far as its door shows.
+      // A brick of the panel of a secret door is set back in the wall on
+      // both of its faces.
+      vOpen = uSecretOpen[int(secret.x + 0.5)];
+      vPlug = secret.z;
+      vSunk = step(1e-6, secret.y);
       vec3 sunk = size;
-      vSunk = uSecretShown[int(secret.x + 0.5)];
-      float sinking = vSunk * secret.y;
       if (alongX) {
-        sunk.z -= sinking;
+        sunk.z -= secret.y;
       } else {
-        sunk.x -= sinking;
+        sunk.x -= secret.y;
       }
-      vec3 local = position * (sunk - bevel * ${f(BRICK_CHAMFER)});
+      vec3 local = position * (sunk - bevel * ${f(BRICK_CHAMFER)}) *
+        step(vOpen, 0.999);
       vNormal = normal;
       // The face of the brick this surface is, or is the slanted edge
       // of. An upright slanted edge goes with the face that is in the
@@ -439,6 +451,8 @@ export const WALL_FRAGMENT = /* glsl */ `
   varying vec3 vTone;
   #ifndef MORTAR
     varying float vSunk;
+    varying float vOpen;
+    varying float vPlug;
   #endif
   varying vec3 vMain;
   #ifdef WHOLE
@@ -473,6 +487,17 @@ export const WALL_FRAGMENT = /* glsl */ `
         0.12 * grain(vUv * 260.0 + own));
       // A brick set back in its wall catches less light.
       level *= 1.0 - ${f(SECRET_DOOR_SHADE)} * vSunk;
+      // The mortar behind the panel of a secret door.
+      mortar = vPlug;
+      level = mix(level, ${f(MORTAR_BRIGHTNESS)}, vPlug);
+      // The panel of a door that is opening fades away grain by grain.
+      if (vOpen > 0.0) {
+        float grainOfIt = fract(52.9829189 *
+          fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+        if (grainOfIt < vOpen) {
+          discard;
+        }
+      }
     #endif
     vec3 color = uWallColor * level;
     #ifdef WHOLE

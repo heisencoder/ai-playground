@@ -34,13 +34,15 @@ export interface Frame {
   readonly arrival: Arrival | null;
   /** The floor the player is on. */
   readonly floor: number;
-  /** For each floor: cell indices of the gems still there, cells walked. */
+  /**
+   * For each floor: cell indices of the gems still there, cells walked,
+   * and which secret doors the player has been through.
+   */
   readonly floors: readonly {
     readonly gems: ReadonlySet<number>;
     readonly visited: Uint8Array;
+    readonly secrets: readonly { found: boolean }[];
   }[];
-  /** For each floor, whether each of its secret doors shows. */
-  readonly secretsShown: readonly (readonly boolean[])[];
   /** How far the player's torch reaches, in cells (may be fractional). */
   readonly torchRange: number;
   /** Seconds since the view started; drives flicker and animation. */
@@ -194,7 +196,7 @@ export class MazeView {
           : null;
       floor.syncVisited(frame.floors[index].visited, arriving);
       floor.syncGems(frame.floors[index].gems, time);
-      floor.syncSecrets(frame.secretsShown[index] ?? [], elapsed);
+      floor.syncSecrets(frame.floors[index].secrets, elapsed);
       this.renderer.render(floor.scene, this.camera);
       if (index === this.floors.length - 1) {
         this.renderer.render(this.stairScene, this.camera);

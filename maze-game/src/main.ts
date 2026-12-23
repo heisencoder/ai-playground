@@ -1,4 +1,4 @@
-import { secretDoorShows } from './secretdoors';
+import { SECRET_DOOR_SECONDS } from './secretdoors';
 import { clamp01, easeInOut } from './math';
 import './style.css';
 import { Sound } from './audio';
@@ -55,6 +55,17 @@ import { MazeView } from './view3d';
 const STEP_DURATION_MS = 100;
 const ESCAPE_DURATION_MS = 600;
 const MAX_FRAME_MS = 100;
+
+/** How long the camera takes over a step, in milliseconds. */
+function stepDuration(event: StepEvent): number {
+  if (event.kind === 'escape') {
+    return ESCAPE_DURATION_MS;
+  }
+  // The step through a secret door lasts as long as its panel takes to go.
+  return event.openedDoor === true
+    ? SECRET_DOOR_SECONDS * MS_PER_SECOND
+    : STEP_DURATION_MS;
+}
 const MS_PER_SECOND = 1000;
 const CONFETTI_COUNT = 160;
 
@@ -421,7 +432,7 @@ class App {
     this.transition = {
       event,
       start: now,
-      duration: event.kind === 'escape' ? ESCAPE_DURATION_MS : STEP_DURATION_MS,
+      duration: stepDuration(event),
       newCell: event.firstVisit ? entered : null,
     };
     this.playSound(event);
@@ -556,18 +567,6 @@ class App {
     this.confettiDrawn = this.particles.length > 0;
   }
 
-  /** For each floor, which of its secret doors show: see secretDoorShows. */
-  private secretsShown(): boolean[][] {
-    const { pose, torch } = this.state;
-    return this.state.floors.map((floor, index) =>
-      floor.secrets.map((door) =>
-        index === floorOf(pose)
-          ? secretDoorShows(door, pose, torch)
-          : door.found,
-      ),
-    );
-  }
-
   private readonly frame = (now: number): void => {
     const dt = Math.min(MAX_FRAME_MS, Math.max(0, now - this.lastFrame));
     this.lastFrame = now;
@@ -586,7 +585,6 @@ class App {
         arrival: this.arrival(now),
         floor: floorOf(this.state.pose),
         floors: this.state.floors,
-        secretsShown: this.secretsShown(),
         torchRange: this.state.torch,
         time: this.sceneTime,
       });
