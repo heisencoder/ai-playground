@@ -50,7 +50,10 @@ export function createLightImage(map: TileMap): LightImage {
  * samples, which would darken every surface where it meets a wall, so each
  * sample inside a wall takes the brightest value next to it. A wall is
  * several samples thick, so light never crosses to its far side. The
- * heights it reaches come from the same neighbor.
+ * heights it reaches come from the same neighbor. A sample in the open
+ * that is as bright counts as well, so that the face of a wall with an
+ * opening is lit over its whole height right next to a light, and not
+ * only at the heights of the opening.
  *
  * A dark sample takes the heights of the brightest sample next to it, so
  * that blending toward it dims the light without changing its shape.
@@ -68,8 +71,10 @@ export function writeLightChannel(
   for (let column = 0; column < columns; column++) {
     tileOfColumn[column] = tileIndexAt((column + 0.5) / LIGHT_MAP_RESOLUTION);
   }
+  const tileOfRow = (row: number): number =>
+    tileIndexAt((row + 0.5) / LIGHT_MAP_RESOLUTION);
   for (let row = 0; row < rows; row++) {
-    const tileRow = tileIndexAt((row + 0.5) / LIGHT_MAP_RESOLUTION);
+    const tileRow = tileOfRow(row);
     for (let column = 0; column < columns; column++) {
       const index = row * columns + column;
       let value = light.data[index];
@@ -78,13 +83,25 @@ export function writeLightChannel(
       const inWall = map.tiles[tile] !== TILE_OPEN;
       if (inWall || value === 0) {
         let best = value;
+        let fromOpen = !inWall;
         const rowEnd = Math.min(rows - 1, row + 1);
         const columnEnd = Math.min(columns - 1, column + 1);
         for (let y = Math.max(0, row - 1); y <= rowEnd; y++) {
           for (let x = Math.max(0, column - 1); x <= columnEnd; x++) {
-            if (light.data[y * columns + x] > best) {
-              best = light.data[y * columns + x];
-              from = y * columns + x;
+            const at = y * columns + x;
+            // Close to a light every sample is at full strength: then
+            // one in the open still counts as brighter than one in a
+            // wall, whose heights are those of the opening it is in.
+            const open =
+              map.tiles[tileOfRow(y) * map.width + tileOfColumn[x]] ===
+              TILE_OPEN;
+            if (
+              light.data[at] > best ||
+              (light.data[at] === best && best > 0 && open && !fromOpen)
+            ) {
+              best = light.data[at];
+              from = at;
+              fromOpen = open;
             }
           }
         }

@@ -176,3 +176,25 @@ describe('exitLightMap', () => {
     expect(copied).toBeCloseTo(total, 3);
   });
 });
+
+describe('next to a light', () => {
+  it('lights the face of a wall with a window over its whole height', () => {
+    // A window in the wall between the two rooms, and a torch in the room
+    // on its west side, on the wall across from the window: its light is
+    // at full strength on both sides of the face of the window's wall.
+    const grilles = new Uint8Array(2 * 2 * 4);
+    grilles[cellIndex(maze, 0, 1) * 4 + East] = WINDOW_SQUARE;
+    grilles[cellIndex(maze, 1, 1) * 4 + West] = WINDOW_SQUARE;
+    const windowed = buildTileMap(maze, grilles);
+    const light = buildTorchLight(windowed, [{ x: 0, y: 1, dir: West }]);
+    const image = createLightImage(windowed);
+    writeLightChannel(image, CHANNEL_WALL_TORCH, light, windowed);
+    // The first sample inside the wall, level with the window.
+    const column = Math.floor(tileStart(2) * LIGHT_MAP_RESOLUTION);
+    const row = Math.floor(cellCenter(1) * LIGHT_MAP_RESOLUTION);
+    const texel = (row * image.columns + column) * LIGHT_CHANNELS;
+    expect(image.data[texel + CHANNEL_WALL_TORCH]).toBeGreaterThan(0);
+    expect(image.low[texel + CHANNEL_WALL_TORCH]).toBe(0);
+    expect(image.high[texel + CHANNEL_WALL_TORCH]).toBe(255);
+  });
+});
