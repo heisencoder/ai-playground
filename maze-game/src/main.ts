@@ -19,6 +19,7 @@ import {
   createGame,
   floorCountFor,
   floorOf,
+  defaultMaxPath,
   step,
   type Action,
   type GameState,
@@ -39,8 +40,10 @@ import {
   DEFAULT_FLOORS,
   formatTime,
   loadBest,
+  MAX_PATH,
   MAX_SIZE,
   MIN_SIZE,
+  parseMaxPath,
   parseSeed,
   parseSize,
   readQuery,
@@ -74,6 +77,7 @@ class App {
   private readonly sizeInput = byId('size-input', HTMLInputElement);
   private readonly seedInput = byId('seed-input', HTMLInputElement);
   private readonly floorsInput = byId('floors-input', HTMLInputElement);
+  private readonly pathInput = byId('path-input', HTMLInputElement);
   private readonly resumeButton = byId('btn-resume', HTMLButtonElement);
   private readonly soundButton = byId('btn-sound', HTMLButtonElement);
   private readonly hud = new Hud();
@@ -106,12 +110,16 @@ class App {
     this.sizeInput.value = String(query.size);
     this.seedInput.value = query.seed ?? '';
     this.floorsInput.checked = query.floors === DEFAULT_FLOORS;
+    this.pathInput.min = '1';
+    this.pathInput.max = String(MAX_PATH);
     this.state = createGame({
       width: query.size,
       height: query.size,
       seed: query.seed ?? randomSeed(),
       floors: query.floors,
+      maxPath: query.maxPath ?? undefined,
     });
+    this.showMaxPath();
     this.palette = this.paletteFor(this.state);
     this.showLevel();
     this.resize();
@@ -142,8 +150,27 @@ class App {
     return floorCountFor(this.state.config);
   }
 
-  private newGame(size: number, seed: string, floors: number): void {
-    this.state = createGame({ width: size, height: size, seed, floors });
+  /** Shows the longest passage in the menu: blank when it is the default. */
+  private showMaxPath(): void {
+    const { maxPath, width } = this.state.config;
+    this.pathInput.value = maxPath === undefined ? '' : String(maxPath);
+    this.pathInput.placeholder = String(defaultMaxPath(width));
+  }
+
+  /** `maxPath` is the longest passage; null leaves it at the default. */
+  private newGame(
+    size: number,
+    seed: string,
+    floors: number,
+    maxPath: number | null,
+  ): void {
+    this.state = createGame({
+      width: size,
+      height: size,
+      seed,
+      floors,
+      maxPath: maxPath ?? undefined,
+    });
     this.palette = this.paletteFor(this.state);
     this.showLevel();
     this.transition = null;
@@ -156,7 +183,8 @@ class App {
     this.win.hidden = true;
     this.sizeInput.value = String(size);
     this.floorsInput.checked = floors === DEFAULT_FLOORS;
-    history.replaceState(null, '', buildQuery(size, seed, floors));
+    this.showMaxPath();
+    history.replaceState(null, '', buildQuery(size, seed, floors, maxPath));
     this.updateInfo();
   }
 
@@ -189,6 +217,7 @@ class App {
         parseSize(this.sizeInput.value),
         parseSeed(this.seedInput.value) ?? randomSeed(),
         this.floorsInput.checked ? DEFAULT_FLOORS : 1,
+        parseMaxPath(this.pathInput.value),
       );
     });
     this.resumeButton.addEventListener('click', () => {
@@ -209,6 +238,7 @@ class App {
         this.state.config.width,
         this.state.config.seed,
         this.state.config.floors ?? 1,
+        this.state.config.maxPath ?? null,
       );
     });
     this.minimap.addEventListener('click', () => {
@@ -312,7 +342,12 @@ class App {
 
   private nextLevel(): void {
     const size = Math.min(MAX_SIZE, this.state.config.width + 1);
-    this.newGame(size, randomSeed(), this.state.config.floors ?? 1);
+    this.newGame(
+      size,
+      randomSeed(),
+      this.state.config.floors ?? 1,
+      this.state.config.maxPath ?? null,
+    );
   }
 
   private resize(): void {
