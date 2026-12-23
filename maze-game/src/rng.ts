@@ -17,14 +17,23 @@ export function hashSeed(seed: string): number {
   return hash >>> 0;
 }
 
+/** The constants of the mulberry32 generator. */
+const MULBERRY = {
+  step: 0x6d2b79f5,
+  shiftA: 15,
+  shiftB: 7,
+  shiftC: 14,
+  odd: 61,
+};
+
 /** Creates a deterministic generator (mulberry32) from a string seed. */
 export function createRng(seed: string): Rng {
   let state = hashSeed(seed);
   return () => {
-    state = (state + 0x6d2b79f5) | 0;
-    let t = Math.imul(state ^ (state >>> 15), 1 | state);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / UINT32_RANGE;
+    state = (state + MULBERRY.step) | 0;
+    let t = Math.imul(state ^ (state >>> MULBERRY.shiftA), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> MULBERRY.shiftB), MULBERRY.odd | t)) ^ t;
+    return ((t ^ (t >>> MULBERRY.shiftC)) >>> 0) / UINT32_RANGE;
   };
 }
 

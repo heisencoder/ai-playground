@@ -10,6 +10,7 @@ import {
   rotate,
   type Direction,
   type Maze,
+  sideIndex,
 } from './maze';
 
 /** What the player has seen so far; this is what the map draws. */
@@ -47,7 +48,7 @@ export function isBarred(
   y: number,
   dir: Direction,
 ): boolean {
-  return (grilles[cellIndex(maze, x, y) * 4 + dir] ?? 0) !== 0;
+  return (grilles[sideIndex(maze, x, y, dir)] ?? 0) !== 0;
 }
 
 export function createKnowledge(maze: Maze): Knowledge {
@@ -131,8 +132,8 @@ function lookSideways(
  * corridor cell, and one cell into each visible side passage. With a range of
  * 0 only the player's own cell is seen, with its sides and the side ahead.
  *
- * With `sight`, a wall with a barred opening does not end the corridor or
- * hide the cell beside it, and a cell farther along the corridor than the
+ * A wall with a barred opening does not end the corridor or hide the cell
+ * beside it, and a cell farther along the corridor than the
  * torch reaches is seen too if something else lights it: its floor, its
  * sides, its far end, and the lit cells right beside it. The cells between
  * stay unseen. Only the corridor straight ahead and the cells right beside
@@ -143,18 +144,18 @@ export function reveal(
   seen: Knowledge,
   pose: Pose,
   range: number,
-  sight?: Sight,
+  sight: Sight,
 ): void {
   const forward = pose.dir;
   const left = rotate(forward, -1);
   const right = rotate(forward, 1);
   let { x, y } = pose;
   const peek = range > 0;
-  const grilles = sight?.grilles ?? new Uint8Array(0);
+  const { grilles, lit } = sight;
   for (let distance = 0; ; distance++) {
     const cell = cellIndex(maze, x, y);
     const inTorch = distance <= range;
-    const glows = sight?.lit.has(cell) ?? false;
+    const glows = lit.has(cell);
     // The far end of the last cell the torch lights is beyond its light.
     const endLit = glows || (inTorch && !(distance === range && range > 0));
     if (inTorch) {
@@ -167,8 +168,8 @@ export function reveal(
       // of the cells beside it only those that are lit as well.
       seen.cells[cell] = 1;
       seen.features[cell] = 1;
-      lookSideways(maze, seen, x, y, left, forward, true, grilles, sight?.lit);
-      lookSideways(maze, seen, x, y, right, forward, true, grilles, sight?.lit);
+      lookSideways(maze, seen, x, y, left, forward, true, grilles, lit);
+      lookSideways(maze, seen, x, y, right, forward, true, grilles, lit);
     }
     if (endLit) {
       markEdge(maze, seen, x, y, forward);
@@ -176,15 +177,13 @@ export function reveal(
     if (hasWall(maze, x, y, forward)) {
       const isExit =
         x === maze.exit.x && y === maze.exit.y && forward === North;
-      if (isExit && sight) {
+      if (isExit) {
         // The portal glows, however far away it is.
         markEdge(maze, seen, x, y, forward);
       }
       if (!isBarred(maze, grilles, x, y, forward)) {
         break;
       }
-    } else if (!sight && !endLit) {
-      break;
     }
     x += DX[forward];
     y += DY[forward];

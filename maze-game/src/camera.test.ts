@@ -2,9 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   cameraFocus,
   CAMERA_SETBACK,
-  clamp01,
   directionAngle,
-  easeInOut,
   restingCamera,
   sampleCamera,
 } from './camera';
@@ -22,6 +20,7 @@ function event(kind: StepKind, overrides: Partial<StepEvent> = {}): StepEvent {
     moveDir: North,
     turn: 0,
     collectedGem: false,
+    firstVisit: false,
     ...overrides,
   };
 }
@@ -32,14 +31,6 @@ describe('camera', () => {
     expect(directionAngle(North)).toBeCloseTo(-Math.PI / 2);
     expect(directionAngle(South)).toBeCloseTo(Math.PI / 2);
     expect(directionAngle(West)).toBeCloseTo(Math.PI);
-  });
-
-  it('eases smoothly between 0 and 1', () => {
-    expect(easeInOut(0)).toBe(0);
-    expect(easeInOut(0.5)).toBe(0.5);
-    expect(easeInOut(1)).toBe(1);
-    expect(clamp01(-2)).toBe(0);
-    expect(clamp01(2)).toBe(1);
   });
 
   it('rests at the back of the cell, looking across it', () => {

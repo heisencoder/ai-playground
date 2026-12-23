@@ -1,3 +1,5 @@
+import { clamp01 } from './math';
+
 /** A grayscale image, row-major, with values in 0..1. */
 export interface Raster {
   readonly width: number;
@@ -13,15 +15,6 @@ export function createRaster(
   wrap = false,
 ): Raster {
   return { width, height, data: new Float32Array(width * height), wrap };
-}
-
-export function clamp01(value: number): number {
-  return Math.min(1, Math.max(0, value));
-}
-
-export function smoothstep(low: number, high: number, value: number): number {
-  const t = clamp01((value - low) / (high - low));
-  return t * t * (3 - 2 * t);
 }
 
 /**

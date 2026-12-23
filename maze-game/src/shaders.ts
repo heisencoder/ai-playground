@@ -1,3 +1,4 @@
+import { EXIT_COLOR, GEM_COLOR, unitColor } from './palette';
 import { DECAL_COUNT, EDGE_FADE } from './decals';
 import {
   EXIT_DOOR_STYLE,
@@ -6,7 +7,12 @@ import {
   openingShape,
 } from './doorframe';
 import { FOG_END, FOG_START } from './falloff';
-import { PEAK_FLICKER, TORCH_PEAK, TORCH_SHOULDER } from './torchlight';
+import {
+  FIRE_WAVES,
+  PEAK_FLICKER,
+  TORCH_PEAK,
+  TORCH_SHOULDER,
+} from './torchlight';
 import { BRICK_CHAMFER, CORE_INSET, FACE_JITTER } from './bricks';
 import { BRICK_SPAN, MORTAR_WIDTH } from './textures';
 import { TORCH_DIRECTION_RANGE, WALL_TORCH_FLAME_HEIGHT } from './walltorch';
@@ -36,11 +42,11 @@ const MOSS_LIGHT_TINT = [0.58, 0.55, 0.19];
  * it is brighter.
  */
 const MOSS_GLOW = [1.2, 1.2, 0.7];
-const EXIT_GLOW = [70 / 255, 1, 170 / 255];
-const GEM_COLOR = [90 / 255, 220 / 255, 1];
-const FLAME_COLOR = [1, 160 / 255, 50 / 255];
-const FLAME_CORE = [1, 244 / 255, 180 / 255];
-const FLAME_TIP = [226 / 255, 78 / 255, 28 / 255];
+const EXIT_GLOW = unitColor(EXIT_COLOR);
+const GEM_GLOW = unitColor(GEM_COLOR);
+const FLAME_COLOR = unitColor([255, 160, 50]);
+const FLAME_CORE = unitColor([255, 244, 180]);
+const FLAME_TIP = unitColor([226, 78, 28]);
 /** Share of the torch light that reaches a surface seen edge-on. */
 const GRAZING_LIGHT = 0.68;
 /** How far off a surface the light image is sampled, toward its front. */
@@ -54,9 +60,9 @@ const TRAIL_MIX = 0.3;
 /** How much the tiles of the floor differ in shade. */
 const TILE_SHADE_RANGE = 0.12;
 /** The stones of openings are the wall color pulled this far to gray. */
-const STONE_COLOR = [168 / 255, 164 / 255, 158 / 255];
+const STONE_COLOR = unitColor([168, 164, 158]);
 const STONE_MIX = 0.45;
-const TIMBER_COLOR = [124 / 255, 86 / 255, 52 / 255];
+const TIMBER_COLOR = unitColor([124, 86, 52]);
 /** How strongly the tilt of a surface changes wall-torch light on it. */
 const RELIEF_CONTRAST = 1.1;
 /** Share of the wall-torch light lost in mortar wholly in shadow. */
@@ -370,11 +376,13 @@ export const BRICK_VERTEX = /* glsl */ `
  * drawn over a plain bond, laid along the wall so that they follow its
  * bricks and mortar.
  */
+/** How far past its doorway the portal reaches on each side. */
+const PORTAL_GROWTH = 0.012;
 /** The outline of the doorway of the exit, a little enlarged. */
 const PORTAL_SHAPE = openingShape(EXIT_DOOR_STYLE);
 const PORTAL_OFFSET = (PORTAL_SHAPE.offset ?? 0) * CELL_SIZE;
 const PORTAL_HALF_WIDTH =
-  ((PORTAL_SHAPE.right - PORTAL_SHAPE.left) / 2) * CELL_SIZE + 0.012;
+  ((PORTAL_SHAPE.right - PORTAL_SHAPE.left) / 2) * CELL_SIZE + PORTAL_GROWTH;
 
 export const WALL_FRAGMENT = /* glsl */ `
   uniform sampler2DArray uDecals;
@@ -766,7 +774,7 @@ export const GEM_FRAGMENT = /* glsl */ `
     float level =
       (0.3 + 0.45 * facing + 0.25 * (0.5 + 0.5 * normal.y)) * light;
     float sparkle = pow(facing, 24.0) * 0.5;
-    gl_FragColor = vec4(${vec3(GEM_COLOR)} * level + sparkle, 1.0);
+    gl_FragColor = vec4(${vec3(GEM_GLOW)} * level + sparkle, 1.0);
   }
 `;
 
@@ -797,9 +805,10 @@ export const PORTAL_FRAGMENT = /* glsl */ `
 const FIRE_NOISE_GLSL = /* glsl */ `
   /** Irregular flicker in -1..1, matching fireNoise in torchlight.ts. */
   float fireNoise(float time, float phase) {
-    return 0.5 * sin(time * 17.0 + phase) +
-      0.3 * sin(time * 29.3 + phase * 2.1) +
-      0.2 * sin(time * 43.7 + phase * 0.7);
+    return ${FIRE_WAVES.map(
+      (wave) =>
+        `${f(wave.weight)} * sin(time * ${f(wave.rate)} + phase * ${f(wave.phase)})`,
+    ).join(' + ')};
   }
 `;
 

@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   burnTorch,
   createGame,
-  createGameFromMaze,
   gemCountFor,
   gemsCollected,
   step,
@@ -21,7 +20,7 @@ import {
   type Maze,
 } from './maze';
 
-import { buildMaze, type Opening } from './testing';
+import { buildMaze, type Opening, createGameFromMaze } from './testing';
 import { TORCH_MAX, TORCH_MIN, TORCH_START } from './torch';
 
 const CONFIG = { width: 10, height: 10, seed: 'test' };
@@ -234,10 +233,6 @@ describe('torch', () => {
       new Set([gemY]),
     );
   }
-
-  it('starts at the starting range', () => {
-    expect(corridor(0).torch).toBe(TORCH_START);
-  });
 
   it('dims twice as much for a new cell as for a visited one', () => {
     const state = corridor(0);

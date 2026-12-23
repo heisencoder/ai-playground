@@ -1,5 +1,10 @@
-import { LIGHT_RESOLUTION, type ExitLight } from './exitlight';
-import { LIGHT_MAP_RESOLUTION, type LightMap } from './lightmap';
+import { clamp01 } from './math';
+import { BYTE_MAX } from './palette';
+import {
+  LIGHT_MAP_RESOLUTION,
+  type LightMap,
+  type SampleRegion,
+} from './lightmap';
 import { tileIndexAt, tileStart, TILE_OPEN, type TileMap } from './world';
 
 /**
@@ -13,8 +18,6 @@ export const CHANNEL_GEM = 1;
 export const CHANNEL_MOSS = 2;
 export const CHANNEL_EXIT = 3;
 export const LIGHT_CHANNELS = 4;
-
-const BYTE_MAX = 255;
 
 export interface LightImage {
   readonly columns: number;
@@ -57,25 +60,37 @@ export function createLightImage(map: TileMap): LightImage {
  *
  * A dark sample takes the heights of the brightest sample next to it, so
  * that blending toward it dims the light without changing its shape.
+ *
+ * With `region`, only those samples of the image are written: enough when
+ * the light map has changed nowhere but inside `region` drawn in by one
+ * sample all around (see `grown`).
  */
 export function writeLightChannel(
   image: LightImage,
   channel: number,
   light: LightMap,
   map: TileMap,
+  region: SampleRegion = {
+    column0: 0,
+    row0: 0,
+    column1: image.columns,
+    row1: image.rows,
+  },
 ): void {
   const { columns, rows, data } = image;
   const toByte = (value: number): number =>
-    Math.round(Math.min(1, Math.max(0, value)) * BYTE_MAX);
+    Math.round(clamp01(value) * BYTE_MAX);
   const tileOfColumn = new Int32Array(columns);
   for (let column = 0; column < columns; column++) {
     tileOfColumn[column] = tileIndexAt((column + 0.5) / LIGHT_MAP_RESOLUTION);
   }
-  const tileOfRow = (row: number): number =>
-    tileIndexAt((row + 0.5) / LIGHT_MAP_RESOLUTION);
+  const tileOfRow = new Int32Array(rows);
   for (let row = 0; row < rows; row++) {
-    const tileRow = tileOfRow(row);
-    for (let column = 0; column < columns; column++) {
+    tileOfRow[row] = tileIndexAt((row + 0.5) / LIGHT_MAP_RESOLUTION);
+  }
+  for (let row = region.row0; row < region.row1; row++) {
+    const tileRow = tileOfRow[row];
+    for (let column = region.column0; column < region.column1; column++) {
       const index = row * columns + column;
       let value = light.data[index];
       let from = index;
@@ -89,17 +104,19 @@ export function writeLightChannel(
         for (let y = Math.max(0, row - 1); y <= rowEnd; y++) {
           for (let x = Math.max(0, column - 1); x <= columnEnd; x++) {
             const at = y * columns + x;
+            const level = light.data[at];
+            // Most samples are dark, and so are those around them.
+            if (level === 0 || level < best) {
+              continue;
+            }
             // Close to a light every sample is at full strength: then
             // one in the open still counts as brighter than one in a
             // wall, whose heights are those of the opening it is in.
             const open =
-              map.tiles[tileOfRow(y) * map.width + tileOfColumn[x]] ===
+              map.tiles[tileOfRow[y] * map.width + tileOfColumn[x]] ===
               TILE_OPEN;
-            if (
-              light.data[at] > best ||
-              (light.data[at] === best && best > 0 && open && !fromOpen)
-            ) {
-              best = light.data[at];
+            if (level > best || (open && !fromOpen)) {
+              best = level;
               from = at;
               fromOpen = open;
             }
@@ -117,29 +134,15 @@ export function writeLightChannel(
   }
 }
 
-/** The exit portal's glow as a light map over the whole maze. */
-export function exitLightMap(exit: ExitLight, image: LightImage): LightMap {
-  const { columns, rows } = image;
-  const data = new Float32Array(columns * rows);
-  const low = new Float32Array(columns * rows);
-  const high = new Float32Array(columns * rows).fill(1);
-  const scale = LIGHT_MAP_RESOLUTION / LIGHT_RESOLUTION;
-  const left = Math.round(exit.originX * LIGHT_MAP_RESOLUTION);
-  const top = Math.round(exit.originY * LIGHT_MAP_RESOLUTION);
-  for (let row = 0; row < rows; row++) {
-    const exitRow = Math.floor((row - top) / scale);
-    if (exitRow < 0 || exitRow >= exit.rows) {
-      continue;
-    }
-    for (let column = 0; column < columns; column++) {
-      const exitColumn = Math.floor((column - left) / scale);
-      if (exitColumn >= 0 && exitColumn < exit.columns) {
-        const from = exitRow * exit.columns + exitColumn;
-        data[row * columns + column] = exit.data[from];
-        low[row * columns + column] = exit.low[from];
-        high[row * columns + column] = exit.high[from];
-      }
-    }
-  }
-  return { columns, rows, data, low, high };
+/**
+ * A region made larger by one sample all around, within the image: a
+ * sample of the image depends on the light map that far away.
+ */
+export function grown(region: SampleRegion, image: LightImage): SampleRegion {
+  return {
+    column0: Math.max(0, region.column0 - 1),
+    row0: Math.max(0, region.row0 - 1),
+    column1: Math.min(image.columns, region.column1 + 1),
+    row1: Math.min(image.rows, region.row1 + 1),
+  };
 }

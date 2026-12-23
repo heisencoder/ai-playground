@@ -74,6 +74,8 @@ export interface LightBand {
  * keeps it off the face of the wall beside the opening.
  */
 const OPENING_MARGIN = 0.03;
+/** The top of an opening is looked up no closer to its sides than this. */
+const OPENING_EDGE = 0.001;
 /** A source this close to an opening counts as standing in it. */
 const AT_SOURCE = 1e-6;
 
@@ -94,7 +96,10 @@ function passOpening(
   if (u < shape.left + OPENING_MARGIN || u > shape.right - OPENING_MARGIN) {
     return false;
   }
-  const top = openingTop(style, Math.min(Math.max(u, 0.001), 0.999));
+  const top = openingTop(
+    style,
+    Math.min(Math.max(u, OPENING_EDGE), 1 - OPENING_EDGE),
+  );
   const rest = 1 - t;
   if (rest < AT_SOURCE) {
     return height >= shape.sill && height <= top;
@@ -174,82 +179,96 @@ export function traceLight(
   }
 }
 
-/** Where several lights reach the same sample, the brightest one counts. */
+/** A rectangle of samples: from (column0, row0) up to (column1, row1). */
+export interface SampleRegion {
+  readonly column0: number;
+  readonly row0: number;
+  readonly column1: number;
+  readonly row1: number;
+}
+
+function toSample(coord: number): number {
+  return Math.floor(coord * LIGHT_MAP_RESOLUTION);
+}
+
+/** The samples of a light map that a light may reach. */
+export function lightBounds(light: LightMap, source: PointLight): SampleRegion {
+  const { centerX, centerY, radius } = source;
+  return {
+    column0: Math.max(0, toSample(centerX - radius)),
+    row0: Math.max(0, toSample(centerY - radius)),
+    column1: Math.min(light.columns, toSample(centerX + radius) + 1),
+    row1: Math.min(light.rows, toSample(centerY + radius) + 1),
+  };
+}
+
+/** Whether two regions have a sample in common. */
+export function regionsOverlap(a: SampleRegion, b: SampleRegion): boolean {
+  return (
+    a.column0 < b.column1 &&
+    b.column0 < a.column1 &&
+    a.row0 < b.row1 &&
+    b.row0 < a.row1
+  );
+}
+
+/** Puts out all light in a region of a light map. */
+export function clearLight(light: LightMap, region: SampleRegion): void {
+  for (let row = region.row0; row < region.row1; row++) {
+    const from = row * light.columns + region.column0;
+    const to = row * light.columns + region.column1;
+    light.data.fill(0, from, to);
+    light.low.fill(0, from, to);
+    light.high.fill(1, from, to);
+  }
+}
+
+const scratchBand: LightBand = { low: 0, high: 1 };
+
+/**
+ * Adds a light to a light map. Where several lights reach the same
+ * sample, the brightest one counts.
+ */
+export function addLight(
+  light: LightMap,
+  map: TileMap,
+  source: PointLight,
+): void {
+  const { columns, data } = light;
+  const { centerX, centerY } = source;
+  const intensity = intensityFor(source.radius);
+  const bounds = lightBounds(light, source);
+  for (let row = bounds.row0; row < bounds.row1; row++) {
+    for (let column = bounds.column0; column < bounds.column1; column++) {
+      const x = (column + 0.5) / LIGHT_MAP_RESOLUTION;
+      const y = (row + 0.5) / LIGHT_MAP_RESOLUTION;
+      const dx = x - centerX;
+      const dy = y - centerY;
+      const falloff = lightLevel(intensity, dx * dx + dy * dy);
+      const tile = tileIndexAt(y) * map.width + tileIndexAt(x);
+      const index = row * columns + column;
+      if (falloff <= data[index] || !letsLightThrough(map.tiles[tile])) {
+        continue;
+      }
+      if (
+        traceLight(map, x, y, source.x, source.y, source.height, scratchBand)
+      ) {
+        data[index] = falloff;
+        light.low[index] = Math.max(0, scratchBand.low);
+        light.high[index] = Math.min(1, scratchBand.high);
+      }
+    }
+  }
+}
+
+/** The light of all the given sources over the whole maze. */
 export function buildLightMap(
   map: TileMap,
   lights: readonly PointLight[],
 ): LightMap {
   const light = createLightMap(map);
-  const { columns, rows, data } = light;
-  const band: LightBand = { low: 0, high: 1 };
-  const toSample = (coord: number): number =>
-    Math.floor(coord * LIGHT_MAP_RESOLUTION);
   for (const source of lights) {
-    const { centerX, centerY, radius } = source;
-    const intensity = intensityFor(radius);
-    const rowEnd = Math.min(rows - 1, toSample(centerY + radius));
-    const columnEnd = Math.min(columns - 1, toSample(centerX + radius));
-    for (
-      let row = Math.max(0, toSample(centerY - radius));
-      row <= rowEnd;
-      row++
-    ) {
-      for (
-        let column = Math.max(0, toSample(centerX - radius));
-        column <= columnEnd;
-        column++
-      ) {
-        const x = (column + 0.5) / LIGHT_MAP_RESOLUTION;
-        const y = (row + 0.5) / LIGHT_MAP_RESOLUTION;
-        const dx = x - centerX;
-        const dy = y - centerY;
-        const falloff = lightLevel(intensity, dx * dx + dy * dy);
-        const tile = tileIndexAt(y) * map.width + tileIndexAt(x);
-        const index = row * columns + column;
-        if (falloff <= data[index] || !letsLightThrough(map.tiles[tile])) {
-          continue;
-        }
-        if (traceLight(map, x, y, source.x, source.y, source.height, band)) {
-          data[index] = falloff;
-          light.low[index] = Math.max(0, band.low);
-          light.high[index] = Math.min(1, band.high);
-        }
-      }
-    }
+    addLight(light, map, source);
   }
   return light;
-}
-
-/**
- * Light (0..1) at a world position, blended between the four nearest
- * samples so that it varies smoothly; 0 outside the maze. With `height`,
- * only light that reaches that height above the floor counts.
- */
-export function sampleLight(
-  light: LightMap,
-  x: number,
-  y: number,
-  height?: number,
-): number {
-  const fx = x * LIGHT_MAP_RESOLUTION - 0.5;
-  const fy = y * LIGHT_MAP_RESOLUTION - 0.5;
-  const column = Math.floor(fx);
-  const row = Math.floor(fy);
-  const { columns, rows, data } = light;
-  if (column < 0 || row < 0 || column >= columns - 1 || row >= rows - 1) {
-    return 0;
-  }
-  const tx = fx - column;
-  const ty = fy - row;
-  const index = row * columns + column;
-  const value = (at: number): number =>
-    height === undefined ||
-    (height >= light.low[at] && height <= light.high[at])
-      ? data[at]
-      : 0;
-  const top = value(index) + (value(index + 1) - value(index)) * tx;
-  const bottom =
-    value(index + columns) +
-    (value(index + columns + 1) - value(index + columns)) * tx;
-  return top + (bottom - top) * ty;
 }

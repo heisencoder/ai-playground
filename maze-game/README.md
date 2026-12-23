@@ -164,6 +164,7 @@ Individual scripts: `format`, `format:check`, `lint`, `typecheck`, `test`,
 | File                  | Purpose                                               |
 | --------------------- | ----------------------------------------------------- |
 | `src/rng.ts`          | Seeded random number generator                        |
+| `src/math.ts`         | Angles, easing and hashes shared by the other files   |
 | `src/maze.ts`         | Maze model and generation (depth-first backtracker)   |
 | `src/game.ts`         | Game rules: movement, gems, torch, escaping           |
 | `src/torch.ts`        | Torch range limits and dimming rates                  |
@@ -176,14 +177,19 @@ Individual scripts: `format`, `format:check`, `lint`, `typecheck`, `test`,
 | `src/decals.ts`       | Procedural images for moss, stains, marks and cobwebs |
 | `src/raster.ts`       | Line drawing shared by the procedural images          |
 | `src/world.ts`        | Maps the cell grid to world-space tiles               |
-| `src/raycaster.ts`    | Ray/tile intersection, used for lines of sight        |
+| `src/raycaster.ts`    | Walks a ray through the tiles, for lines of sight     |
+| `src/chunks.ts`       | Splits the maze into chunks, and finds those in view  |
 | `src/torchlight.ts`   | Brightness and flicker of the player's torch          |
 | `src/lighttexture.ts` | Packs the fixed lights into one image for the shaders |
 | `src/bricks.ts`       | Lays every brick of the walls                         |
+| `src/meshbuilder.ts`  | Collects quads and triangles into one mesh            |
 | `src/mazegeometry.ts` | Meshes for walls, floor, bars, torches and cobwebs    |
 | `src/textures.ts`     | The plain bond of the bricks, and the cracks over it  |
 | `src/shaders.ts`      | GLSL for lighting, walls, floor, gems, flames, portal |
-| `src/view3d.ts`       | The three.js scene, camera and per-frame updates      |
+| `src/level.ts`        | The tile map and fixed lights of each floor           |
+| `src/gpu.ts`          | Texture helpers, and disposal of GPU resources        |
+| `src/floorscene.ts`   | The three.js scene of one floor, and the stairs       |
+| `src/view3d.ts`       | Renderer, camera and per-frame updates                |
 | `src/camera.ts`       | Animation between grid poses                          |
 | `src/input.ts`        | Key mapping and input buffering                       |
 | `src/settings.ts`     | Size/seed parsing, best times, time formatting        |
@@ -192,11 +198,13 @@ Individual scripts: `format`, `format:check`, `lint`, `typecheck`, `test`,
 | `src/floors.ts`       | Two-floor maze generation, stairways, footing         |
 | `src/audio.ts`        | Sound effects (Web Audio)                             |
 | `src/confetti.ts`     | Win celebration particles                             |
+| `src/hud.ts`          | The readouts over the view, and the win statistics    |
 | `src/main.ts`         | DOM wiring and the frame loop                         |
 
 The logic modules, including the mesh builders and the light image, are
 covered by Vitest unit tests (`src/*.test.ts`). The shaders and the WebGL
-drawing in `view3d.ts`, the DOM wiring in `main.ts` and `replayview.ts`, the
+drawing in `view3d.ts` and `floorscene.ts`, the DOM wiring in `main.ts`,
+`hud.ts` and `replayview.ts`, the
 canvas map drawing, and audio are not unit tested.
 
 ## Deployment

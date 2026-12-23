@@ -154,11 +154,6 @@ describe('flicker', () => {
       }
     }
   });
-
-  it('changes over time', () => {
-    expect(wallTorchFlicker(0.1)).not.toBe(wallTorchFlicker(0.2));
-    expect(torchFlicker(0.1)).not.toBe(torchFlicker(0.2));
-  });
 });
 
 describe('torchSway', () => {

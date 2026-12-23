@@ -1,3 +1,4 @@
+import { EIGHTH_TURN, HALF_TURN, QUARTER_TURN } from './math';
 import { COURSES, MORTAR_WIDTH } from './textures';
 import { WALL_THICKNESS } from './world';
 
@@ -107,18 +108,34 @@ function flat(left: number, sill: number, material: number): OpeningShape {
   return { left, right: 1 - left, sill, spring, offset: null, material };
 }
 
+/** Heights of the parts of the openings, each a whole number of courses. */
+const IN_COURSES = {
+  doorSpring: 3 * COURSE,
+  tallSpring: 4 * COURSE,
+  roundRise: 3 * COURSE,
+  pointedRise: 4 * COURSE,
+  windowSill: 3 * COURSE,
+  windowSpring: 4 * COURSE,
+  windowRise: 2 * COURSE,
+};
+
 const SHAPES: readonly (OpeningShape | null)[] = [
   null,
   // The top of the ring is just under the top course of the wall.
-  arch(HALF_BRICK, 0, 3 * COURSE, 3 * COURSE),
+  arch(HALF_BRICK, 0, IN_COURSES.doorSpring, IN_COURSES.roundRise),
   flat(HALF_BRICK, 0, MATERIAL_STONE),
   // Its point reaches the top course.
-  arch(HALF_BRICK, 0, 3 * COURSE, 4 * COURSE),
+  arch(HALF_BRICK, 0, IN_COURSES.doorSpring, IN_COURSES.pointedRise),
   flat(HALF_BRICK, 0, MATERIAL_TIMBER),
-  flat(2 * HALF_BRICK, 3 * COURSE, MATERIAL_STONE),
-  arch(2 * HALF_BRICK, 3 * COURSE, 4 * COURSE, 2 * COURSE),
+  flat(2 * HALF_BRICK, IN_COURSES.windowSill, MATERIAL_STONE),
+  arch(
+    2 * HALF_BRICK,
+    IN_COURSES.windowSill,
+    IN_COURSES.windowSpring,
+    IN_COURSES.windowRise,
+  ),
   // The top of the ring is at the ceiling.
-  arch(HALF_BRICK, 0, 4 * COURSE, 3 * COURSE),
+  arch(HALF_BRICK, 0, IN_COURSES.tallSpring, IN_COURSES.roundRise),
 ];
 
 export function openingShape(style: number): OpeningShape {
@@ -162,23 +179,6 @@ export function openingTop(style: number, u: number, grown = 0): number {
 /** How far a lintel or a sill reaches across the wall. */
 function bearing(shape: OpeningShape): readonly [number, number] {
   return [shape.left - HALF_BRICK, shape.right + HALF_BRICK];
-}
-
-/**
- * Positions across the wall where the space that an opening and its
- * stones take up starts, ends or steps.
- */
-export function openingEdges(style: number): number[] {
-  const shape = openingShape(style);
-  const edges = [shape.left, shape.right];
-  if (shape.offset === null || shape.sill > 0) {
-    edges.push(...bearing(shape));
-  }
-  if (shape.offset !== null) {
-    const reach = (shape.right - shape.left) / 2 + ARCH_RING;
-    edges.push(0.5 - reach, 0.5 + reach);
-  }
-  return edges;
 }
 
 /**
@@ -282,7 +282,7 @@ function ring(
       h: spring + middle * Math.sin(angle),
       halfWidth,
       halfHeight: ARCH_RING / 2,
-      angle: angle - Math.PI / 2,
+      angle: angle - QUARTER_TURN,
       taper: ((ARCH_RING / 2) * spread) / halfWidth,
       material: MATERIAL_STONE,
       depth: 1,
@@ -309,7 +309,7 @@ export function openingStones(style: number): Stone[] {
     const half = (shape.right - shape.left) / 2;
     const radius = half + shape.offset;
     if (shape.offset === 0) {
-      stones.push(...ring(0.5, shape.spring, radius, 0, Math.PI, true));
+      stones.push(...ring(0.5, shape.spring, radius, 0, HALF_TURN, true));
     } else {
       // Each half sweeps from its foot up to the point.
       const top = Math.acos(shape.offset / radius);
@@ -319,8 +319,8 @@ export function openingStones(style: number): Stone[] {
           0.5 + shape.offset,
           shape.spring,
           radius,
-          Math.PI - top,
-          Math.PI,
+          HALF_TURN - top,
+          HALF_TURN,
           false,
         ),
       );
@@ -344,7 +344,7 @@ export function openingStones(style: number): Stone[] {
         h: shape.spring - BRACE_REACH / 2,
         halfWidth: (BRACE_REACH * Math.SQRT2) / 2 + BRACE_HALF_WIDTH,
         halfHeight: BRACE_HALF_WIDTH,
-        angle: (-side * Math.PI) / 4,
+        angle: -side * EIGHTH_TURN,
         taper: 0,
         material: MATERIAL_TIMBER,
         depth: BRACE_DEPTH,
@@ -356,6 +356,8 @@ export function openingStones(style: number): Stone[] {
 
 /** Points across the top of an opening that its outline follows. */
 const OUTLINE_STEPS = 32;
+/** How far inside the sides of an opening its outline starts and ends. */
+const OUTLINE_INSET = 1e-9;
 
 /**
  * The top edge of an opening that is `grown` larger all around, from its
@@ -368,9 +370,12 @@ export function openingArc(style: number, grown: number): [number, number][] {
   const points: [number, number][] = [];
   for (let i = 0; i <= OUTLINE_STEPS; i++) {
     // Closer together toward the sides, where an arch is steepest.
-    const share = (1 - Math.cos((i / OUTLINE_STEPS) * Math.PI)) / 2;
+    const share = (1 - Math.cos((i / OUTLINE_STEPS) * HALF_TURN)) / 2;
     const u = left + (right - left) * share;
-    const inside = Math.min(right - 1e-9, Math.max(left + 1e-9, u));
+    const inside = Math.min(
+      right - OUTLINE_INSET,
+      Math.max(left + OUTLINE_INSET, u),
+    );
     points.push([u, openingTop(style, inside, grown)]);
   }
   return points;

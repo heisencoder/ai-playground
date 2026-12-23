@@ -409,9 +409,9 @@ describe('footingAt', () => {
   });
 
   it('shows the other floor only from near a stairway or in line with it', () => {
-    expect(stairsInView([stair], cellCenter(1), y)).toBe(true);
-    expect(stairsInView([stair], cellCenter(9), y)).toBe(true);
-    expect(stairsInView([stair], cellCenter(9), cellCenter(6))).toBe(false);
-    expect(stairsInView([], cellCenter(1), y)).toBe(false);
+    expect(stairsInView([stair], cellCenter(1), y)).toEqual([stair]);
+    expect(stairsInView([stair], cellCenter(9), y)).toEqual([stair]);
+    expect(stairsInView([stair], cellCenter(9), cellCenter(6))).toEqual([]);
+    expect(stairsInView([], cellCenter(1), y)).toEqual([]);
   });
 });

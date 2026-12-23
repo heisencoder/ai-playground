@@ -5,16 +5,16 @@ import {
   CHANNEL_GEM,
   CHANNEL_WALL_TORCH,
   createLightImage,
-  exitLightMap,
+  grown,
   LIGHT_CHANNELS,
   writeLightChannel,
   type LightImage,
 } from './lighttexture';
-import { buildGemLight } from './gemlight';
-import { LIGHT_MAP_RESOLUTION, sampleLight } from './lightmap';
+import { buildGemLight, removeGemLight } from './gemlight';
+import { LIGHT_MAP_RESOLUTION } from './lightmap';
 import { openingShape, WINDOW_SQUARE } from './doorframe';
 import { cellIndex, East, North, West } from './maze';
-import { buildMaze } from './testing';
+import { buildMaze, sampleLight } from './testing';
 import { buildTorchLight } from './walltorch';
 import { buildTileMap, cellCenter, tileStart, WALL_THICKNESS } from './world';
 
@@ -95,6 +95,46 @@ describe('writeLightChannel', () => {
   });
 });
 
+describe('writing only the part of a channel that changed', () => {
+  it('gives the same image as writing all of it', () => {
+    const big = buildMaze(
+      6,
+      6,
+      [
+        [0, 0, East],
+        [1, 0, East],
+        [4, 4, East],
+      ],
+      { x: 0, y: 5 },
+      { x: 0, y: 0 },
+    );
+    const tiles = buildTileMap(big);
+    const taken = cellIndex(big, 1, 0);
+    const left = [cellIndex(big, 0, 0), cellIndex(big, 4, 4)];
+    const light = buildGemLight(big, tiles, [taken, ...left]);
+    const partial = createLightImage(tiles);
+    writeLightChannel(partial, CHANNEL_GEM, light, tiles);
+    const region = removeGemLight(light, big, tiles, left, taken);
+    writeLightChannel(
+      partial,
+      CHANNEL_GEM,
+      light,
+      tiles,
+      grown(region, partial),
+    );
+    // The region is a small part of the image, not all of it.
+    expect(
+      (region.column1 - region.column0) * (region.row1 - region.row0),
+    ).toBeLessThan((partial.columns * partial.rows) / 2);
+
+    const whole = createLightImage(tiles);
+    writeLightChannel(whole, CHANNEL_GEM, light, tiles);
+    expect(partial.data).toEqual(whole.data);
+    expect(partial.low).toEqual(whole.low);
+    expect(partial.high).toEqual(whole.high);
+  });
+});
+
 describe('the heights a light reaches', () => {
   // A window in the wall between the two rooms, and a gem in the second.
   const grilles = new Uint8Array(maze.width * maze.height * 4);
@@ -151,12 +191,10 @@ describe('the heights a light reaches', () => {
   });
 });
 
-describe('exitLightMap', () => {
-  it('puts the portal glow where the exit light has it', () => {
+describe('the glow of the exit', () => {
+  it('is written where the portal shines, and nowhere behind a wall', () => {
     const image = createLightImage(map);
-    const exit = buildExitLight(maze, map);
-    const light = exitLightMap(exit, image);
-    writeLightChannel(image, CHANNEL_EXIT, light, map);
+    writeLightChannel(image, CHANNEL_EXIT, buildExitLight(maze, map), map);
     // Brightest in front of the portal, at the top of cell (0, 0).
     const near = at(image, CHANNEL_EXIT, cellCenter(0), WALL_THICKNESS + 0.15);
     expect(near).toBeGreaterThan(60);
@@ -165,15 +203,6 @@ describe('exitLightMap', () => {
     );
     // The room next door has no line of sight to the portal.
     expect(at(image, CHANNEL_EXIT, cellCenter(1), cellCenter(1))).toBe(0);
-    let total = 0;
-    for (const value of exit.data) {
-      total += value;
-    }
-    let copied = 0;
-    for (const value of light.data) {
-      copied += value;
-    }
-    expect(copied).toBeCloseTo(total, 3);
   });
 });
 

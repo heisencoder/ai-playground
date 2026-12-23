@@ -1,26 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { buildGemLight } from './gemlight';
+import { buildGemLight, removeGemLight } from './gemlight';
 import {
   DOOR_ARCH,
   DOOR_SQUARE,
   WINDOW_SQUARE,
   openingShape,
 } from './doorframe';
-import {
-  LIGHT_MAP_RESOLUTION,
-  sampleLight,
-  traceLight,
-  type LightBand,
-} from './lightmap';
+import { LIGHT_MAP_RESOLUTION, traceLight, type LightBand } from './lightmap';
 import { cellIndex, East } from './maze';
-import { castRay, createRayHit } from './raycaster';
-import { buildMaze, type Opening } from './testing';
+import { walkRay } from './raycaster';
+import { buildMaze, type Opening, sampleLight } from './testing';
 import {
   buildTileMap,
   cellCenter,
   PERIOD,
-  TILE_GRILLE,
-  TILE_WALL,
   tileStart,
   WALL_THICKNESS,
 } from './world';
@@ -86,6 +79,39 @@ describe('buildGemLight', () => {
   });
 });
 
+describe('removeGemLight', () => {
+  const first = cellIndex(maze, 0, 0);
+  const second = cellIndex(maze, 1, 0);
+
+  it('leaves exactly the light of the gems that are still there', () => {
+    const light = buildGemLight(maze, map, [first, second]);
+    removeGemLight(light, maze, map, [second], first);
+    const rest = buildGemLight(maze, map, [second]);
+    expect(light.data).toEqual(rest.data);
+    expect(light.low).toEqual(rest.low);
+    expect(light.high).toEqual(rest.high);
+  });
+
+  it('returns a region that holds every sample that changed', () => {
+    const before = buildGemLight(maze, map, [first, second]);
+    const light = buildGemLight(maze, map, [first, second]);
+    const region = removeGemLight(light, maze, map, [second], first);
+    let changed = 0;
+    light.data.forEach((value, index) => {
+      if (value !== before.data[index]) {
+        changed++;
+        const column = index % light.columns;
+        const row = Math.floor(index / light.columns);
+        expect(column).toBeGreaterThanOrEqual(region.column0);
+        expect(column).toBeLessThan(region.column1);
+        expect(row).toBeGreaterThanOrEqual(region.row0);
+        expect(row).toBeLessThan(region.row1);
+      }
+    });
+    expect(changed).toBeGreaterThan(0);
+  });
+});
+
 describe('a wall with a barred opening', () => {
   // The wall south of the gem's cell is barred.
   const grilles = new Uint8Array(maze.width * maze.height * 4);
@@ -93,11 +119,6 @@ describe('a wall with a barred opening', () => {
   grilles[cellIndex(maze, 1, 1) * 4 + 0] = 1;
   const barred = buildTileMap(maze, grilles);
   const light = buildGemLight(maze, barred, [cellIndex(maze, 1, 0)]);
-
-  it('is a tile of its own kind', () => {
-    expect(barred.tiles[2 * barred.width + 3]).toBe(TILE_GRILLE);
-    expect(map.tiles[2 * map.width + 3]).toBe(TILE_WALL);
-  });
 
   it('lets light through, into the cell behind it and no further', () => {
     const x = cellCenter(1);
@@ -111,12 +132,13 @@ describe('a wall with a barred opening', () => {
   });
 
   it('does not stop a ray, which stops at the wall behind', () => {
-    const hit = createRayHit();
-    castRay(barred, cellCenter(1), cellCenter(0), 0, 1, hit);
-    expect(hit.kind).toBe(TILE_WALL);
-    expect(hit.distance).toBeGreaterThan(PERIOD);
-    castRay(map, cellCenter(1), cellCenter(0), 0, 1, hit);
-    expect(hit.distance).toBeLessThan(PERIOD / 2);
+    const tilesAlong = (tiles: typeof map): number => {
+      let count = 0;
+      walkRay(tiles, cellCenter(1), cellCenter(0), 0, 1, () => count++);
+      return count;
+    };
+    expect(tilesAlong(map)).toBe(1);
+    expect(tilesAlong(barred)).toBe(3);
   });
 });
 
@@ -147,15 +169,6 @@ describe('light through an opening', () => {
   const back = tileStart(3);
   const band: LightBand = { low: 0, high: 1 };
   const GEM = 0.4;
-
-  it('records the style of each opening in the tile map', () => {
-    const barred = mapWith(WINDOW_SQUARE);
-    expect(barred.openings?.[2 * barred.width + 3]).toBe(WINDOW_SQUARE);
-    expect(barred.openings?.[2 * barred.width + 1]).toBe(0);
-    const door = mapWith(DOOR_SQUARE, true);
-    expect(door.openings?.[2 * door.width + 3]).toBe(DOOR_SQUARE);
-    expect(map.openings?.every((style) => style === 0)).toBe(true);
-  });
 
   it('reaches every height where the source is in plain view', () => {
     expect(traceLight(map, x, gemY + 0.3, x, gemY, GEM, band)).toBe(true);

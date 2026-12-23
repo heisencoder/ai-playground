@@ -1,4 +1,4 @@
-import { cellIndex, East, hasWall, isPlaced, South, type Maze } from './maze';
+import { sideIndex, East, hasWall, isPlaced, South, type Maze } from './maze';
 
 /**
  * World geometry. The maze is laid out on a non-uniform tile grid: even tile
@@ -59,6 +59,11 @@ export function worldToCell(coord: number): number {
   return (coord - WALL_THICKNESS - CELL_SIZE / 2) / PERIOD + 1 / 2;
 }
 
+/** Index of the tile of a cell, along either axis. */
+export function tileOfCell(cell: number): number {
+  return cell * 2 + 1;
+}
+
 /**
  * Expands the cell/wall model into a solid-tile grid for ray casting.
  * `grilles` (see Decor.grilles) says which walls have barred openings, and
@@ -69,16 +74,16 @@ export function buildTileMap(
   grilles?: Uint8Array,
   doors?: Uint8Array,
 ): TileMap {
-  const width = maze.width * 2 + 1;
-  const height = maze.height * 2 + 1;
+  const width = tileOfCell(maze.width);
+  const height = tileOfCell(maze.height);
   const tiles = new Uint8Array(width * height).fill(TILE_WALL);
   const openings = new Uint8Array(width * height);
   for (let y = 0; y < maze.height; y++) {
     for (let x = 0; x < maze.width; x++) {
-      const tx = x * 2 + 1;
-      const ty = y * 2 + 1;
+      const tx = tileOfCell(x);
+      const ty = tileOfCell(y);
       tiles[ty * width + tx] = TILE_OPEN;
-      const sides = cellIndex(maze, x, y) * 4;
+      const sides = sideIndex(maze, x, y, 0);
       for (const [dir, tile] of [
         [East, ty * width + tx + 1],
         [South, (ty + 1) * width + tx],
@@ -94,17 +99,7 @@ export function buildTileMap(
     }
   }
   if (isPlaced(maze.exit)) {
-    tiles[maze.exit.x * 2 + 1] = TILE_EXIT;
+    tiles[tileOfCell(maze.exit.x)] = TILE_EXIT;
   }
   return { width, height, tiles, openings };
-}
-
-/** Looks up which maze cell (if any) a world position falls in; -1 if none. */
-export function cellAtWorld(maze: Maze, wx: number, wy: number): number {
-  const cx = Math.floor(wx / PERIOD);
-  const cy = Math.floor(wy / PERIOD);
-  if (cx < 0 || cy < 0 || cx >= maze.width || cy >= maze.height) {
-    return -1;
-  }
-  return cellIndex(maze, cx, cy);
 }

@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { createGame } from './game';
 import { East, hasWall, North, South, West, type Maze } from './maze';
-import { LIGHT_MAP_RESOLUTION, sampleLight } from './lightmap';
+import { LIGHT_MAP_RESOLUTION } from './lightmap';
 import { createRng } from './rng';
-import { buildMaze, type Opening } from './testing';
+import { buildMaze, type Opening, sampleLight } from './testing';
 import {
   buildTorchDirections,
   buildTorchLight,

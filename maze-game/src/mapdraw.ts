@@ -1,3 +1,11 @@
+import {
+  cssColor,
+  EXIT_COLOR,
+  GEM_COLOR,
+  PLAYER_COLOR,
+  START_COLOR,
+} from './palette';
+import { FULL_TURN } from './math';
 import { STAIR_CELLS, stairCell, type Stairway } from './floors';
 import { DX, DY, type Direction } from './maze';
 
@@ -5,16 +13,36 @@ import { DX, DY, type Direction } from './maze';
 export const MAP_COLORS = {
   background: 'rgba(8, 10, 18, 0.72)',
   wall: '#e8e4dc',
-  gem: '#5adcff',
-  exit: '#46ffaa',
-  player: '#ffc45a',
-  start: '#ff6b8b',
+  gem: cssColor(GEM_COLOR),
+  exit: cssColor(EXIT_COLOR),
+  player: cssColor(PLAYER_COLOR),
+  start: cssColor(START_COLOR),
   torch: '#ff9a3c',
   glowMoss: '#c9d24a',
   stairs: '#b9a48c',
 } as const;
 
-export const FULL_TURN = Math.PI * 2;
+/** The player's arrow: its length in cells, and in pixels at least. */
+const ARROW_SIZE = 0.38;
+const MIN_ARROW_PX = 3;
+/** How far back and to each side the tail of the arrow is, of its length. */
+const ARROW_TAIL = 0.7;
+/** Width of the walls on a map, in cells. */
+export const MAP_WALL_WIDTH = 0.12;
+/** Width of the bars and stairs drawn on a map, in cells. */
+export const MAP_DETAIL_WIDTH = 0.07;
+
+/** Width in pixels of a line that is `cells` wide, and at least `least`. */
+export function lineWidth(scale: number, cells: number, least = 1): number {
+  return Math.max(least, scale * cells);
+}
+
+const FLOOR_NAMES = ['Upper floor', 'Lower floor'];
+
+/** What a floor is called on the maps. */
+export function floorName(floor: number): string {
+  return FLOOR_NAMES[floor] ?? `Floor ${floor + 1}`;
+}
 
 /** Corner offsets (in cells) of the wall segment on each side of a cell. */
 const WALL_SEGMENTS: readonly (readonly [number, number, number, number])[] = [
@@ -24,6 +52,22 @@ const WALL_SEGMENTS: readonly (readonly [number, number, number, number])[] = [
   [0, 0, 0, 1],
 ];
 
+/**
+ * Adds the wall on the `dir` side of cell (x, y) to the current path, so
+ * that many walls can be stroked at once.
+ */
+export function traceWall(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  dir: Direction,
+  scale: number,
+): void {
+  const [x0, y0, x1, y1] = WALL_SEGMENTS[dir];
+  ctx.moveTo((x + x0) * scale, (y + y0) * scale);
+  ctx.lineTo((x + x1) * scale, (y + y1) * scale);
+}
+
 /** Strokes the wall on the `dir` side of cell (x, y) in the current style. */
 export function strokeWall(
   ctx: CanvasRenderingContext2D,
@@ -32,10 +76,8 @@ export function strokeWall(
   dir: Direction,
   scale: number,
 ): void {
-  const [x0, y0, x1, y1] = WALL_SEGMENTS[dir];
   ctx.beginPath();
-  ctx.moveTo((x + x0) * scale, (y + y0) * scale);
-  ctx.lineTo((x + x1) * scale, (y + y1) * scale);
+  traceWall(ctx, x, y, dir, scale);
   ctx.stroke();
 }
 
@@ -92,15 +134,15 @@ export function drawArrow(
   angle: number,
   scale: number,
 ): void {
-  const size = Math.max(3, scale * 0.38);
+  const size = Math.max(MIN_ARROW_PX, scale * ARROW_SIZE);
   ctx.save();
   ctx.translate(cellX * scale, cellY * scale);
   ctx.rotate(angle);
   ctx.fillStyle = MAP_COLORS.player;
   ctx.beginPath();
   ctx.moveTo(size, 0);
-  ctx.lineTo(-size * 0.7, size * 0.7);
-  ctx.lineTo(-size * 0.7, -size * 0.7);
+  ctx.lineTo(-size * ARROW_TAIL, size * ARROW_TAIL);
+  ctx.lineTo(-size * ARROW_TAIL, -size * ARROW_TAIL);
   ctx.closePath();
   ctx.fill();
   ctx.restore();

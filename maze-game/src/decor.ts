@@ -17,6 +17,8 @@ import {
   West,
   type Direction,
   type Maze,
+  sideIndex,
+  SIDES,
 } from './maze';
 import type { Rng } from './rng';
 import {
@@ -29,8 +31,6 @@ import { CELL_SIZE, cellCenter, type TileMap } from './world';
 /** Set on a wall's decal value when the decal is mirrored left to right. */
 export const DECAL_FLIP = 0x80;
 export const DECAL_KIND_MASK = 0x7f;
-
-const SIDES = 4;
 
 /** One side of one cell. */
 export interface WallSpot {
@@ -66,15 +66,6 @@ export interface Decor {
    * already in use in the same or a neighboring cell.
    */
   readonly unplaced: number;
-}
-
-export function decorIndex(
-  maze: Maze,
-  x: number,
-  y: number,
-  dir: number,
-): number {
-  return cellIndex(maze, x, y) * SIDES + dir;
 }
 
 /** Decor for a maze with nothing on its walls and no doorways. */
@@ -276,8 +267,8 @@ function placeDoors(
           );
           const styles = tall ? TALL_DOOR_STYLES : DOOR_STYLES;
           const style = pickUnused(rng, styles, doors, cells) ?? styles[0];
-          doors[decorIndex(maze, x, y, dir)] = style;
-          doors[decorIndex(maze, nx, ny, opposite(dir))] = style;
+          doors[sideIndex(maze, x, y, dir)] = style;
+          doors[sideIndex(maze, nx, ny, opposite(dir))] = style;
           continue;
         }
         if (!doorwayFits(maze, x, y, dir) || rng() >= DOOR_CHANCE) {
@@ -293,8 +284,8 @@ function placeDoors(
           unplaced++;
           continue;
         }
-        doors[decorIndex(maze, x, y, dir)] = style;
-        doors[decorIndex(maze, nx, ny, opposite(dir))] = style;
+        doors[sideIndex(maze, x, y, dir)] = style;
+        doors[sideIndex(maze, nx, ny, opposite(dir))] = style;
       }
     }
   }
@@ -348,13 +339,13 @@ function placeGrilles(
     lit.add(cellIndex(maze, spot.x, spot.y));
   }
   for (const torch of wallTorches) {
-    taken.add(decorIndex(maze, torch.x, torch.y, torch.dir));
+    taken.add(sideIndex(maze, torch.x, torch.y, torch.dir));
   }
   for (const { spot, corner } of cobwebsOf(maze, decor)) {
-    taken.add(decorIndex(maze, spot.x, spot.y, corner));
+    taken.add(sideIndex(maze, spot.x, spot.y, corner));
   }
   const free = (x: number, y: number, dir: Direction): boolean => {
-    const index = decorIndex(maze, x, y, dir);
+    const index = sideIndex(maze, x, y, dir);
     return decor.walls[index] === 0 && !taken.has(index);
   };
   let unplaced = 0;
@@ -389,8 +380,8 @@ function placeGrilles(
           unplaced++;
           continue;
         }
-        decor.grilles[decorIndex(maze, x, y, dir)] = style;
-        decor.grilles[decorIndex(maze, nx, ny, back)] = style;
+        decor.grilles[sideIndex(maze, x, y, dir)] = style;
+        decor.grilles[sideIndex(maze, nx, ny, back)] = style;
       }
     }
   }
@@ -500,7 +491,7 @@ export function placeDecor(
           unplaced++;
           continue;
         }
-        decor.walls[decorIndex(maze, x, y, dir)] = kind | flip;
+        decor.walls[sideIndex(maze, x, y, dir)] = kind | flip;
         if (category === 'glowMoss') {
           glowMoss.push({ x, y, dir });
         }
@@ -522,7 +513,7 @@ export function cobwebsOf(
   for (let y = 0; y < maze.height; y++) {
     for (let x = 0; x < maze.width; x++) {
       for (const dir of DIRECTIONS) {
-        const value = decor.walls[decorIndex(maze, x, y, dir)];
+        const value = decor.walls[sideIndex(maze, x, y, dir)];
         const kind = value & DECAL_KIND_MASK;
         if (categoryOf(kind) === 'cobweb') {
           webs.push({

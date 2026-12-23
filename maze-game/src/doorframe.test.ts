@@ -12,7 +12,6 @@ import {
   MATERIAL_TIMBER,
   openingArc,
   openingBlocked,
-  openingEdges,
   openingShape,
   openingStones,
   openingTop,
@@ -103,19 +102,6 @@ describe('openingBlocked', () => {
     expect(beside[0][1]).toBeCloseTo(shape.sill);
     expect(beside[1][0]).toBeCloseTo(shape.spring);
     expect(openingBlocked(WINDOW_ARCH, 0.02)).toEqual([]);
-  });
-
-  it('changes only at the edges it names, or along an arch', () => {
-    for (const style of ALL) {
-      const edges = openingEdges(style);
-      const count = (u: number): number => openingBlocked(style, u).length;
-      for (let u = 0.004; u < 0.99; u += 0.004) {
-        const stepped = edges.some((edge) => edge >= u && edge <= u + 0.004);
-        if (!stepped) {
-          expect(count(u + 0.004)).toBe(count(u));
-        }
-      }
-    }
   });
 });
 

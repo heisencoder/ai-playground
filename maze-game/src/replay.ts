@@ -1,3 +1,4 @@
+import { FULL_TURN, HALF_TURN } from './math';
 import { directionAngle } from './camera';
 import type { Pose } from './game';
 
@@ -48,8 +49,10 @@ export function replayLength(points: readonly ReplayPoint[]): number {
 
 /** Smallest signed rotation that takes heading `from` to heading `to`. */
 function turnBetween(from: number, to: number): number {
-  const full = Math.PI * 2;
-  return ((((to - from + Math.PI) % full) + full) % full) - Math.PI;
+  return (
+    ((((to - from + HALF_TURN) % FULL_TURN) + FULL_TURN) % FULL_TURN) -
+    HALF_TURN
+  );
 }
 
 /** Where the player was at a (possibly fractional) step of the replay. */

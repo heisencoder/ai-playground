@@ -18,10 +18,12 @@ import {
   type Cell,
   type Direction,
   type Maze,
+  sideIndex,
 } from './maze';
 import { emptyDecor, placeDecor, type Decor, type WallSpot } from './decor';
 import {
   floorAfterMove,
+  FLOOR_COUNT,
   generateBuilding,
   LOWER,
   MIN_STAIR_SIZE,
@@ -129,6 +131,8 @@ export interface StepEvent {
   /** Clockwise quarter turns for turn events (-1 or 1), otherwise 0. */
   readonly turn: number;
   readonly collectedGem: boolean;
+  /** Whether a move took the player into a cell for the first time. */
+  readonly firstVisit: boolean;
 }
 
 const CELLS_PER_GEM = 12;
@@ -192,7 +196,7 @@ function sightFor(
     // A torch lights the cells next to its own as well, where the way is
     // open or barred.
     for (const dir of DIRECTIONS) {
-      const index = cellIndex(maze, torch.x, torch.y) * 4 + dir;
+      const index = sideIndex(maze, torch.x, torch.y, dir);
       if (!hasWall(maze, torch.x, torch.y, dir) || decor.grilles[index] !== 0) {
         const x = torch.x + DX[dir];
         const y = torch.y + DY[dir];
@@ -279,23 +283,10 @@ export function createGameFromFloors(
   return state;
 }
 
-/** Builds the initial state for a given maze; used directly by tests. */
-export function createGameFromMaze(
-  config: GameConfig,
-  maze: Maze,
-  gems: Set<number>,
-  wallTorches: readonly WallTorch[] = [],
-  decor: Decor = emptyDecor(maze),
-): GameState {
-  return createGameFromFloors(config, [
-    createFloor(maze, gems, wallTorches, decor),
-  ]);
-}
-
 /** Whether a board is big enough for the number of floors asked for. */
 export function floorCountFor(config: GameConfig): number {
   const fits = Math.min(config.width, config.height) >= MIN_STAIR_SIZE;
-  return config.floors === 2 && fits ? 2 : 1;
+  return config.floors === FLOOR_COUNT && fits ? FLOOR_COUNT : 1;
 }
 
 /** The openings at the foot of each stairway, on the lower floor. */
@@ -315,11 +306,14 @@ export function createGame(config: GameConfig): GameState {
   const size = `${config.width}x${config.height}`;
   let mazes: readonly Maze[];
   let stairs: readonly Stairway[] = [];
-  // With one floor the gems are drawn with the generator of the maze.
-  let firstGems = createRng(`${config.seed}:gems`);
   if (count === 1) {
-    firstGems = createRng(`${config.seed}:${size}`);
-    mazes = [generateMaze(config.width, config.height, firstGems)];
+    mazes = [
+      generateMaze(
+        config.width,
+        config.height,
+        createRng(`${config.seed}:${size}`),
+      ),
+    ];
   } else {
     const building = generateBuilding(
       config.width,
@@ -337,9 +331,7 @@ export function createGame(config: GameConfig): GameState {
     const share =
       Math.floor((totalGems * (index + 1)) / count) -
       Math.floor((totalGems * index) / count);
-    const gemRng =
-      index === 0 ? firstGems : createRng(`${config.seed}:gems${tag}`);
-    const gems = placeGems(maze, gemRng, share);
+    const gems = placeGems(maze, createRng(`${config.seed}:gems${tag}`), share);
     const wallTorches = placeWallTorches(
       maze,
       createRng(`${config.seed}:torches${tag}`),
@@ -369,20 +361,27 @@ function turn(state: GameState, quarterTurns: number): StepEvent {
     moveDir: from.dir,
     turn: quarterTurns,
     collectedGem: false,
+    firstVisit: false,
   };
 }
 
 function travel(state: GameState, moveDir: Direction): StepEvent {
   const from = state.pose;
-  const base = { from, moveDir, turn: 0 };
+  const base = {
+    from,
+    moveDir,
+    turn: 0,
+    collectedGem: false,
+    firstVisit: false,
+  };
   const { maze } = currentFloor(state);
   if (isExitMove(maze, from.x, from.y, moveDir)) {
     state.status = 'escaped';
     state.steps += 1;
-    return { ...base, kind: 'escape', to: from, collectedGem: false };
+    return { ...base, kind: 'escape', to: from };
   }
   if (hasWall(maze, from.x, from.y, moveDir)) {
-    return { ...base, kind: 'bump', to: from, collectedGem: false };
+    return { ...base, kind: 'bump', to: from };
   }
   const x = from.x + DX[moveDir];
   const y = from.y + DY[moveDir];
@@ -395,7 +394,8 @@ function travel(state: GameState, moveDir: Direction): StepEvent {
   const index = cellIndex(maze, to.x, to.y);
   const arrived = state.floors[floorOf(to)];
   const { perNewCell, perVisitedCell } = state.torchRates;
-  const cost = arrived.visited[index] === 0 ? perNewCell : perVisitedCell;
+  const firstVisit = arrived.visited[index] === 0;
+  const cost = firstVisit ? perNewCell : perVisitedCell;
   const collectedGem = arrived.gems.delete(index);
   state.pose = to;
   state.steps += 1;
@@ -406,7 +406,7 @@ function travel(state: GameState, moveDir: Direction): StepEvent {
   state.torch = clampTorch(
     clampTorch(state.torch - cost) + (collectedGem ? TORCH_GEM_BOOST : 0),
   );
-  return { ...base, kind: 'move', to, collectedGem };
+  return { ...base, kind: 'move', to, collectedGem, firstVisit };
 }
 
 function apply(state: GameState, action: Action): StepEvent {

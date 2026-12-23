@@ -1,4 +1,5 @@
-import { intensityFor, lightLevel } from './falloff';
+import { intensityFor, lightLevel, MIN_DISTANCE_SQUARED } from './falloff';
+import { clamp01 } from './math';
 import { PERIOD } from './world';
 
 /**
@@ -60,7 +61,7 @@ export function overbright(light: number): number {
  * the peak.
  */
 export function flickered(steady: number, flicker: number): number {
-  const over = Math.min(1, Math.max(0, (steady - 1) / (TORCH_PEAK - 1)));
+  const over = clamp01((steady - 1) / (TORCH_PEAK - 1));
   const share = 1 - (1 - PEAK_FLICKER) * over;
   return steady * (1 - (1 - flicker) * share);
 }
@@ -74,7 +75,7 @@ export function torchBrightness(
   distance: number,
   flicker = 1,
 ): number {
-  const squared = Math.max(distance * distance, 1e-6);
+  const squared = Math.max(distance * distance, MIN_DISTANCE_SQUARED);
   const steady =
     torch.intensity > squared
       ? overbright(torch.intensity / squared)
@@ -82,29 +83,65 @@ export function torchBrightness(
   return flickered(steady, flicker);
 }
 
-export function torchFlicker(time: number): number {
-  return 0.94 + 0.06 * Math.sin(time * 13) * Math.sin(time * 7.3);
+/** How far each light dims as it flickers or pulses, as a share of itself. */
+const TORCH_FLICKER_DEPTH = 0.06;
+const WALL_TORCH_FLICKER_DEPTH = 0.07;
+const MOSS_PULSE_DEPTH = 0.12;
+/** The two rhythms of the player's torch, and that of the moss, in rad/s. */
+const TORCH_FLICKER_RATES = [13, 7.3] as const;
+const MOSS_PULSE_RATE = 1.3;
+
+/** A light that is `1 - depth` at rest and wavers by `depth` either way. */
+function wavering(depth: number, wave: number): number {
+  return 1 - depth + depth * wave;
 }
+
+export function torchFlicker(time: number): number {
+  const [fast, slow] = TORCH_FLICKER_RATES;
+  return wavering(
+    TORCH_FLICKER_DEPTH,
+    Math.sin(time * fast) * Math.sin(time * slow),
+  );
+}
+
+/**
+ * The sine waves that add up to the flicker of a flame: the share of each,
+ * its rate in radians a second, and how much of a flame's phase it takes.
+ * The shaders build the same sum from this table.
+ */
+export const FIRE_WAVES = [
+  { weight: 0.5, rate: 17, phase: 1 },
+  { weight: 0.3, rate: 29.3, phase: 2.1 },
+  { weight: 0.2, rate: 43.7, phase: 0.7 },
+] as const;
 
 /** Irregular flicker in -1..1; `phase` gives each flame its own rhythm. */
 export function fireNoise(time: number, phase: number): number {
-  return (
-    0.5 * Math.sin(time * 17 + phase) +
-    0.3 * Math.sin(time * 29.3 + phase * 2.1) +
-    0.2 * Math.sin(time * 43.7 + phase * 0.7)
+  return FIRE_WAVES.reduce(
+    (sum, wave) =>
+      sum + wave.weight * Math.sin(time * wave.rate + phase * wave.phase),
+    0,
   );
 }
 
 export function wallTorchFlicker(time: number): number {
-  return 0.93 + 0.07 * fireNoise(time, 0);
+  return wavering(WALL_TORCH_FLICKER_DEPTH, fireNoise(time, 0));
 }
 
 export function mossPulse(time: number): number {
-  return 0.88 + 0.12 * Math.sin(time * 1.3);
+  return wavering(MOSS_PULSE_DEPTH, Math.sin(time * MOSS_PULSE_RATE));
 }
 
 /** How far the flickering moves the middle of a torch's light, at most. */
 export const TORCH_SWAY = 0.035;
+
+/**
+ * The sway along each axis: how fast it runs next to the flicker, where in
+ * its rhythm it starts, and for up and down, its share of the full sway.
+ */
+const SWAY_X = { rate: 0.7, phase: 0 };
+const SWAY_Y = { rate: 0.9, phase: 2.3, share: 0.6 };
+const SWAY_Z = { rate: 0.8, phase: 4.1 };
 
 /**
  * Where the middle of a flickering light is just now, as an offset from
@@ -115,8 +152,10 @@ export function torchSway(
   phase: number,
 ): [number, number, number] {
   return [
-    TORCH_SWAY * fireNoise(time * 0.7, phase),
-    TORCH_SWAY * 0.6 * fireNoise(time * 0.9, phase + 2.3),
-    TORCH_SWAY * fireNoise(time * 0.8, phase + 4.1),
+    TORCH_SWAY * fireNoise(time * SWAY_X.rate, phase + SWAY_X.phase),
+    TORCH_SWAY *
+      SWAY_Y.share *
+      fireNoise(time * SWAY_Y.rate, phase + SWAY_Y.phase),
+    TORCH_SWAY * fireNoise(time * SWAY_Z.rate, phase + SWAY_Z.phase),
   ];
 }

@@ -19,7 +19,6 @@ import {
   cobwebsOf,
   DECAL_FLIP,
   DECAL_KIND_MASK,
-  decorIndex,
   doorwayFits,
   emptyDecor,
   inViewThrough,
@@ -29,7 +28,6 @@ import {
 } from './decor';
 import { DOOR_STYLES, GRILLE_STYLES } from './doorframe';
 import { createGame } from './game';
-import { sampleLight } from './lightmap';
 import {
   DIRECTIONS,
   DX,
@@ -44,9 +42,10 @@ import {
   West,
   type Direction,
   type Maze,
+  sideIndex,
 } from './maze';
 import { createRng } from './rng';
-import { buildMaze, type Opening } from './testing';
+import { buildMaze, sampleLight, type Opening } from './testing';
 import { hallwayLength, WALL_TORCH_RANGE_CELLS } from './walltorch';
 import { buildTileMap, cellCenter, TILE_GRILLE, TILE_WALL } from './world';
 
@@ -71,7 +70,7 @@ function countByHalf(category: DecalCategory): {
       for (let x = 0; x < SIZE; x++) {
         for (const dir of DIRECTIONS) {
           const kind =
-            decor.walls[decorIndex(maze, x, y, dir)] & DECAL_KIND_MASK;
+            decor.walls[sideIndex(maze, x, y, dir)] & DECAL_KIND_MASK;
           if (kind !== 0 && categoryOf(kind) === category) {
             total[y < SIZE / 2 ? 'north' : 'south']++;
           }
@@ -241,7 +240,7 @@ describe('placeDecor', () => {
       for (let y = 0; y < SIZE; y++) {
         for (let x = 0; x < SIZE; x++) {
           for (const dir of DIRECTIONS) {
-            const index = decorIndex(maze, x, y, dir);
+            const index = sideIndex(maze, x, y, dir);
             const wall = hasWall(maze, x, y, dir);
             if (decor.walls[index] !== 0) {
               expect(wall).toBe(true);
@@ -250,7 +249,7 @@ describe('placeDecor', () => {
               expect(wall).toBe(false);
               expect(DOOR_STYLES).toContain(decor.doors[index]);
               // Both cells that share the opening agree on its style.
-              const other = decorIndex(
+              const other = sideIndex(
                 maze,
                 x + DX[dir],
                 y + DY[dir],
@@ -266,7 +265,7 @@ describe('placeDecor', () => {
 
   it('leaves the exit bare', () => {
     for (const { maze, decor } of samples(20)) {
-      const index = decorIndex(maze, maze.exit.x, maze.exit.y, North);
+      const index = sideIndex(maze, maze.exit.x, maze.exit.y, North);
       expect(decor.walls[index]).toBe(0);
     }
   });
@@ -290,7 +289,7 @@ describe('placeDecor', () => {
     for (const { maze, decor } of samples(20)) {
       const kindsAt = (x: number, y: number): number[] =>
         DIRECTIONS.map(
-          (dir) => decor.walls[decorIndex(maze, x, y, dir)] & DECAL_KIND_MASK,
+          (dir) => decor.walls[sideIndex(maze, x, y, dir)] & DECAL_KIND_MASK,
         ).filter((kind) => kind !== 0);
       for (let y = 0; y < SIZE; y++) {
         for (let x = 0; x < SIZE; x++) {
@@ -314,11 +313,11 @@ describe('placeDecor', () => {
   it('never repeats a doorway style in the same cell or in cells that touch', () => {
     for (const { maze, decor } of samples(20)) {
       const stylesAt = (x: number, y: number): number[] =>
-        DIRECTIONS.map((dir) => decor.doors[decorIndex(maze, x, y, dir)]);
+        DIRECTIONS.map((dir) => decor.doors[sideIndex(maze, x, y, dir)]);
       for (let y = 0; y < SIZE; y++) {
         for (let x = 0; x < SIZE; x++) {
           for (const dir of [East, South] as const) {
-            const style = decor.doors[decorIndex(maze, x, y, dir)];
+            const style = decor.doors[sideIndex(maze, x, y, dir)];
             if (style === 0) {
               continue;
             }
@@ -359,7 +358,7 @@ describe('placeDecor', () => {
       for (let y = 0; y < SIZE; y++) {
         for (let x = 0; x < SIZE; x++) {
           for (const dir of [East, South] as const) {
-            if (decor.doors[decorIndex(maze, x, y, dir)] === 0) {
+            if (decor.doors[sideIndex(maze, x, y, dir)] === 0) {
               continue;
             }
             found++;
@@ -425,7 +424,7 @@ describe('placeDecor', () => {
   it('lists exactly the wall faces that carry glowing moss', () => {
     for (const { maze, decor } of samples(5)) {
       const listed = decor.glowMoss
-        .map((spot) => decorIndex(maze, spot.x, spot.y, spot.dir))
+        .map((spot) => sideIndex(maze, spot.x, spot.y, spot.dir))
         .sort((a, b) => a - b);
       const marked: number[] = [];
       decor.walls.forEach((value, index) => {
@@ -451,7 +450,7 @@ describe('barred openings', () => {
       for (let y = 0; y < maze.height; y++) {
         for (let x = 0; x < maze.width; x++) {
           for (const dir of DIRECTIONS) {
-            const index = decorIndex(maze, x, y, dir);
+            const index = sideIndex(maze, x, y, dir);
             const style = decor.grilles[index];
             if (style === 0) {
               continue;
@@ -462,7 +461,7 @@ describe('barred openings', () => {
             const nx = x + DX[dir];
             const ny = y + DY[dir];
             expect(inBounds(maze, nx, ny)).toBe(true);
-            expect(decor.grilles[decorIndex(maze, nx, ny, opposite(dir))]).toBe(
+            expect(decor.grilles[sideIndex(maze, nx, ny, opposite(dir))]).toBe(
               style,
             );
             expect(decor.walls[index]).toBe(0);
@@ -509,7 +508,7 @@ describe('barred openings', () => {
               inViewThrough(maze, lit, nx, ny, opposite(dir));
             walls++;
             wallsWithView += view ? 1 : 0;
-            if (decor.grilles[decorIndex(maze, x, y, dir)] !== 0) {
+            if (decor.grilles[sideIndex(maze, x, y, dir)] !== 0) {
               total++;
               withView += view ? 1 : 0;
             }
@@ -532,7 +531,7 @@ describe('barred openings', () => {
       for (let y = 0; y < maze.height; y++) {
         for (let x = 0; x < maze.width; x++) {
           for (const dir of DIRECTIONS) {
-            const style = decor.grilles[decorIndex(maze, x, y, dir)];
+            const style = decor.grilles[sideIndex(maze, x, y, dir)];
             if (style === 0) {
               continue;
             }
@@ -542,9 +541,7 @@ describe('barred openings', () => {
                   continue;
                 }
                 for (const other of DIRECTIONS) {
-                  if (
-                    decor.grilles[decorIndex(maze, nx, ny, other)] === style
-                  ) {
+                  if (decor.grilles[sideIndex(maze, nx, ny, other)] === style) {
                     expect(wallOf(nx, ny, other)).toBe(wallOf(x, y, dir));
                   }
                 }
@@ -639,7 +636,7 @@ describe('cobwebs', () => {
         expect(corner % 2).not.toBe(spot.dir % 2);
         expect(variant).toBeGreaterThanOrEqual(0);
         expect(variant).toBeLessThan(COBWEB_LAYERS);
-        const value = decor.walls[decorIndex(maze, spot.x, spot.y, spot.dir)];
+        const value = decor.walls[sideIndex(maze, spot.x, spot.y, spot.dir)];
         expect(cobwebCorner(spot.dir, (value & DECAL_FLIP) !== 0)).toBe(corner);
       }
     }

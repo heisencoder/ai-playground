@@ -1,6 +1,7 @@
+import { EPSILON, hash3 } from './math';
 import {
   BufferAttribute,
-  BufferGeometry,
+  type BufferGeometry,
   InstancedBufferAttribute,
   InstancedBufferGeometry,
   Sphere,
@@ -14,6 +15,13 @@ import {
   type Brick,
   type BrickWork,
 } from './bricks';
+import {
+  chunkAtWorld,
+  chunkGridFor,
+  inRegion,
+  wholeMap,
+  type TileRegion,
+} from './chunks';
 import { COBWEB_ANCHORS, COBWEB_HUB } from './decals';
 import { cobwebsOf, DECAL_FLIP, DECAL_KIND_MASK, type Decor } from './decor';
 import {
@@ -24,7 +32,21 @@ import {
 } from './doorframe';
 import { FLOOR_DROP, stairRun, type Stairway } from './floors';
 import { DX, DY, East, North, South, West, type Maze } from './maze';
-import type { Rgb } from './palette';
+import {
+  cross,
+  dot,
+  MeshBuilder,
+  normalize,
+  same,
+  sub,
+  type CornerValues,
+  type Corners,
+  type Vec3,
+  VEC2_SIZE,
+  VEC3_SIZE,
+  VEC4_SIZE,
+} from './meshbuilder';
+import { BYTE_MAX, type Rgb } from './palette';
 import { BRICK_LENGTH, COURSES, MORTAR_WIDTH } from './textures';
 import {
   wallTorchAnchor,
@@ -34,8 +56,8 @@ import {
 import {
   CELL_SIZE,
   cellCenter,
-  PERIOD,
   tileEnd,
+  tileOfCell,
   tileStart,
   TILE_GRILLE,
   TILE_OPEN,
@@ -50,10 +72,6 @@ import {
  * `WALL_HEIGHT`.
  */
 export const WALL_HEIGHT = 1;
-
-export type Vec3 = readonly [number, number, number];
-
-const CHANNEL_MAX = 255;
 
 /** Wall torch shape: heights above the floor and sizes, in world units. */
 const STEM_WALL_HEIGHT = 0.46;
@@ -74,139 +92,21 @@ const CROSS_BAR_HEIGHTS: readonly number[] = [0.22, 0.56];
 const BAR_SEAT = 0.012;
 const BAR_COLOR: Rgb = [58, 56, 62];
 
-function sub(a: Vec3, b: Vec3): Vec3 {
-  return [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-}
-
-function cross(a: Vec3, b: Vec3): Vec3 {
-  return [
-    a[1] * b[2] - a[2] * b[1],
-    a[2] * b[0] - a[0] * b[2],
-    a[0] * b[1] - a[1] * b[0],
-  ];
-}
-
-function dot(a: Vec3, b: Vec3): number {
-  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-}
-
-function normalize(a: Vec3): Vec3 {
-  const length = Math.hypot(a[0], a[1], a[2]);
-  return [a[0] / length, a[1] / length, a[2] / length];
-}
-
-type Corners = readonly [Vec3, Vec3, Vec3, Vec3];
-type CornerValues = readonly [
-  readonly number[],
-  readonly number[],
-  readonly number[],
-  readonly number[],
-];
-
-/** Collects quads, with any per-corner attributes, into one geometry. */
-class MeshBuilder {
-  private readonly positions: number[] = [];
-  private readonly normals: number[] = [];
-  private readonly indices: number[] = [];
-  private readonly extras = new Map<string, number[]>();
-  private readonly sizes = new Map<string, number>();
-
-  /**
-   * Adds a quad whose corners are given in order around its edge. It is
-   * lit as a surface with this `normal`, and is seen from the side that
-   * `toward` points to: the same way, unless given.
-   */
-  quad(
-    corners: Corners,
-    normal: Vec3,
-    attributes: Readonly<Record<string, CornerValues>> = {},
-    toward: Vec3 = normal,
-  ): void {
-    const base = this.positions.length / 3;
-    for (const corner of corners) {
-      this.positions.push(...corner);
-      this.normals.push(...normal);
-    }
-    for (const [name, values] of Object.entries(attributes)) {
-      let target = this.extras.get(name);
-      if (target === undefined) {
-        target = [];
-        this.extras.set(name, target);
-        this.sizes.set(name, values[0].length);
-      }
-      for (const value of values) {
-        target.push(...value);
-      }
-    }
-    const facing = cross(
-      sub(corners[1], corners[0]),
-      sub(corners[2], corners[0]),
-    );
-    if (dot(facing, toward) >= 0) {
-      this.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
-    } else {
-      this.indices.push(base, base + 2, base + 1, base, base + 3, base + 2);
-    }
-  }
-
-  /** Adds a triangle that faces the way `normal` points. */
-  triangle(
-    corners: readonly [Vec3, Vec3, Vec3],
-    normal: Vec3,
-    attributes: Readonly<Record<string, readonly (readonly number[])[]>> = {},
-  ): void {
-    const base = this.positions.length / 3;
-    for (const corner of corners) {
-      this.positions.push(...corner);
-      this.normals.push(...normal);
-    }
-    for (const [name, values] of Object.entries(attributes)) {
-      let target = this.extras.get(name);
-      if (target === undefined) {
-        target = [];
-        this.extras.set(name, target);
-        this.sizes.set(name, values[0].length);
-      }
-      for (const value of values) {
-        target.push(...value);
-      }
-    }
-    const facing = cross(
-      sub(corners[1], corners[0]),
-      sub(corners[2], corners[0]),
-    );
-    if (dot(facing, normal) >= 0) {
-      this.indices.push(base, base + 1, base + 2);
-    } else {
-      this.indices.push(base, base + 2, base + 1);
-    }
-  }
-
-  build(): BufferGeometry {
-    const geometry = new BufferGeometry();
-    const set = (name: string, values: number[], size: number): void => {
-      geometry.setAttribute(
-        name,
-        new BufferAttribute(new Float32Array(values), size),
-      );
-    };
-    set('position', this.positions, 3);
-    set('normal', this.normals, 3);
-    for (const [name, values] of this.extras) {
-      set(name, values, this.sizes.get(name) ?? 1);
-    }
-    geometry.setIndex(this.indices);
-    geometry.computeBoundingSphere();
-    return geometry;
-  }
-}
-
-function same(value: readonly number[]): CornerValues {
-  return [value, value, value, value];
-}
+/**
+ * How far, as a share of its bevel, a corner of a brick's face is drawn in
+ * to find which way the face is wound.
+ */
+const WINDING_PROBE = 0.1;
+/** The corners of a quad as two triangles, seen from in front and behind. */
+const QUAD_FRONT = [0, 1, 2, 0, 2, 3];
+const QUAD_BACK = [0, 2, 1, 0, 3, 2];
+/** A rod whose direction has more than this of "up" counts as upright. */
+const NEARLY_UPRIGHT = 0.9;
+/** How far apart in their rhythm the flames of two torches are. */
+const FLAME_PHASE_STEP = 1.7;
 
 function unit(color: Rgb, shade = 1): number[] {
-  return color.map((channel) => (channel / CHANNEL_MAX) * shade);
+  return color.map((channel) => (channel / BYTE_MAX) * shade);
 }
 
 /** Brightness of the mortar, as a share of the wall's color. */
@@ -263,7 +163,7 @@ function addOpeningCore(
     let normalU = from[1] - to[1];
     let normalH = to[0] - from[0];
     const length = Math.hypot(normalU, normalH);
-    if (length < 1e-9) {
+    if (length < EPSILON) {
       return;
     }
     const side =
@@ -325,13 +225,15 @@ function addOpeningCore(
  * border open floor, set back behind the faces of the bricks. Attributes:
  * `uv`, the place in the crack images (along the wall in world units, and
  * down from the top); `decalUv` across the face of the cell's wall; and
- * `decal`, the decal kind on the face (0 for none).
+ * `decal`, the decal kind on the face (0 for none). With `region`, only
+ * the mortar of the walls in those tiles.
  */
 export function buildWallGeometry(
   maze: Maze,
   map: TileMap,
   decor: Decor,
   work: BrickWork,
+  region: TileRegion = wholeMap(map),
 ): BufferGeometry {
   const builder = new MeshBuilder();
   const isWall = (x: number, y: number): boolean =>
@@ -349,8 +251,8 @@ export function buildWallGeometry(
   /** Whether the wall at a tile has an opening with mortar of its own. */
   const isFramed = (x: number, y: number): boolean =>
     openingStyle(maze, map, decor, x, y) !== 0;
-  for (let tileY = 0; tileY < map.height; tileY++) {
-    for (let tileX = 0; tileX < map.width; tileX++) {
+  for (let tileY = region.y0; tileY < region.y1; tileY++) {
+    for (let tileX = region.x0; tileX < region.x1; tileX++) {
       const style = openingStyle(maze, map, decor, tileX, tileY);
       if (style !== 0) {
         addOpeningCore(builder, style, tileX, tileY);
@@ -464,7 +366,7 @@ function brickTemplate(
     points: readonly (readonly [Vec3, Vec3])[],
     facing: Vec3,
   ): void => {
-    const base = corner.length / 3;
+    const base = corner.length / VEC3_SIZE;
     const unit = normalize(facing);
     for (const [at, drawnIn] of points) {
       corner.push(...at);
@@ -473,13 +375,13 @@ function brickTemplate(
     }
     const drawn = (n: number): Vec3 =>
       points[n][0].map(
-        (v, i) => v * (1 - 0.1 * points[n][1][i]),
+        (v, i) => v * (1 - WINDING_PROBE * points[n][1][i]),
       ) as unknown as Vec3;
     const wound = cross(sub(drawn(1), drawn(0)), sub(drawn(2), drawn(0)));
     if (dot(wound, facing) >= 0) {
-      index.push(base, base + 1, base + 2, base, base + 2, base + 3);
+      index.push(...QUAD_FRONT.map((n) => base + n));
     } else {
-      index.push(base, base + 2, base + 1, base, base + 3, base + 2);
+      index.push(...QUAD_BACK.map((n) => base + n));
     }
   };
   /** A vector with the given parts along axes a, b and c. */
@@ -492,9 +394,9 @@ function brickTemplate(
   };
   const SIGNS = [-1, 1];
   const Y = 1;
-  for (let a = 0; a < 3; a++) {
-    const b = (a + 1) % 3;
-    const c = (a + 2) % 3;
+  for (let a = 0; a < VEC3_SIZE; a++) {
+    const b = (a + 1) % VEC3_SIZE;
+    const c = (a + 2) % VEC3_SIZE;
     for (const sign of SIGNS) {
       // The face across axis a, drawn in from all four of its edges.
       if (a !== Y || caps) {
@@ -550,11 +452,10 @@ function brickTemplate(
   return { corner, bevel, normal, index };
 }
 
-/** Cells along each side of the blocks the bricks are drawn in. */
-const BRICK_BLOCK = 4;
-
-/** One block of bricks, in full and as plain boxes to draw from afar. */
+/** The bricks of one chunk, in full and as plain boxes to draw from afar. */
 export interface BrickBlock {
+  /** The chunk they are in: see chunks.ts. */
+  readonly chunk: number;
   readonly detailed: InstancedBufferGeometry;
   readonly plain: InstancedBufferGeometry;
   /**
@@ -565,8 +466,8 @@ export interface BrickBlock {
 }
 
 /**
- * The bricks, in blocks of the maze so that those out of view need not be
- * drawn. Each block draws one unit brick many times over; for each brick
+ * The bricks, by the chunk of the maze the middle of each is in, so that
+ * those out of view need not be drawn. Each block draws one unit brick many times over; for each brick
  * it holds `box` (its middle) and `size` (half its size along each axis),
  * `wall` (which way its wall runs, where the cell beside it starts, and
  * the decal values of the wall's two faces) and `tone` (its brightness,
@@ -588,20 +489,28 @@ export function buildBrickGeometries(
     [false, true].map((plain) => {
       const template = brickTemplate(plain, caps);
       return {
-        corner: new BufferAttribute(new Float32Array(template.corner), 3),
-        bevel: new BufferAttribute(new Float32Array(template.bevel), 3),
-        normal: new BufferAttribute(new Float32Array(template.normal), 3),
+        corner: new BufferAttribute(
+          new Float32Array(template.corner),
+          VEC3_SIZE,
+        ),
+        bevel: new BufferAttribute(new Float32Array(template.bevel), VEC3_SIZE),
+        normal: new BufferAttribute(
+          new Float32Array(template.normal),
+          VEC3_SIZE,
+        ),
         index: template.index,
       };
     });
   const templates = [templatesFor(false), templatesFor(true)];
-  const blockSize = BRICK_BLOCK * PERIOD;
+  const grid = chunkGridFor(map);
   const blocks = new Map<number, Brick[]>();
-  const columns = Math.ceil(tileStart(map.width) / blockSize) + 1;
   for (const brick of work.bricks) {
-    const blockX = Math.floor((brick.min[0] + brick.max[0]) / 2 / blockSize);
-    const blockZ = Math.floor((brick.min[2] + brick.max[2]) / 2 / blockSize);
-    const key = (blockZ * columns + blockX) * 2 + (brick.whole ? 1 : 0);
+    const chunk = chunkAtWorld(
+      grid,
+      (brick.min[0] + brick.max[0]) / 2,
+      (brick.min[2] + brick.max[2]) / 2,
+    );
+    const key = chunk * 2 + (brick.whole ? 1 : 0);
     const list = blocks.get(key);
     if (list) {
       list.push(brick);
@@ -610,29 +519,29 @@ export function buildBrickGeometries(
     }
   }
   const geometries: BrickBlock[] = [];
-  for (const bricks of blocks.values()) {
-    const box = new Float32Array(bricks.length * 3);
-    const size = new Float32Array(bricks.length * 3);
-    const wall = new Float32Array(bricks.length * 4);
-    const tone = new Float32Array(bricks.length * 3);
-    const stone = new Float32Array(bricks.length * 4);
-    const lean = new Float32Array(bricks.length * 2);
+  for (const [key, bricks] of blocks) {
+    const box = new Float32Array(bricks.length * VEC3_SIZE);
+    const size = new Float32Array(bricks.length * VEC3_SIZE);
+    const wall = new Float32Array(bricks.length * VEC4_SIZE);
+    const tone = new Float32Array(bricks.length * VEC3_SIZE);
+    const stone = new Float32Array(bricks.length * VEC4_SIZE);
+    const lean = new Float32Array(bricks.length * VEC2_SIZE);
     const { whole } = bricks[0];
     const low = [Infinity, Infinity, Infinity];
     const high = [-Infinity, -Infinity, -Infinity];
     bricks.forEach((brick, i) => {
-      for (let axis = 0; axis < 3; axis++) {
-        box[i * 3 + axis] = (brick.min[axis] + brick.max[axis]) / 2;
-        size[i * 3 + axis] = (brick.max[axis] - brick.min[axis]) / 2;
+      for (let axis = 0; axis < VEC3_SIZE; axis++) {
+        box[i * VEC3_SIZE + axis] = (brick.min[axis] + brick.max[axis]) / 2;
+        size[i * VEC3_SIZE + axis] = (brick.max[axis] - brick.min[axis]) / 2;
         low[axis] = Math.min(low[axis], brick.min[axis]);
         high[axis] = Math.max(high[axis], brick.max[axis]);
       }
       wall.set(
         [brick.axis, brick.spanStart, brick.decalPlus, brick.decalMinus],
-        i * 4,
+        i * VEC4_SIZE,
       );
-      tone.set([brick.shade, brick.moss, brick.pattern], i * 3);
-      lean.set(brick.lean, i * 2);
+      tone.set([brick.shade, brick.moss, brick.pattern], i * VEC3_SIZE);
+      lean.set(brick.lean, i * VEC2_SIZE);
       stone.set(
         [
           Math.cos(brick.turn),
@@ -640,7 +549,7 @@ export function buildBrickGeometries(
           brick.material,
           brick.taper,
         ],
-        i * 4,
+        i * VEC4_SIZE,
       );
     });
     const center = new Vector3(
@@ -651,14 +560,14 @@ export function buildBrickGeometries(
     const radius =
       Math.hypot(high[0] - low[0], high[1] - low[1], high[2] - low[2]) / 2;
     const own: Record<string, InstancedBufferAttribute> = {
-      box: new InstancedBufferAttribute(box, 3),
-      size: new InstancedBufferAttribute(size, 3),
-      wall: new InstancedBufferAttribute(wall, 4),
-      tone: new InstancedBufferAttribute(tone, 3),
+      box: new InstancedBufferAttribute(box, VEC3_SIZE),
+      size: new InstancedBufferAttribute(size, VEC3_SIZE),
+      wall: new InstancedBufferAttribute(wall, VEC4_SIZE),
+      tone: new InstancedBufferAttribute(tone, VEC3_SIZE),
     };
     if (whole) {
-      own.stone = new InstancedBufferAttribute(stone, 4);
-      own.lean = new InstancedBufferAttribute(lean, 2);
+      own.stone = new InstancedBufferAttribute(stone, VEC4_SIZE);
+      own.lean = new InstancedBufferAttribute(lean, VEC2_SIZE);
     }
     const [detailed, plain] = templates[whole ? 1 : 0].map((template) => {
       const geometry = new InstancedBufferGeometry();
@@ -673,7 +582,7 @@ export function buildBrickGeometries(
       geometry.boundingSphere = new Sphere(center.clone(), radius);
       return geometry;
     });
-    geometries.push({ detailed, plain, whole });
+    geometries.push({ chunk: Math.floor(key / 2), detailed, plain, whole });
   }
   return geometries;
 }
@@ -761,10 +670,12 @@ const STEP_FRONT_SHADE = 0.85;
 /** How much the bricks of the steps differ in shade. */
 const STEP_SHADE_RANGE = 0.16;
 
+/** A joint closer than this to the end of a step is left out. */
+const STEP_JOINT_SLACK = 0.001;
+
 /** A shade for a brick of the steps, the same every time. */
 function stepShade(a: number, b: number, c: number): number {
-  const mixed = Math.sin(a * 127.1 + b * 311.7 + c * 74.7) * 43758.5453;
-  return 1 - STEP_SHADE_RANGE * (mixed - Math.floor(mixed));
+  return 1 - STEP_SHADE_RANGE * hash3(a, b, c);
 }
 
 /**
@@ -823,7 +734,7 @@ export function buildStairGeometries(stairs: readonly Stairway[]): {
       const joints = [-0.5];
       for (
         let joint = -0.5 + (step % 2 === 0 ? 1 : 0.5) * STEP_BRICK_LENGTH;
-        joint < 0.5 - 0.001;
+        joint < 0.5 - STEP_JOINT_SLACK;
         joint += STEP_BRICK_LENGTH
       ) {
         joints.push(joint);
@@ -937,7 +848,7 @@ const PORTAL_MARGIN = 0.03;
  */
 export function buildPortalGeometry(maze: Maze): BufferGeometry {
   const builder = new MeshBuilder();
-  const left = tileStart(maze.exit.x * 2 + 1);
+  const left = tileStart(tileOfCell(maze.exit.x));
   const shape = openingShape(EXIT_DOOR_STYLE);
   const x0 = left + (shape.left - PORTAL_MARGIN) * CELL_SIZE;
   const x1 = left + (shape.right + PORTAL_MARGIN) * CELL_SIZE;
@@ -973,7 +884,8 @@ function addBar(
   pivot?: Vec3,
 ): void {
   const axis = normalize(sub(to, from));
-  const helper: Vec3 = Math.abs(axis[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0];
+  const helper: Vec3 =
+    Math.abs(axis[1]) > NEARLY_UPRIGHT ? [1, 0, 0] : [0, 1, 0];
   const side = normalize(cross(axis, helper));
   const other = cross(axis, side);
   const corner = (end: Vec3, a: number, b: number): Vec3 => [
@@ -1031,16 +943,18 @@ function addBar(
 
 /**
  * The iron bars of every barred opening: upright ones from its bottom to
- * its top, and one or two across it. Attribute: `color`.
+ * its top, and one or two across it. Attribute: `color`. With `region`,
+ * only the bars in those tiles.
  */
 export function buildBarGeometry(
   maze: Maze,
   map: TileMap,
   decor: Decor,
+  region: TileRegion = wholeMap(map),
 ): BufferGeometry {
   const builder = new MeshBuilder();
-  for (let tileY = 0; tileY < map.height; tileY++) {
-    for (let tileX = 0; tileX < map.width; tileX++) {
+  for (let tileY = region.y0; tileY < region.y1; tileY++) {
+    for (let tileX = region.x0; tileX < region.x1; tileX++) {
       if (map.tiles[tileY * map.width + tileX] !== TILE_GRILLE) {
         continue;
       }
@@ -1151,7 +1065,7 @@ export function buildFlameGeometry(
         [1, 1],
         [-1, 1],
       ],
-      phase: same([index * 1.7]),
+      phase: same([index * FLAME_PHASE_STEP]),
     });
   });
   return builder.build();
@@ -1177,9 +1091,14 @@ export const COBWEB_SHADOW_TORCH = 2;
  * flattens into its shadows: one for each of the two walls behind it and
  * for each kind of light, the player's torch and the wall torches. On
  * those `shadow` names the light, `normal` is the wall's, pointing into
- * the cell, and `plane` is where the wall is along that normal.
+ * the cell, and `plane` is where the wall is along that normal. With
+ * `region`, only the webs of the cells in those tiles.
  */
-export function buildCobwebGeometry(maze: Maze, decor: Decor): BufferGeometry {
+export function buildCobwebGeometry(
+  maze: Maze,
+  decor: Decor,
+  region?: TileRegion,
+): BufferGeometry {
   const builder = new MeshBuilder();
   const [uvA, uvB, uvC] = COBWEB_ANCHORS.map((uv) => [...uv]);
   const hubUv = [...COBWEB_HUB];
@@ -1190,6 +1109,9 @@ export function buildCobwebGeometry(maze: Maze, decor: Decor): BufferGeometry {
   const weightA = 1 - weightB - weightC;
   for (const { spot, corner, variant } of cobwebsOf(maze, decor)) {
     const { x, y, dir } = spot;
+    if (region && !inRegion(region, tileOfCell(x), tileOfCell(y))) {
+      continue;
+    }
     const half = CELL_SIZE / 2 - COBWEB_GAP;
     const px = cellCenter(x) + (DX[dir] + DX[corner]) * half;
     const pz = cellCenter(y) + (DY[dir] + DY[corner]) * half;
