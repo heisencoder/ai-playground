@@ -274,6 +274,14 @@ export const WALL_VERTEX = /* glsl */ `
 `;
 
 /**
+ * The length of `uSecretShown`: one for no door, and one for each secret
+ * door a floor may have on the largest board.
+ */
+export const SECRET_SLOTS = 8;
+/** Share of its brightness a brick of a secret door loses when it is sunk. */
+const SECRET_DOOR_SHADE = 0.14;
+
+/**
  * The bricks: every one is a copy of the same unit brick, placed and
  * sized by its own attributes. See buildBrickGeometries. Define WHOLE for
  * the bricks and stones around openings, which may be turned in the
@@ -289,6 +297,8 @@ export const BRICK_VERTEX = /* glsl */ `
   varying vec2 vDecalUv;
   varying float vDecal;
   varying vec3 vTone;
+  /** How far the brick is sunk into its wall as part of a secret door. */
+  varying float vSunk;
   varying vec3 vMain;
   varying vec3 vWorld;
   varying vec3 vNormal;
@@ -311,10 +321,16 @@ export const BRICK_VERTEX = /* glsl */ `
         ? vec3(inWall.x, inWall.y, own.z)
         : vec3(-own.z, inWall.y, inWall.x);
     }
+  #else
+    /** The number of its secret door, or 0, and how far it sinks. */
+    attribute vec2 secret;
+    /** How far each secret door shows, 0..1; none for number 0. */
+    uniform float uSecretShown[${SECRET_SLOTS}];
   #endif
   void main() {
     bool alongX = wall.x < 0.5;
     #ifdef WHOLE
+      vSunk = 0.0;
       vec3 lengths = alongX ? size : size.zyx;
       vec3 own = position * (lengths - bevel * ${f(BRICK_CHAMFER)});
       own.x *= 1.0 + stone.w * position.y;
@@ -332,7 +348,17 @@ export const BRICK_VERTEX = /* glsl */ `
       // not streaked.
       vStone = vec3(own.xy + own.z * vec2(0.6, 0.8), stone.z);
     #else
-      vec3 local = position * (size - bevel * ${f(BRICK_CHAMFER)});
+      // A brick of the panel of a secret door sinks into the wall on both
+      // of its faces, as far as its door shows.
+      vec3 sunk = size;
+      vSunk = uSecretShown[int(secret.x + 0.5)];
+      float sinking = vSunk * secret.y;
+      if (alongX) {
+        sunk.z -= sinking;
+      } else {
+        sunk.x -= sinking;
+      }
+      vec3 local = position * (sunk - bevel * ${f(BRICK_CHAMFER)});
       vNormal = normal;
       // The face of the brick this surface is, or is the slanted edge
       // of. An upright slanted edge goes with the face that is in the
@@ -399,6 +425,9 @@ export const WALL_FRAGMENT = /* glsl */ `
   varying vec2 vDecalUv;
   varying float vDecal;
   varying vec3 vTone;
+  #ifndef MORTAR
+    varying float vSunk;
+  #endif
   varying vec3 vMain;
   #ifdef WHOLE
     varying vec3 vStone;
@@ -430,6 +459,8 @@ export const WALL_FRAGMENT = /* glsl */ `
       float level = (0.7 + 0.3 * vTone.x) * (0.84 +
         0.12 * noise(vUv * 36.0 + own) +
         0.12 * grain(vUv * 260.0 + own));
+      // A brick set back in its wall catches less light.
+      level *= 1.0 - ${f(SECRET_DOOR_SHADE)} * vSunk;
     #endif
     vec3 color = uWallColor * level;
     #ifdef WHOLE

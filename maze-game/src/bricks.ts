@@ -1,3 +1,4 @@
+import type { SecretDoor } from './secretdoors';
 import { type Decor } from './decor';
 import {
   EXIT_DOOR_STYLE,
@@ -27,6 +28,7 @@ import {
   TILE_OPEN,
   TILE_WALL,
   tileEnd,
+  tileOfCell,
   tileStart,
   WALL_THICKNESS,
   type TileMap,
@@ -108,6 +110,15 @@ const SALT = {
 const GAP_MIX = { a: 7, b: 13, c: 3 };
 const FACE_MIX = { a: 5, b: 3, c: 11 };
 
+/** A secret door shows as a panel of bricks this many courses high. */
+export const SECRET_DOOR_COURSES = 6;
+/** Half the width of that panel, in half bricks: it is two bricks wide. */
+const SECRET_DOOR_HALF_WIDTH = 2;
+/** How far the bricks of the panel sink: about the width of the mortar. */
+export const SECRET_DOOR_DEPTH = MORTAR_WIDTH;
+/** A sunken brick still stands this far out of the mortar around it. */
+const SECRET_DOOR_PROUD = 0.001;
+
 /** A brick's wall runs along x, or along z, or it is the filling of a post. */
 export const ALONG_X = 0;
 export const ALONG_Z = 1;
@@ -159,6 +170,13 @@ export interface Brick {
   readonly lean: readonly [number, number];
   /** What it is made of: one of the MATERIAL values. */
   readonly material: number;
+  /**
+   * For a brick of the panel of a secret door, the number of the door,
+   * counted from 1, and how far each of its faces sinks into the wall
+   * when the door shows. Both 0 for any other brick.
+   */
+  readonly secret: number;
+  readonly sink: number;
 }
 
 export interface BrickWork {
@@ -448,8 +466,20 @@ export function patternOrigin(spanStart: number, phase: number): number {
 }
 
 /** Lays every brick of the maze's walls. */
-export function layBricks(maze: Maze, map: TileMap, decor: Decor): BrickWork {
+export function layBricks(
+  maze: Maze,
+  map: TileMap,
+  decor: Decor,
+  secrets: readonly SecretDoor[] = [],
+): BrickWork {
   const { width, height, tiles } = map;
+  /** The number of the secret door in each wall tile, counted from 1. */
+  const secretTiles = new Map<number, number>();
+  secrets.forEach((door, index) => {
+    const tileX = tileOfCell(door.x) + DX[door.dir];
+    const tileY = tileOfCell(door.y) + DY[door.dir];
+    secretTiles.set(tileY * width + tileX, index + 1);
+  });
   const styles = new Uint8Array(width * height);
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
@@ -593,6 +623,8 @@ export function layBricks(maze: Maze, map: TileMap, decor: Decor): BrickWork {
             shade: hash2(seed, SALT.shade),
             moss: hash2(seed, SALT.moss),
             ...whole,
+            secret: 0,
+            sink: 0,
           });
         }
         continue;
@@ -624,11 +656,21 @@ export function layBricks(maze: Maze, map: TileMap, decor: Decor): BrickWork {
         course: number,
         depth: number,
         shape: Pick<Brick, 'whole' | 'turn' | 'taper' | 'lean' | 'material'>,
+        secret = 0,
       ): void => {
         const inset = (WALL_THICKNESS * (1 - depth)) / 2;
-        const a0 =
-          tileStart(acrossTile) + inset + setBack(seed, 1, SALT.nearFace);
-        const a1 = tileEnd(acrossTile) - inset - setBack(seed, 1, SALT.farFace);
+        const near = setBack(seed, 1, SALT.nearFace);
+        const far = setBack(seed, 1, SALT.farFace);
+        const a0 = tileStart(acrossTile) + inset + near;
+        const a1 = tileEnd(acrossTile) - inset - far;
+        // Not so far that the mortar would close over a face.
+        const sink =
+          secret === 0
+            ? 0
+            : Math.min(
+                SECRET_DOOR_DEPTH,
+                CORE_INSET - SECRET_DOOR_PROUD - Math.max(near, far),
+              );
         bricks.push({
           min: alongX ? [from[0], from[1], a0] : [a0, from[1], from[0]],
           max: alongX ? [to[0], to[1], a1] : [a1, to[1], to[0]],
@@ -641,6 +683,8 @@ export function layBricks(maze: Maze, map: TileMap, decor: Decor): BrickWork {
           shade: hash2(seed, SALT.shade),
           moss: hash2(seed, SALT.moss),
           ...shape,
+          secret,
+          sink,
         });
       };
       for (let course = 0; course < COURSES; course++) {
@@ -699,7 +743,14 @@ export function layBricks(maze: Maze, map: TileMap, decor: Decor): BrickWork {
           const to = nominalTo - endGap(toMark, 1, index + 1);
           const own = seed + index * SALT.brickStep;
           if (style === 0) {
-            place([from, bottom], [to, top], own, course, 1, whole);
+            // The panel of a secret door: the bricks in the middle of the
+            // wall, from the floor up.
+            const middle = (fromMark + toMark) / 2 - units / 2;
+            const inPanel =
+              course >= COURSES - SECRET_DOOR_COURSES &&
+              Math.abs(middle) <= SECRET_DOOR_HALF_WIDTH;
+            const secret = inPanel ? (secretTiles.get(key) ?? 0) : 0;
+            place([from, bottom], [to, top], own, course, 1, whole, secret);
             continue;
           }
           const pieces = cutBrick(

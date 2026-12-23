@@ -472,6 +472,8 @@ export interface BrickBlock {
  * `wall` (which way its wall runs, where the cell beside it starts, and
  * the decal values of the wall's two faces) and `tone` (its brightness,
  * how well moss takes to it, and where the crack images start). Blocks of
+ * Other bricks hold `secret`: the number of the secret door whose panel
+ * each is part of, or 0, and how far it sinks when that door shows.
  * `whole` bricks also hold `stone`: the cosine and sine of the angle each
  * is turned by, what it is made of, and its taper; and `lean`: see Brick.
  */
@@ -526,6 +528,7 @@ export function buildBrickGeometries(
     const tone = new Float32Array(bricks.length * VEC3_SIZE);
     const stone = new Float32Array(bricks.length * VEC4_SIZE);
     const lean = new Float32Array(bricks.length * VEC2_SIZE);
+    const secret = new Float32Array(bricks.length * VEC2_SIZE);
     const { whole } = bricks[0];
     const low = [Infinity, Infinity, Infinity];
     const high = [-Infinity, -Infinity, -Infinity];
@@ -542,6 +545,7 @@ export function buildBrickGeometries(
       );
       tone.set([brick.shade, brick.moss, brick.pattern], i * VEC3_SIZE);
       lean.set(brick.lean, i * VEC2_SIZE);
+      secret.set([brick.secret, brick.sink], i * VEC2_SIZE);
       stone.set(
         [
           Math.cos(brick.turn),
@@ -568,6 +572,8 @@ export function buildBrickGeometries(
     if (whole) {
       own.stone = new InstancedBufferAttribute(stone, VEC4_SIZE);
       own.lean = new InstancedBufferAttribute(lean, VEC2_SIZE);
+    } else {
+      own.secret = new InstancedBufferAttribute(secret, VEC2_SIZE);
     }
     const [detailed, plain] = templates[whole ? 1 : 0].map((template) => {
       const geometry = new InstancedBufferGeometry();

@@ -1,3 +1,4 @@
+import { secretDoorShows } from './secretdoors';
 import { clamp01, easeInOut } from './math';
 import './style.css';
 import { Sound } from './audio';
@@ -527,6 +528,18 @@ class App {
     this.confettiDrawn = this.particles.length > 0;
   }
 
+  /** For each floor, which of its secret doors show: see secretDoorShows. */
+  private secretsShown(): boolean[][] {
+    const { pose, torch } = this.state;
+    return this.state.floors.map((floor, index) =>
+      floor.secrets.map((door) =>
+        index === floorOf(pose)
+          ? secretDoorShows(door, pose, torch)
+          : door.found,
+      ),
+    );
+  }
+
   private readonly frame = (now: number): void => {
     const dt = Math.min(MAX_FRAME_MS, Math.max(0, now - this.lastFrame));
     this.lastFrame = now;
@@ -542,6 +555,7 @@ class App {
       arrival: this.arrival(now),
       floor: floorOf(this.state.pose),
       floors: this.state.floors,
+      secretsShown: this.secretsShown(),
       torchRange: this.state.torch,
       time: this.sceneTime,
     });

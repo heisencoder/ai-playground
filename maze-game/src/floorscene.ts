@@ -89,6 +89,7 @@ import {
   SOLID_VERTEX,
   WALL_FRAGMENT,
   WALL_VERTEX,
+  SECRET_SLOTS,
 } from './shaders';
 import {
   BRICK_TEXTURE_HEIGHT,
@@ -121,6 +122,8 @@ const GEM_SPIN_RATE = 2;
  * what is hidden then costs next to nothing.
  */
 const SLAB_RENDER_ORDER = 1e6;
+/** How long the panel of a secret door takes to sink in or come back. */
+const SECRET_DOOR_SECONDS = 0.4;
 /** How dark the mortar between the bricks of the steps is. */
 const STEP_MORTAR_SHADE = 0.45;
 
@@ -259,6 +262,8 @@ export class FloorScene {
   readonly seen: Uint8Array;
   /** 1 for each cell walked on, for the color of the floor. */
   readonly visitedTexture: DataTexture;
+  /** How far each secret door shows: see `uSecretShown` in the shaders. */
+  private readonly secretShown = new Array<number>(SECRET_SLOTS).fill(0);
   private readonly gemMaterial: ShaderMaterial;
   private readonly gems = new Map<number, Mesh>();
   /** The walls, in the chunks that have any. */
@@ -357,7 +362,7 @@ export class FloorScene {
    */
   private buildWalls(grid: ChunkGrid): ChunkMeshes[] {
     const { art, level } = this;
-    const { maze, map, decor, palette, wallTorches } = level;
+    const { maze, map, decor, palette, wallTorches, secrets } = level;
     const directions = this.pool.own(
       dataTexture(
         buildTorchDirections(level.torchLight, wallTorches),
@@ -377,7 +382,10 @@ export class FloorScene {
     const mortarMaterial = this.lit(WALL_VERTEX, WALL_FRAGMENT, wallUniforms, {
       MORTAR: '',
     });
-    const brickMaterial = this.lit(BRICK_VERTEX, WALL_FRAGMENT, wallUniforms);
+    const brickMaterial = this.lit(BRICK_VERTEX, WALL_FRAGMENT, {
+      ...wallUniforms,
+      uSecretShown: { value: this.secretShown },
+    });
     // The bricks and stones around openings.
     const stoneMaterial = this.lit(BRICK_VERTEX, WALL_FRAGMENT, wallUniforms, {
       WHOLE: '',
@@ -400,7 +408,7 @@ export class FloorScene {
     cobwebMaterial.depthWrite = false;
     cobwebMaterial.side = DoubleSide;
 
-    const work = layBricks(maze, map, decor);
+    const work = layBricks(maze, map, decor, secrets);
     const chunks: ChunkMeshes[] = [];
     for (let chunk = 0; chunk < grid.columns * grid.rows; chunk++) {
       const { x, z } = chunkCenter(grid, chunk);
@@ -595,6 +603,24 @@ export class FloorScene {
   isShaft(cell: number): boolean {
     const { maze } = this.level;
     return isShaft(maze, cell % maze.width, Math.floor(cell / maze.width));
+  }
+
+  /**
+   * Moves the panel of each secret door toward sunk or flush, by whether
+   * the door `shows`; `seconds` is the time since the frame before.
+   */
+  syncSecrets(shows: readonly boolean[], seconds: number): void {
+    const step = seconds / SECRET_DOOR_SECONDS;
+    shows.forEach((show, index) => {
+      // Slot 0 is for the bricks of no door, and stays at nothing.
+      const slot = index + 1;
+      if (slot < SECRET_SLOTS) {
+        const from = this.secretShown[slot];
+        this.secretShown[slot] = show
+          ? Math.min(1, from + step)
+          : Math.max(0, from - step);
+      }
+    });
   }
 
   /** Adds and removes gem meshes to match the frame, and animates them. */

@@ -1,3 +1,4 @@
+import type { SecretDoor } from './secretdoors';
 import { buildMossLight, type Decor } from './decor';
 import { buildExitLight } from './exitlight';
 import type { GameState } from './game';
@@ -14,6 +15,8 @@ export interface Level {
   readonly map: TileMap;
   readonly decor: Decor;
   readonly wallTorches: readonly WallTorch[];
+  /** Walls that can be walked through; which have been is part of play. */
+  readonly secrets: readonly SecretDoor[];
   readonly palette: Palette;
   /** Light from the exit portal, on the floor that has it. */
   readonly exitLight: LightMap | null;
@@ -28,13 +31,14 @@ export interface Level {
 
 /** The floors of a game as the view shows them, from the top down. */
 export function buildLevels(state: GameState, palette: Palette): Level[] {
-  return state.floors.map(({ maze, decor, wallTorches, gems }) => {
+  return state.floors.map(({ maze, decor, wallTorches, gems, secrets }) => {
     const map = buildTileMap(maze, decor.grilles, decor.doors);
     return {
       maze,
       map,
       decor,
       wallTorches,
+      secrets,
       palette,
       exitLight: isPlaced(maze.exit) ? buildExitLight(maze, map) : null,
       torchLight: buildTorchLight(map, wallTorches),

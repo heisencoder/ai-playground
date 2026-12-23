@@ -39,6 +39,8 @@ export interface Frame {
     readonly gems: ReadonlySet<number>;
     readonly visited: Uint8Array;
   }[];
+  /** For each floor, whether each of its secret doors shows. */
+  readonly secretsShown: readonly (readonly boolean[])[];
   /** How far the player's torch reaches, in cells (may be fractional). */
   readonly torchRange: number;
   /** Seconds since the view started; drives flicker and animation. */
@@ -78,6 +80,8 @@ export class MazeView {
   private floors: FloorScene[] = [];
   /** The stairways, drawn in the coordinates of the lowest floor. */
   private stairScene = new Scene();
+  /** The time of the frame before, for what moves at a steady rate. */
+  private lastTime = 0;
   private stairs: readonly Stairway[] = [];
   private readonly stairResources = new ResourcePool();
 
@@ -131,6 +135,8 @@ export class MazeView {
     const { camera: pose, time, arrival } = frame;
     const player = cameraFocus(pose);
     const torch = torchLightFor(frame.torchRange);
+    const elapsed = Math.max(0, time - this.lastTime);
+    this.lastTime = time;
     this.art.time.value = time;
     this.art.torchSway.value.set(...torchSway(time, PLAYER_SWAY_PHASE));
     this.art.flameSway.value.set(...torchSway(time, FLAME_SWAY_PHASE));
@@ -188,6 +194,7 @@ export class MazeView {
           : null;
       floor.syncVisited(frame.floors[index].visited, arriving);
       floor.syncGems(frame.floors[index].gems, time);
+      floor.syncSecrets(frame.secretsShown[index] ?? [], elapsed);
       this.renderer.render(floor.scene, this.camera);
       if (index === this.floors.length - 1) {
         this.renderer.render(this.stairScene, this.camera);
