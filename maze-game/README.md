@@ -91,8 +91,8 @@ Features:
   Some are spread along that way, where the gem or its glow can be seen from
   it, as evenly as the dead ends allow. The others are spread over the rest
   of the maze, so that about as many are in view along a wrong way as along
-  the way out. On 20×20 with two floors there are about 84, in most of the
-  dead ends; from 30×30 on about 160. A gem casts a blue light that fills its
+  the way out. Nearly every dead end off that way has a gem, up
+  to 250 on a board: about 97 on 20×20 with two floors, and 250 on 40×40. A gem casts a blue light that fills its
   own cell and spills into the cells next to it, until it is picked up.
 - A torch that dims. It starts by lighting five cells ahead and loses range
   with time and with every step into a cell you have not visited. Turns, and
@@ -100,8 +100,8 @@ Features:
   adds three cells of range, up to ten. At the minimum the torch is dim and
   lights only the cell you stand in, including the wall straight ahead. The
   rates follow from the gems and the size of the board: a player who explores
-  at one step a second has about five cells of range on average, and on 20×20
-  with two floors is nearly in the dark for about a tenth of the time. Fewer
+  at one step a second has about five cells of range on average, and from
+  20×20 on is nearly in the dark for about a tenth to a sixth of the time. Fewer
   wrong turns or a quicker pace make it brighter. The HUD shows the
   current range.
 - Torches mounted on the walls by a stem, with a flickering flame, mostly

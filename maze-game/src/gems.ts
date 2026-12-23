@@ -6,35 +6,31 @@ import { endsInView, type NearbyEnd } from './wayout';
 
 /** Gems for each cell of a passage, on all but the largest boards. */
 const GEMS_PER_CELL = 0.175;
-/** From this many gems on, they are spread thinner the larger the board. */
+/** Past this many gems, those along the way out get sparser with the board. */
 const FULL_GEMS = 84;
 /**
- * Boards with more cells than this get more gems off the way out, up to
- * `LARGE_BOARD_FACTOR` times as many. Spread thin, most gems there are too
- * deep in side passages to be seen in passing, unlike those along the way
- * out, which are chosen to be in view.
+ * The most gems on a board. Only the very largest have dead ends enough for
+ * more; on the others nearly every dead end off the way out has a gem.
  */
-const LARGE_BOARD_CELLS = 800;
-const LARGE_BOARD_FACTOR = 2;
+const MAX_GEMS = 250;
 
 /**
- * How many gems belong along passages of a number of cells, on a board of
- * `boardCells`. The passages do not always have dead ends enough for them.
+ * How many gems belong in view of a way out of a number of cells, on a board
+ * of `boardCells`. It may not have dead ends enough for them.
  */
 export function gemsAlong(cells: number, boardCells: number): number {
   return Math.ceil(cells * Math.min(GEMS_PER_CELL, FULL_GEMS / boardCells));
 }
 
 /**
- * How many gems belong in the rest of a maze, off the way out, so that about
- * as many are in view along a wrong way as along the right one.
+ * How many gems belong in the rest of the maze, which is a number of cells,
+ * when there are `placed` along the way out already. For each cell that is
+ * more than along the way out, whose gems are chosen to be in view: many of
+ * these are too deep in side passages for that. With this many, about as
+ * many are in view along a wrong way as along the right one.
  */
-export function gemsElsewhere(cells: number, boardCells: number): number {
-  const factor = Math.min(
-    LARGE_BOARD_FACTOR,
-    Math.max(1, boardCells / LARGE_BOARD_CELLS),
-  );
-  return Math.ceil(gemsAlong(cells, boardCells) * factor);
+export function gemsElsewhere(cells: number, placed: number): number {
+  return Math.min(Math.ceil(cells * GEMS_PER_CELL), MAX_GEMS - placed);
 }
 
 /**
@@ -127,7 +123,7 @@ export function placeGems(
     walks,
     shuffle(rng, ends),
     nearRoute,
-    gemsElsewhere(walks.count - route.length, walks.count),
+    gemsElsewhere(walks.count - route.length, nearRoute.length),
   );
   const gems = mazes.map(() => new Set<number>());
   for (const place of [...nearRoute, ...others]) {

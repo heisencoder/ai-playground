@@ -128,12 +128,12 @@ describe.each(BOARDS)('placeGems on %i cells a side, %i floors', (size, n) => {
     }
   });
 
-  it('has as many gems for each cell off the way out, if it can', () => {
+  it('fills the dead ends off the way out, up to the most for a board', () => {
     for (const one of boards) {
       const { walks, route } = one;
       const room = walks.deadEnds().filter((end) => !route.includes(end));
-      const needed = gemsElsewhere(walks.count - route.length, walks.count);
       const inView = gemsInView(one).length;
+      const needed = gemsElsewhere(walks.count - route.length, 0);
       expect(gemPlaces(one).length).toBeGreaterThanOrEqual(
         Math.min(room.length, needed),
       );
@@ -224,10 +224,9 @@ describe('gems in view of a wrong way', () => {
 });
 
 describe('gemsElsewhere', () => {
-  it('adds more off the way out on large boards only', () => {
-    expect(gemsElsewhere(700, 800)).toBe(gemsAlong(700, 800));
-    expect(gemsElsewhere(1700, 1800)).toBe(2 * gemsAlong(1700, 1800));
-    expect(gemsElsewhere(3000, 3200)).toBe(2 * gemsAlong(3000, 3200));
+  it('grows with the maze, up to a most for the board', () => {
+    expect(gemsElsewhere(100, 5)).toBe(18);
+    expect(gemsElsewhere(3000, 10)).toBe(240);
   });
 });
 

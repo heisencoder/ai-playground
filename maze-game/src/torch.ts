@@ -14,12 +14,12 @@ export const TORCH_GEM_BOOST = 3;
  *
  * Measured on a player who explores at random at that pace, walking out of
  * each dead end again, until the exit is found: with these values the torch
- * lights about five cells on average on every size of board. On 20x20 with
- * two floors it is below one cell for about a tenth of the time. A larger
+ * lights about five cells on average on every size of board. From 20x20 on
+ * it is below one cell for about a tenth to a sixth of the time. A larger
  * `TORCH_GEM_BOOST` makes the torch swing more between bright and dark; a
  * larger `STEPS_PER_CELL` makes it brighter.
  */
-const STEPS_PER_CELL = 1.85;
+const STEPS_PER_CELL = 1.9;
 export const SECONDS_PER_STEP = 1;
 /** Share of the loss of a step into a new cell that is for the new cell. */
 const NEW_CELL_SHARE = 1 / 7;
