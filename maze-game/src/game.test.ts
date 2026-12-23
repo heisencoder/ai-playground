@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   burnTorch,
   createGame,
+  defaultMaxPath,
   gemCountFor,
   gemsCollected,
+  maxPathFor,
   step,
   type GameState,
 } from './game';
@@ -302,5 +304,22 @@ describe('torch', () => {
     const final = state.torch;
     burnTorch(state, 100);
     expect(state.torch).toBe(final);
+  });
+});
+
+describe('the longest passage', () => {
+  it('is twice the square root of the size, unless one is asked for', () => {
+    const config = { width: 40, height: 40, seed: 'x' };
+    expect(defaultMaxPath(40)).toBe(13);
+    expect(defaultMaxPath(10)).toBe(6);
+    expect(maxPathFor(config)).toBe(13);
+    expect(maxPathFor({ ...config, maxPath: 99 })).toBe(99);
+  });
+
+  it('changes the maze of a seed', () => {
+    const walls = (maxPath: number): Uint8Array =>
+      createGame({ width: 12, height: 12, seed: 'p', maxPath }).floors[0].maze
+        .walls;
+    expect(walls(2)).not.toEqual(walls(200));
   });
 });

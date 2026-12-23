@@ -43,7 +43,7 @@ export function parseFloors(raw: string | null | undefined): number {
 
 /**
  * Parses the longest a passage may grow before the maze branches; null
- * when none is given, which leaves it at the size of the board.
+ * when none is given, which leaves it to the game (see defaultMaxPath).
  */
 export function parseMaxPath(raw: string | null | undefined): number | null {
   if (raw === null || raw === undefined || raw.trim() === '') {
@@ -60,7 +60,7 @@ export interface QueryConfig {
   readonly size: number;
   readonly seed: string | null;
   readonly floors: number;
-  /** Longest passage before the maze branches; null for the board's size. */
+  /** Longest passage before the maze branches; null for the default. */
   readonly maxPath: number | null;
 }
 
@@ -85,7 +85,7 @@ export function buildQuery(
   if (floors !== DEFAULT_FLOORS) {
     params.set('floors', String(floors));
   }
-  if (maxPath !== null && maxPath !== size) {
+  if (maxPath !== null) {
     params.set('path', String(maxPath));
   }
   return `?${params.toString()}`;

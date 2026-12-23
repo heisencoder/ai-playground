@@ -19,7 +19,7 @@ import {
   createGame,
   floorCountFor,
   floorOf,
-  maxPathFor,
+  defaultMaxPath,
   step,
   type Action,
   type GameState,
@@ -117,7 +117,7 @@ class App {
       height: query.size,
       seed: query.seed ?? randomSeed(),
       floors: query.floors,
-      maxPath: query.maxPath ?? query.size,
+      maxPath: query.maxPath ?? undefined,
     });
     this.showMaxPath();
     this.palette = this.paletteFor(this.state);
@@ -150,14 +150,14 @@ class App {
     return floorCountFor(this.state.config);
   }
 
-  /** Shows the longest passage in the menu: blank when it is the board's size. */
+  /** Shows the longest passage in the menu: blank when it is the default. */
   private showMaxPath(): void {
-    const maxPath = maxPathFor(this.state.config);
-    this.pathInput.value =
-      maxPath === this.state.config.width ? '' : String(maxPath);
+    const { maxPath, width } = this.state.config;
+    this.pathInput.value = maxPath === undefined ? '' : String(maxPath);
+    this.pathInput.placeholder = String(defaultMaxPath(width));
   }
 
-  /** `maxPath` is the longest passage; null leaves it at the board's size. */
+  /** `maxPath` is the longest passage; null leaves it at the default. */
   private newGame(
     size: number,
     seed: string,
@@ -169,7 +169,7 @@ class App {
       height: size,
       seed,
       floors,
-      maxPath: maxPath ?? size,
+      maxPath: maxPath ?? undefined,
     });
     this.palette = this.paletteFor(this.state);
     this.showLevel();
@@ -238,7 +238,7 @@ class App {
         this.state.config.width,
         this.state.config.seed,
         this.state.config.floors ?? 1,
-        maxPathFor(this.state.config),
+        this.state.config.maxPath ?? null,
       );
     });
     this.minimap.addEventListener('click', () => {
@@ -342,13 +342,11 @@ class App {
 
   private nextLevel(): void {
     const size = Math.min(MAX_SIZE, this.state.config.width + 1);
-    // A passage limit that was left at the board's size grows with it.
-    const maxPath = maxPathFor(this.state.config);
     this.newGame(
       size,
       randomSeed(),
       this.state.config.floors ?? 1,
-      maxPath === this.state.config.width ? null : maxPath,
+      this.state.config.maxPath ?? null,
     );
   }
 

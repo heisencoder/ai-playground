@@ -75,8 +75,7 @@ describe('query string', () => {
     });
     expect(readQuery(buildQuery(8, 'x', 1)).floors).toBe(1);
     expect(readQuery(buildQuery(8, 'x', 2, 5)).maxPath).toBe(5);
-    // A limit of the board's own size is the default, and is left out.
-    expect(buildQuery(8, 'x', 2, 8)).toBe(buildQuery(8, 'x'));
+    expect(buildQuery(8, 'x', 2, null)).toBe(buildQuery(8, 'x'));
   });
 
   it('trims and limits seeds', () => {

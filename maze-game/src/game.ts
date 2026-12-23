@@ -68,14 +68,26 @@ export interface GameConfig {
   readonly floors?: number;
   /**
    * How many cells a passage may grow before the maze branches off
-   * somewhere else (see generateMaze): the width of the board unless given.
+   * somewhere else (see generateMaze): `defaultMaxPath` unless given.
    */
   readonly maxPath?: number;
 }
 
+/** How many times the square root of a board's size its passages grow. */
+const PATH_PER_ROOT_SIZE = 2;
+
+/**
+ * The longest a passage grows on a board of a size, unless another length
+ * is asked for. It grows more slowly than the board, so that a large maze
+ * branches more often for its size than a small one.
+ */
+export function defaultMaxPath(size: number): number {
+  return Math.max(1, Math.round(PATH_PER_ROOT_SIZE * Math.sqrt(size)));
+}
+
 /** The longest a passage of a game's maze grows before it branches. */
 export function maxPathFor(config: GameConfig): number {
-  return config.maxPath ?? config.width;
+  return config.maxPath ?? defaultMaxPath(config.width);
 }
 
 /** One floor of the maze, and what the player has done and seen on it. */
