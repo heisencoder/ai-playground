@@ -284,7 +284,10 @@ export function createGameFromFloors(
     totalGems,
     history: [pose],
     torch: TORCH_START,
-    torchRates: torchRatesFor(maze.width * maze.height * floors.length),
+    torchRates: torchRatesFor(
+      maze.width * maze.height * floors.length,
+      totalGems,
+    ),
   };
   look(state);
   return state;

@@ -1,27 +1,20 @@
 import { floorAfterMove, type Stairway } from './floors';
 import { isPlaced, type Maze } from './maze';
 import { randomInt, shuffle, type Rng } from './rng';
-import { TORCH_GEM_BOOST, torchRatesFor, type TorchRates } from './torch';
 import { Walks } from './walks';
 import { endsInView, type NearbyEnd } from './wayout';
 
-/** The steady pace that the gems are meant for. */
-export const SECONDS_PER_STEP = 1;
-/**
- * How many steps a player takes for each new cell of a passage, with the
- * torch as bright at the end of it as at the start. Walking down a dead end
- * and back takes two, so that one costs no light at a steady pace.
- */
-export const STEPS_PER_CELL = 3;
+/** Gems for each cell of a passage, on all but the largest boards. */
+const GEMS_PER_CELL = 0.175;
+/** About the most gems on a board, however large. */
+const MAX_GEMS = 84;
 
 /**
- * How many gems belong along passages of a number of cells: enough to make
- * up for what the torch loses there. The passages of a maze do not always
- * have dead ends enough for them.
+ * How many gems belong along passages of a number of cells, on a board of
+ * `boardCells`. The passages do not always have dead ends enough for them.
  */
-export function gemsAlong(cells: number, rates: TorchRates): number {
-  const loss = rates.perSecond * SECONDS_PER_STEP + rates.perNewCell;
-  return Math.ceil((cells * STEPS_PER_CELL * loss) / TORCH_GEM_BOOST);
+export function gemsAlong(cells: number, boardCells: number): number {
+  return Math.ceil(cells * Math.min(GEMS_PER_CELL, MAX_GEMS / boardCells));
 }
 
 /**
@@ -104,18 +97,17 @@ export function placeGems(
   const route = walks.route(start, placeOf('exit'));
   const onRoute = new Set(route);
   const ends = walks.deadEnds().filter((place) => !onRoute.has(place));
-  const rates = torchRatesFor(walks.count);
   const nearRoute = placeRouteGems(
     endsInView(parents, route, ends),
     route.length,
     rng,
-    gemsAlong(route.length - 1, rates),
+    gemsAlong(route.length - 1, walks.count),
   );
   const others = placeOtherGems(
     walks,
     shuffle(rng, ends),
     nearRoute,
-    gemsAlong(walks.count - route.length, rates),
+    gemsAlong(walks.count - route.length, walks.count),
   );
   const gems = mazes.map(() => new Set<number>());
   for (const place of [...nearRoute, ...others]) {

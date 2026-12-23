@@ -4,23 +4,25 @@ export const TORCH_START = 5;
 export const TORCH_MIN = 0;
 export const TORCH_MAX = 10;
 /** Range gained by picking up a gem. */
-export const TORCH_GEM_BOOST = 1;
-
-/** Cells of a board for each gem that the dimming is matched to. */
-const CELLS_PER_MATCHED_GEM = 12;
-/** The most gems it is matched to: the torch dims more slowly beyond that. */
-const MAX_MATCHED_GEMS = 40;
+export const TORCH_GEM_BOOST = 3;
 
 /**
- * Dimming costs, as multiples of a board's "light per cell": the range that
- * one gem for every `CELLS_PER_MATCHED_GEM` cells would add, spread over
- * all cells. The larger the board, the longer its routes are and the more
- * slowly the torch dims, from the size on where `MAX_MATCHED_GEMS` counts.
+ * How fast the torch dims follows from the gems on the board: all the range
+ * they add is lost again over `STEPS_PER_CELL` steps for each cell of it,
+ * at a steady pace of `SECONDS_PER_STEP`. A player who takes fewer steps or
+ * less time gains range, and one who takes more loses it.
  *
- * How many gems a board really has follows from these costs: see gems.ts.
+ * Measured on a player who explores at random at that pace, walking out of
+ * each dead end again, until the exit is found: with these values the torch
+ * lights about five cells on average on every size of board. On 20x20 with
+ * two floors it is below one cell for about a tenth of the time. A larger
+ * `TORCH_GEM_BOOST` makes the torch swing more between bright and dark; a
+ * larger `STEPS_PER_CELL` makes it brighter.
  */
-const COST_PER_NEW_CELL = 0.1;
-const COST_PER_SECOND = 0.6;
+const STEPS_PER_CELL = 1.85;
+export const SECONDS_PER_STEP = 1;
+/** Share of the loss of a step into a new cell that is for the new cell. */
+const NEW_CELL_SHARE = 1 / 7;
 
 /** How fast the torch dims on one board. */
 export interface TorchRates {
@@ -33,16 +35,12 @@ export interface TorchRates {
   readonly perNewCell: number;
 }
 
-/** Dimming rates for a board with the given number of cells, on all floors. */
-export function torchRatesFor(cells: number): TorchRates {
-  const matchedGems = Math.min(
-    MAX_MATCHED_GEMS,
-    Math.max(1, Math.round(cells / CELLS_PER_MATCHED_GEM)),
-  );
-  const lightPerCell = (matchedGems * TORCH_GEM_BOOST) / cells;
+/** Dimming rates for a board with some cells and gems, on all floors. */
+export function torchRatesFor(cells: number, gems: number): TorchRates {
+  const lossPerStep = (gems * TORCH_GEM_BOOST) / (cells * STEPS_PER_CELL);
   return {
-    perSecond: lightPerCell * COST_PER_SECOND,
-    perNewCell: lightPerCell * COST_PER_NEW_CELL,
+    perSecond: (lossPerStep * (1 - NEW_CELL_SHARE)) / SECONDS_PER_STEP,
+    perNewCell: lossPerStep * NEW_CELL_SHARE,
   };
 }
 

@@ -27,7 +27,7 @@ import {
 import { emptyDecor } from './decor';
 import type { SecretDoor } from './secretdoors';
 import { buildMaze, type Opening, createGameFromMaze } from './testing';
-import { TORCH_MAX, TORCH_MIN, TORCH_START } from './torch';
+import { TORCH_GEM_BOOST, TORCH_MAX, TORCH_MIN, TORCH_START } from './torch';
 
 const CONFIG = { width: 10, height: 10, seed: 'test' };
 
@@ -263,11 +263,11 @@ describe('torch', () => {
     expect(state.torch).toBe(TORCH_MIN);
   });
 
-  it('brightens by one cell for a gem', () => {
+  it('brightens for a gem', () => {
     const state = corridor(LENGTH - 2);
     step(state, 'forward');
     expect(state.torch).toBeCloseTo(
-      TORCH_START - state.torchRates.perNewCell + 1,
+      TORCH_START - state.torchRates.perNewCell + TORCH_GEM_BOOST,
     );
   });
 

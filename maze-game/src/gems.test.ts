@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { generateMaze } from './carve';
 import { floorAfterMove, generateBuilding, type Stairway } from './floors';
-import { gemsAlong, placeGems, SECONDS_PER_STEP } from './gems';
+import { gemsAlong, placeGems } from './gems';
 import { isPlaced, type Maze } from './maze';
-import { createRng } from './rng';
+import { createRng, randomInt, type Rng } from './rng';
 import {
   clampTorch,
+  SECONDS_PER_STEP,
   TORCH_GEM_BOOST,
   TORCH_START,
   torchRatesFor,
@@ -60,33 +61,35 @@ function gemPlaces({ gems, walks }: Pick<Board, 'gems' | 'walks'>): number[] {
 }
 
 /**
- * The torch of a player who explores depth first until every cell has been
- * walked, back out of each dead end, at a steady pace: the lowest it gets.
+ * How far the torch lights, step by step, for a player who explores depth
+ * first at a steady pace, turning at random, until the exit is found.
  */
-function dimmestExploring({ gems, walks, route }: Board): number {
-  const { perSecond, perNewCell } = torchRatesFor(walks.count);
-  const left = new Set(gemPlaces({ gems, walks }));
+function torchWhileExploring(one: Board, rng: Rng): number[] {
+  const { walks, route } = one;
+  const left = new Set(gemPlaces(one));
+  const { perSecond, perNewCell } = torchRatesFor(walks.count, left.size);
+  const exit = route[route.length - 1];
   const visited = new Set([route[0]]);
   const trail = [route[0]];
+  const ranges: number[] = [];
   let torch = TORCH_START;
-  let dimmest = torch;
-  while (trail.length > 0) {
-    const next = walks
+  while (trail[trail.length - 1] !== exit) {
+    const nexts = walks
       .nextTo(trail[trail.length - 1])
-      .find((place) => !visited.has(place));
-    torch -= perSecond * SECONDS_PER_STEP;
-    if (next === undefined) {
+      .filter((place) => !visited.has(place));
+    torch = clampTorch(torch - perSecond * SECONDS_PER_STEP);
+    if (nexts.length === 0) {
       trail.pop();
     } else {
-      torch -= perNewCell;
+      const next = nexts[randomInt(rng, nexts.length)];
       trail.push(next);
       visited.add(next);
-      torch += left.delete(next) ? TORCH_GEM_BOOST : 0;
+      torch = clampTorch(torch - perNewCell);
+      torch = clampTorch(torch + (left.delete(next) ? TORCH_GEM_BOOST : 0));
     }
-    torch = clampTorch(torch);
-    dimmest = Math.min(dimmest, torch);
+    ranges.push(torch);
   }
-  return dimmest;
+  return ranges;
 }
 
 /** The gems in view from the way out, and where the ways to them leave it. */
@@ -118,7 +121,7 @@ describe.each(BOARDS)('placeGems on %i cells a side, %i floors', (size, n) => {
         route,
         walks.deadEnds(),
       ).length;
-      const needed = gemsAlong(route.length - 1, torchRatesFor(walks.count));
+      const needed = gemsAlong(route.length - 1, walks.count);
       expect(gemsInView(one).length).toBeGreaterThanOrEqual(
         Math.min(possible, needed),
       );
@@ -128,9 +131,8 @@ describe.each(BOARDS)('placeGems on %i cells a side, %i floors', (size, n) => {
   it('has as many gems for each cell off the way out, if it can', () => {
     for (const one of boards) {
       const { walks, route } = one;
-      const rates = torchRatesFor(walks.count);
       const room = walks.deadEnds().filter((end) => !route.includes(end));
-      const needed = gemsAlong(walks.count - route.length, rates);
+      const needed = gemsAlong(walks.count - route.length, walks.count);
       const inView = gemsInView(one).length;
       expect(gemPlaces(one).length).toBeGreaterThanOrEqual(
         Math.min(room.length, needed),
@@ -139,17 +141,14 @@ describe.each(BOARDS)('placeGems on %i cells a side, %i floors', (size, n) => {
     }
   });
 
-  it('keeps a player who explores every dead end out of the dark', () => {
-    for (const one of boards) {
-      expect(dimmestExploring(one)).toBeGreaterThan(1);
-    }
-  });
-
   it('nearly always keeps the torch bright on the way out', () => {
     let bright = 0;
     for (const one of boards) {
       const { walks, route } = one;
-      const { perSecond, perNewCell } = torchRatesFor(walks.count);
+      const { perSecond, perNewCell } = torchRatesFor(
+        walks.count,
+        gemPlaces(one).length,
+      );
       const stepsTo = walks.from(route[0]);
       const inView = gemsInView(one);
       let torch = TORCH_START;
@@ -172,12 +171,28 @@ describe.each(BOARDS)('placeGems on %i cells a side, %i floors', (size, n) => {
   });
 });
 
+describe('the torch of a player who explores', () => {
+  it('is about half bright on average, and nearly out now and then', () => {
+    const ranges = Array.from({ length: 30 }, (_, index) => {
+      const one = board(20, 2, `explore${index}`);
+      return Array.from({ length: 4 }, (__, run) =>
+        torchWhileExploring(one, createRng(`${index}:${run}`)),
+      );
+    }).flat(2);
+    const average = ranges.reduce((sum, range) => sum + range, 0);
+    expect(average / ranges.length).toBeGreaterThan(4);
+    expect(average / ranges.length).toBeLessThan(6);
+    const dark = ranges.filter((range) => range < 1).length / ranges.length;
+    expect(dark).toBeGreaterThan(0.05);
+    expect(dark).toBeLessThan(0.2);
+  });
+});
+
 describe('gemsAlong', () => {
-  it('makes up for the light lost at a steady pace', () => {
-    const rates = torchRatesFor(800);
-    const loss = rates.perSecond * SECONDS_PER_STEP + rates.perNewCell;
-    const gems = gemsAlong(100, rates);
-    expect(gems * TORCH_GEM_BOOST).toBeGreaterThanOrEqual(200 * loss);
-    expect(gemsAlong(0, rates)).toBe(0);
+  it('grows with the passages, and less on the largest boards', () => {
+    expect(gemsAlong(0, 200)).toBe(0);
+    expect(gemsAlong(100, 200)).toBe(18);
+    expect(gemsAlong(200, 200)).toBe(35);
+    expect(gemsAlong(3200, 3200)).toBe(84);
   });
 });
