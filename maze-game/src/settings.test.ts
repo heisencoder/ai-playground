@@ -4,9 +4,11 @@ import {
   DEFAULT_SIZE,
   formatTime,
   loadBest,
+  MAX_PATH,
   MAX_SIZE,
   MIN_SIZE,
   parseFloors,
+  parseMaxPath,
   parseSeed,
   parseSize,
   readQuery,
@@ -52,9 +54,16 @@ describe('query string', () => {
       size: 12,
       seed: 'hello',
       floors: 2,
+      maxPath: null,
     });
-    expect(readQuery('')).toEqual({ size: 10, seed: null, floors: 2 });
+    expect(readQuery('')).toEqual({
+      size: 10,
+      seed: null,
+      floors: 2,
+      maxPath: null,
+    });
     expect(readQuery('?floors=1').floors).toBe(1);
+    expect(readQuery('?path=6').maxPath).toBe(6);
   });
 
   it('round-trips through buildQuery', () => {
@@ -62,8 +71,12 @@ describe('query string', () => {
       size: 8,
       seed: 'a b&c',
       floors: 2,
+      maxPath: null,
     });
     expect(readQuery(buildQuery(8, 'x', 1)).floors).toBe(1);
+    expect(readQuery(buildQuery(8, 'x', 2, 5)).maxPath).toBe(5);
+    // A limit of the board's own size is the default, and is left out.
+    expect(buildQuery(8, 'x', 2, 8)).toBe(buildQuery(8, 'x'));
   });
 
   it('trims and limits seeds', () => {
@@ -108,6 +121,22 @@ describe('formatTime', () => {
     expect(formatTime(1234)).toBe('0:01.2');
     expect(formatTime(61_950)).toBe('1:01.9');
     expect(formatTime(-5)).toBe('0:00.0');
+  });
+});
+
+describe('parseMaxPath', () => {
+  it('is nothing unless a number is given', () => {
+    expect(parseMaxPath(null)).toBeNull();
+    expect(parseMaxPath('  ')).toBeNull();
+    expect(parseMaxPath('long')).toBeNull();
+  });
+
+  it('rounds, and keeps to at least one cell and at most every cell', () => {
+    expect(parseMaxPath('12')).toBe(12);
+    expect(parseMaxPath('7.6')).toBe(8);
+    expect(parseMaxPath('0')).toBe(1);
+    expect(parseMaxPath('-3')).toBe(1);
+    expect(parseMaxPath('1e9')).toBe(MAX_PATH);
   });
 });
 

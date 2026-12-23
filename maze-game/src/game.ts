@@ -66,6 +66,16 @@ export interface GameConfig {
   readonly seed: string;
   /** How many floors the maze has: 1 unless given. */
   readonly floors?: number;
+  /**
+   * How many cells a passage may grow before the maze branches off
+   * somewhere else (see generateMaze): the width of the board unless given.
+   */
+  readonly maxPath?: number;
+}
+
+/** The longest a passage of a game's maze grows before it branches. */
+export function maxPathFor(config: GameConfig): number {
+  return config.maxPath ?? config.width;
 }
 
 /** One floor of the maze, and what the player has done and seen on it. */
@@ -312,6 +322,7 @@ export function createGame(config: GameConfig): GameState {
         config.width,
         config.height,
         createRng(`${config.seed}:${size}`),
+        maxPathFor(config),
       ),
     ];
   } else {
@@ -319,6 +330,7 @@ export function createGame(config: GameConfig): GameState {
       config.width,
       config.height,
       createRng(`${config.seed}:${size}:floors`),
+      maxPathFor(config),
     );
     mazes = building.floors;
     stairs = building.stairs;

@@ -55,6 +55,41 @@ describe('generateMaze', () => {
     }
   });
 
+  it.each([1, 3, 10, 400])(
+    'is still a perfect maze with passages of at most %i cells',
+    (maxPath) => {
+      const maze = generateMaze(20, 20, createRng('branchy'), maxPath);
+      expect(countOpenEdges(maze)).toBe(20 * 20 - 1);
+      for (let y = 0; y < 20; y++) {
+        for (let x = 0; x < 20; x++) {
+          expect(
+            shortestPathLength(maze, maze.start, { x, y }),
+          ).toBeGreaterThanOrEqual(0);
+        }
+      }
+    },
+  );
+
+  it('branches more often the shorter its passages may be', () => {
+    const deadEndsWith = (maxPath: number): number => {
+      let count = 0;
+      for (let seed = 0; seed < 5; seed++) {
+        const rng = createRng(`ends${seed}`);
+        count += deadEnds(generateMaze(30, 30, rng, maxPath)).length;
+      }
+      return count;
+    };
+    const [unlimited, medium, short] = [Infinity, 5, 1].map(deadEndsWith);
+    expect(medium).toBeGreaterThan(unlimited * 1.15);
+    expect(short).toBeGreaterThan(medium * 1.5);
+  });
+
+  it('is not changed by a limit that no passage reaches', () => {
+    const plain = generateMaze(12, 12, createRng('same'));
+    const limited = generateMaze(12, 12, createRng('same'), 12 * 12);
+    expect(limited.walls).toEqual(plain.walls);
+  });
+
   it('keeps walls consistent between neighbors and closes the border', () => {
     const maze = generateMaze(12, 9, createRng('walls'));
     for (let y = 0; y < maze.height; y++) {

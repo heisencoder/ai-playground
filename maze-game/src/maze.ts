@@ -108,10 +108,34 @@ export function isExitMove(
 }
 
 /**
- * Generates a perfect maze (exactly one path between any two cells) using an
- * iterative depth-first backtracker.
+ * Where a maze is carved on from, among the `count` cells that may still
+ * have a way out of them, in the order they were reached. That is the one
+ * reached last, as in a depth-first backtracker, until `run` cells have
+ * been carved one after the other: then the passage has reached
+ * `maxPath`, and one of the cells is picked at random to branch from.
  */
-export function generateMaze(width: number, height: number, rng: Rng): Maze {
+export function carveFrom(
+  count: number,
+  run: number,
+  maxPath: number,
+  rng: Rng,
+): number {
+  return run >= maxPath ? randomInt(rng, count) : count - 1;
+}
+
+/**
+ * Generates a perfect maze (exactly one path between any two cells) using an
+ * iterative depth-first backtracker. A passage that has grown `maxPath`
+ * cells without a dead end is left where it is, and carving goes on from
+ * a cell picked at random among those already reached: the smaller
+ * `maxPath`, the shorter the passages and the more often they branch.
+ */
+export function generateMaze(
+  width: number,
+  height: number,
+  rng: Rng,
+  maxPath = Infinity,
+): Maze {
   if (
     !Number.isInteger(width) ||
     !Number.isInteger(height) ||
@@ -123,11 +147,16 @@ export function generateMaze(width: number, height: number, rng: Rng): Maze {
   const walls = new Uint8Array(width * height).fill(ALL_WALLS);
   const visited = new Uint8Array(width * height);
   const first = randomInt(rng, width * height);
-  const stack: number[] = [first];
+  const active: number[] = [first];
   visited[first] = 1;
+  let run = 0;
 
-  while (stack.length > 0) {
-    const current = stack[stack.length - 1];
+  while (active.length > 0) {
+    const at = carveFrom(active.length, run, maxPath, rng);
+    if (at !== active.length - 1) {
+      run = 0;
+    }
+    const current = active[at];
     const x = current % width;
     const y = Math.floor(current / width);
     let carved = false;
@@ -144,12 +173,14 @@ export function generateMaze(width: number, height: number, rng: Rng): Maze {
       walls[current] &= ~(1 << dir);
       walls[next] &= ~(1 << opposite(dir));
       visited[next] = 1;
-      stack.push(next);
+      active.push(next);
+      run++;
       carved = true;
       break;
     }
     if (!carved) {
-      stack.pop();
+      active.splice(at, 1);
+      run = 0;
     }
   }
 

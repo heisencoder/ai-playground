@@ -47,6 +47,10 @@ Features:
   and grainy like the wall bricks, and each tile has its own shade. Its walls are solid, and the way in has a doorway on
   both floors: at the foot of the stairs always a tall arch, for headroom. More
   moss grows on the lower floor, about twice as much.
+- Max path length, set in the menu or with `?path=`: how many cells a
+  passage grows before the maze branches off from somewhere else. It is the
+  board size unless set; smaller values give shorter passages with more
+  junctions and dead ends, and a shorter way out.
 - Seeded mazes: the URL is updated to `?size=N&seed=...`, so a maze can be
   shared or replayed. Leave the seed blank for a random one.
 - Gems to collect, placed mostly in dead ends. A gem casts a blue light

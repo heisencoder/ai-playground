@@ -128,33 +128,42 @@ describe('generateBuilding', () => {
     }
   });
 
-  it('is one maze: every cell can be reached, by one route only', () => {
-    for (const size of SIZES) {
-      const building = build(size, `tree${size}`);
-      const reached = distances(building);
-      const cells = size * size - building.stairs.length * STAIR_CELLS;
-      // Each stairway cell is stood on from one floor only.
-      expect(reached.size).toBe(cells * 2 + building.stairs.length * 2);
-      // A tree has one passage fewer than it has places.
-      let passages = 0;
-      building.floors.forEach((maze, floor) => {
-        for (let y = 0; y < size; y++) {
-          for (let x = 0; x < size; x++) {
-            for (const dir of [1, 2] as const) {
-              const open = !hasWall(maze, x, y, dir);
-              // The cells of a stairway are counted on the lower floor.
-              const both =
-                isShaft(maze, x, y) && isShaft(maze, x + DX[dir], y + DY[dir]);
-              if (open && !(both && floor === UPPER)) {
-                passages++;
+  it.each([Infinity, 6, 1])(
+    'is one maze, with passages of at most %d cells: every cell can be reached, by one route only',
+    (maxPath) => {
+      for (const size of SIZES) {
+        const building = generateBuilding(
+          size,
+          size,
+          createRng(`tree${size}`),
+          maxPath,
+        );
+        const reached = distances(building);
+        const cells = size * size - building.stairs.length * STAIR_CELLS;
+        // Each stairway cell is stood on from one floor only.
+        expect(reached.size).toBe(cells * 2 + building.stairs.length * 2);
+        // A tree has one passage fewer than it has places.
+        let passages = 0;
+        building.floors.forEach((maze, floor) => {
+          for (let y = 0; y < size; y++) {
+            for (let x = 0; x < size; x++) {
+              for (const dir of [1, 2] as const) {
+                const open = !hasWall(maze, x, y, dir);
+                // The cells of a stairway are counted on the lower floor.
+                const both =
+                  isShaft(maze, x, y) &&
+                  isShaft(maze, x + DX[dir], y + DY[dir]);
+                if (open && !(both && floor === UPPER)) {
+                  passages++;
+                }
               }
             }
           }
-        }
-      });
-      expect(passages).toBe(reached.size - 1);
-    }
-  });
+        });
+        expect(passages).toBe(reached.size - 1);
+      }
+    },
+  );
 
   it('puts the start and the exit where the way out needs a stairway', () => {
     const startFloors = new Set<number>();

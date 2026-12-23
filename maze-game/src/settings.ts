@@ -3,6 +3,8 @@ export const DEFAULT_SIZE = 10;
 export const MIN_SIZE = 4;
 export const DEFAULT_FLOORS = 2;
 export const MAX_SIZE = 40;
+/** The longest passage that can be asked for: every cell of the largest board. */
+export const MAX_PATH = MAX_SIZE * MAX_SIZE * DEFAULT_FLOORS;
 
 const MAX_SEED_LENGTH = 32;
 const BEST_KEY_PREFIX = 'maze-game:best:';
@@ -39,19 +41,37 @@ export function parseFloors(raw: string | null | undefined): number {
   return (raw ?? '').trim() === '1' ? 1 : DEFAULT_FLOORS;
 }
 
+/**
+ * Parses the longest a passage may grow before the maze branches; null
+ * when none is given, which leaves it at the size of the board.
+ */
+export function parseMaxPath(raw: string | null | undefined): number | null {
+  if (raw === null || raw === undefined || raw.trim() === '') {
+    return null;
+  }
+  const value = Number(raw);
+  if (!Number.isFinite(value)) {
+    return null;
+  }
+  return Math.min(MAX_PATH, Math.max(1, Math.round(value)));
+}
+
 export interface QueryConfig {
   readonly size: number;
   readonly seed: string | null;
   readonly floors: number;
+  /** Longest passage before the maze branches; null for the board's size. */
+  readonly maxPath: number | null;
 }
 
-/** Reads `?size=..&seed=..&floors=..` from a URL query string. */
+/** Reads `?size=..&seed=..&floors=..&path=..` from a URL query string. */
 export function readQuery(search: string): QueryConfig {
   const params = new URLSearchParams(search);
   return {
     size: parseSize(params.get('size')),
     seed: parseSeed(params.get('seed')),
     floors: parseFloors(params.get('floors')),
+    maxPath: parseMaxPath(params.get('path')),
   };
 }
 
@@ -59,10 +79,14 @@ export function buildQuery(
   size: number,
   seed: string,
   floors = DEFAULT_FLOORS,
+  maxPath: number | null = null,
 ): string {
   const params = new URLSearchParams({ size: String(size), seed });
   if (floors !== DEFAULT_FLOORS) {
     params.set('floors', String(floors));
+  }
+  if (maxPath !== null && maxPath !== size) {
+    params.set('path', String(maxPath));
   }
   return `?${params.toString()}`;
 }

@@ -8,6 +8,7 @@ import {
   type Direction,
   type Maze,
   ALL_WALLS,
+  carveFrom,
 } from './maze';
 import { randomInt, shuffle, type Rng } from './rng';
 import { COURSES } from './textures';
@@ -255,12 +256,18 @@ function placeStairs(plan: Plan, count: number, rng: Rng): void {
 }
 
 /**
- * Carves the passages with a depth-first backtracker over both floors. A
- * landing and the landing at the other end of its stairway are always
+ * Carves the passages with a depth-first backtracker over both floors,
+ * branching off wherever a passage reaches `maxPath` (see generateMaze).
+ * A landing and the landing at the other end of its stairway are always
  * reached one right after the other, so every stairway is on the one
  * route to some part of the maze.
  */
-function carve(plan: Plan, walls: readonly Uint8Array[], rng: Rng): void {
+function carve(
+  plan: Plan,
+  walls: readonly Uint8Array[],
+  rng: Rng,
+  maxPath: number,
+): void {
   const cells = plan.width * plan.height;
   const links = landingLinks(plan);
   const visited = new Uint8Array(cells * FLOOR_COUNT);
@@ -270,17 +277,24 @@ function carve(plan: Plan, walls: readonly Uint8Array[], rng: Rng): void {
       open.push(i);
     }
   }
-  const first = open[randomInt(rng, open.length)];
-  const stack = [first];
-  visited[first] = 1;
-  while (stack.length > 0) {
-    const current = stack[stack.length - 1];
-    const link = links.get(current);
+  const active: number[] = [];
+  /** Reaches a cell, and with a landing the one at the stairway's other end. */
+  const reach = (cell: number): void => {
+    visited[cell] = 1;
+    active.push(cell);
+    const link = links.get(cell);
     if (link !== undefined && visited[link] === 0) {
-      visited[link] = 1;
-      stack.push(link);
-      continue;
+      reach(link);
     }
+  };
+  reach(open[randomInt(rng, open.length)]);
+  let run = 0;
+  while (active.length > 0) {
+    const at = carveFrom(active.length, run, maxPath, rng);
+    if (at !== active.length - 1) {
+      run = 0;
+    }
+    const current = active[at];
     let carved = false;
     for (const { next, dir } of shuffle(rng, flatNeighbors(plan, current))) {
       if (visited[next] !== 0) {
@@ -289,13 +303,14 @@ function carve(plan: Plan, walls: readonly Uint8Array[], rng: Rng): void {
       const floor = Math.floor(current / cells);
       walls[floor][current % cells] &= ~(1 << dir);
       walls[floor][next % cells] &= ~(1 << opposite(dir));
-      visited[next] = 1;
-      stack.push(next);
+      reach(next);
+      run++;
       carved = true;
       break;
     }
     if (!carved) {
-      stack.pop();
+      active.splice(at, 1);
+      run = 0;
     }
   }
 }
@@ -378,6 +393,7 @@ export function generateBuilding(
   width: number,
   height: number,
   rng: Rng,
+  maxPath = Infinity,
 ): Building {
   if (
     !Number.isInteger(width) ||
@@ -396,7 +412,7 @@ export function generateBuilding(
   };
   placeStairs(plan, stairCountFor(width, height, rng), rng);
   const walls = [UPPER, LOWER].map(() => new Uint8Array(cells).fill(ALL_WALLS));
-  carve(plan, walls, rng);
+  carve(plan, walls, rng, maxPath);
   openStairs(plan, walls);
 
   const blank = (floor: number): Maze => ({
