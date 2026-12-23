@@ -14,8 +14,6 @@ import {
   buildTileMap,
   cellCenter,
   PERIOD,
-  TILE_GRILLE,
-  TILE_WALL,
   tileStart,
   WALL_THICKNESS,
 } from './world';
@@ -122,11 +120,6 @@ describe('a wall with a barred opening', () => {
   const barred = buildTileMap(maze, grilles);
   const light = buildGemLight(maze, barred, [cellIndex(maze, 1, 0)]);
 
-  it('is a tile of its own kind', () => {
-    expect(barred.tiles[2 * barred.width + 3]).toBe(TILE_GRILLE);
-    expect(map.tiles[2 * map.width + 3]).toBe(TILE_WALL);
-  });
-
   it('lets light through, into the cell behind it and no further', () => {
     const x = cellCenter(1);
     expect(sampleLight(light, x, cellCenter(1) - 0.4)).toBeGreaterThan(0.2);
@@ -176,15 +169,6 @@ describe('light through an opening', () => {
   const back = tileStart(3);
   const band: LightBand = { low: 0, high: 1 };
   const GEM = 0.4;
-
-  it('records the style of each opening in the tile map', () => {
-    const barred = mapWith(WINDOW_SQUARE);
-    expect(barred.openings?.[2 * barred.width + 3]).toBe(WINDOW_SQUARE);
-    expect(barred.openings?.[2 * barred.width + 1]).toBe(0);
-    const door = mapWith(DOOR_SQUARE, true);
-    expect(door.openings?.[2 * door.width + 3]).toBe(DOOR_SQUARE);
-    expect(map.openings?.every((style) => style === 0)).toBe(true);
-  });
 
   it('reaches every height where the source is in plain view', () => {
     expect(traceLight(map, x, gemY + 0.3, x, gemY, GEM, band)).toBe(true);

@@ -5,11 +5,12 @@ import {
   CHANNEL_GEM,
   CHANNEL_WALL_TORCH,
   createLightImage,
+  grown,
   LIGHT_CHANNELS,
   writeLightChannel,
   type LightImage,
 } from './lighttexture';
-import { buildGemLight } from './gemlight';
+import { buildGemLight, removeGemLight } from './gemlight';
 import { LIGHT_MAP_RESOLUTION } from './lightmap';
 import { openingShape, WINDOW_SQUARE } from './doorframe';
 import { cellIndex, East, North, West } from './maze';
@@ -91,6 +92,46 @@ describe('writeLightChannel', () => {
     expect(at(gems, CHANNEL_GEM, cellCenter(1), y)).toBeGreaterThan(200);
     writeLightChannel(gems, CHANNEL_GEM, buildGemLight(maze, map, []), map);
     expect(at(gems, CHANNEL_GEM, cellCenter(1), y)).toBe(0);
+  });
+});
+
+describe('writing only the part of a channel that changed', () => {
+  it('gives the same image as writing all of it', () => {
+    const big = buildMaze(
+      6,
+      6,
+      [
+        [0, 0, East],
+        [1, 0, East],
+        [4, 4, East],
+      ],
+      { x: 0, y: 5 },
+      { x: 0, y: 0 },
+    );
+    const tiles = buildTileMap(big);
+    const taken = cellIndex(big, 1, 0);
+    const left = [cellIndex(big, 0, 0), cellIndex(big, 4, 4)];
+    const light = buildGemLight(big, tiles, [taken, ...left]);
+    const partial = createLightImage(tiles);
+    writeLightChannel(partial, CHANNEL_GEM, light, tiles);
+    const region = removeGemLight(light, big, tiles, left, taken);
+    writeLightChannel(
+      partial,
+      CHANNEL_GEM,
+      light,
+      tiles,
+      grown(region, partial),
+    );
+    // The region is a small part of the image, not all of it.
+    expect(
+      (region.column1 - region.column0) * (region.row1 - region.row0),
+    ).toBeLessThan((partial.columns * partial.rows) / 2);
+
+    const whole = createLightImage(tiles);
+    writeLightChannel(whole, CHANNEL_GEM, light, tiles);
+    expect(partial.data).toEqual(whole.data);
+    expect(partial.low).toEqual(whole.low);
+    expect(partial.high).toEqual(whole.high);
   });
 });
 

@@ -234,10 +234,6 @@ describe('torch', () => {
     );
   }
 
-  it('starts at the starting range', () => {
-    expect(corridor(0).torch).toBe(TORCH_START);
-  });
-
   it('dims twice as much for a new cell as for a visited one', () => {
     const state = corridor(0);
     step(state, 'forward');

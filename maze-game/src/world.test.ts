@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { East, generateMaze, hasWall, South } from './maze';
+import { DOOR_SQUARE, WINDOW_SQUARE } from './doorframe';
+import {
+  East,
+  generateMaze,
+  hasWall,
+  sideIndex,
+  South,
+  type Maze,
+} from './maze';
+import { buildMaze } from './testing';
 import { createRng } from './rng';
 import {
   buildTileMap,
@@ -9,6 +18,7 @@ import {
   tileIndexAt,
   tileStart,
   TILE_EXIT,
+  TILE_GRILLE,
   TILE_OPEN,
   TILE_WALL,
   WALL_THICKNESS,
@@ -80,5 +90,39 @@ describe('buildTileMap', () => {
         expect(at(x, y)).toBe(TILE_WALL);
       }
     }
+  });
+});
+
+describe('openings in walls', () => {
+  // Two cells, one above the other: (0, 0) and (0, 1).
+  const tile = 2 * 3 + 1;
+  const sides = (maze: Maze, style: number): Uint8Array => {
+    const styles = new Uint8Array(maze.width * maze.height * 4);
+    styles[sideIndex(maze, 0, 0, South)] = style;
+    return styles;
+  };
+
+  it('makes a barred wall a tile of its own kind, with its style', () => {
+    const maze = buildMaze(1, 2, [], { x: 0, y: 1 }, { x: 0, y: 0 });
+    expect(buildTileMap(maze).tiles[tile]).toBe(TILE_WALL);
+    const barred = buildTileMap(maze, sides(maze, WINDOW_SQUARE));
+    expect(barred.tiles[tile]).toBe(TILE_GRILLE);
+    expect(barred.openings?.[tile]).toBe(WINDOW_SQUARE);
+  });
+
+  it('records the style of a doorway, and none for a plain opening', () => {
+    const maze = buildMaze(
+      1,
+      2,
+      [[0, 0, South]],
+      { x: 0, y: 1 },
+      { x: 0, y: 0 },
+    );
+    const plain = buildTileMap(maze);
+    expect(plain.tiles[tile]).toBe(TILE_OPEN);
+    expect(plain.openings?.every((style) => style === 0)).toBe(true);
+    const door = buildTileMap(maze, undefined, sides(maze, DOOR_SQUARE));
+    expect(door.tiles[tile]).toBe(TILE_OPEN);
+    expect(door.openings?.[tile]).toBe(DOOR_SQUARE);
   });
 });

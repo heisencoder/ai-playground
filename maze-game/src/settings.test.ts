@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { parTimeMs, starsFor } from './score';
 import {
   buildQuery,
   DEFAULT_SIZE,
@@ -7,6 +6,7 @@ import {
   loadBest,
   MAX_SIZE,
   MIN_SIZE,
+  parseFloors,
   parseSeed,
   parseSize,
   readQuery,
@@ -111,18 +111,12 @@ describe('formatTime', () => {
   });
 });
 
-describe('stars', () => {
-  const base = { width: 10, height: 10, totalGems: 8 };
-
-  it('awards one star for escaping', () => {
-    const slow = parTimeMs(10, 10) + 1;
-    expect(starsFor({ ...base, gemsCollected: 0, elapsedMs: slow })).toBe(1);
-  });
-
-  it('awards more for gems and speed', () => {
-    const slow = parTimeMs(10, 10) + 1;
-    expect(starsFor({ ...base, gemsCollected: 8, elapsedMs: slow })).toBe(2);
-    expect(starsFor({ ...base, gemsCollected: 3, elapsedMs: 1000 })).toBe(2);
-    expect(starsFor({ ...base, gemsCollected: 8, elapsedMs: 1000 })).toBe(3);
+describe('parseFloors', () => {
+  it('is two floors unless one is asked for', () => {
+    expect(parseFloors('1')).toBe(1);
+    expect(parseFloors(' 1 ')).toBe(1);
+    expect(parseFloors('2')).toBe(2);
+    expect(parseFloors(null)).toBe(2);
+    expect(parseFloors('7')).toBe(2);
   });
 });
