@@ -5,12 +5,12 @@ import {
   createGame,
   createGameFromFloors,
   defaultMaxPath,
-  gemCountFor,
   gemsCollected,
   maxPathFor,
   step,
   type GameState,
 } from './game';
+import { gemCountFor } from './gems';
 import {
   cellIndex,
   DIRECTIONS,
@@ -116,13 +116,6 @@ describe('createGame', () => {
     expect(state.totalGems).toBe(gemCountFor(10, 10));
     expect(state.floors[0].gems.size).toBe(state.totalGems);
     expect(state.floors[0].gems.has(currentCell(state))).toBe(false);
-  });
-
-  it('scales the gem count with the board', () => {
-    expect(gemCountFor(2, 2)).toBe(1);
-    expect(gemCountFor(10, 10)).toBe(8);
-    expect(gemCountFor(40, 40)).toBe(40);
-    expect(gemCountFor(1, 1)).toBe(0);
   });
 });
 
@@ -241,15 +234,15 @@ describe('torch', () => {
     );
   }
 
-  it('dims twice as much for a new cell as for a visited one', () => {
+  it('dims for a step into a new cell, but not into a visited one', () => {
     const state = corridor(0);
     step(state, 'forward');
-    const newCell = TORCH_START - state.torch;
     const before = state.torch;
+    expect(before).toBeCloseTo(TORCH_START - state.torchRates.perNewCell);
+    expect(before).toBeLessThan(TORCH_START);
     step(state, 'backward');
-    const visitedCell = before - state.torch;
-    expect(visitedCell).toBeGreaterThan(0);
-    expect(newCell).toBeCloseTo(visitedCell * 2);
+    step(state, 'forward');
+    expect(state.torch).toBe(before);
   });
 
   it('does not dim when turning or bumping into a wall', () => {

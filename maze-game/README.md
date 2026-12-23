@@ -34,12 +34,22 @@ Features:
 
 - Board size from 4×4 to 40×40 (default 10×10), set in the menu or with
   `?size=`.
+- A way out of about the same length for every maze with the same settings.
+  The median number of steps from the south edge to the north edge was
+  measured for a range of sizes, one floor and two, and max path lengths, and
+  is kept as a table in `src/wayout.ts`. Once a maze is carved, the start and
+  exit are chosen so that the way between them is from the median to 10%
+  longer, or as close to that as the maze allows. Of 20 such pairs, taken at
+  random, the one with the most dead ends in view of the way out is used. If
+  the longest way out is under 90% of the median, or the shortest over 120%,
+  the maze is carved again, up to two more times; that happens to fewer than
+  3% of mazes. Rooms are made after that, and each one on the way can shorten
+  it by two steps.
 - Two floors, one under the other, joined by stairways (on by default; turn it
   off in the menu or with `?floors=1`). The floors are one maze: apart from
   the ways across a room, there is one route between any two cells, so each
   floor is in separate parts that only the stairways join. The start and the
-  exit are each on a floor chosen at random, placed so that the way out takes
-  at least one stairway. A board gets about a quarter of its size in stairways
+  exit are placed so that the way out takes at least one stairway. A board gets about a quarter of its size in stairways
   (two or three on 10×10).
 - A stairway takes up two cells on both floors, between a landing on each.
   The floor between is one course of bricks thick, so there are nine steps,
@@ -77,15 +87,19 @@ Features:
   junctions and dead ends, and a shorter way out.
 - Seeded mazes: the URL is updated to `?size=N&seed=...`, so a maze can be
   shared or replayed. Leave the seed blank for a random one.
-- Gems to collect, placed mostly in dead ends. A gem casts a blue light
-  that fills its own cell and spills into the cells next to it, until it is
-  picked up.
+- Gems to collect, always in dead ends and never on the shortest way out.
+  Some are spread along that way, where the gem or its glow can be seen from
+  it, as evenly as the dead ends allow: enough, where there are enough such
+  dead ends, for a player who takes one step a second to keep the torch
+  going for three times as many steps as the shortest way has. A gem
+  casts a blue light that fills its own cell and spills into the cells next
+  to it, until it is picked up.
 - A torch that dims. It starts by lighting five cells ahead and loses range
-  with time and with every step (not with turns); a step into a cell you
-  have not visited costs twice as much as one into a cell you have. Each gem
+  with time and with every step into a cell you have not visited. Turns, and
+  steps into cells you have visited, cost only the time they take. Each gem
   adds one cell of range, up to ten. At the minimum the torch is dim and lights only
   the cell you stand in, including the wall straight ahead. The rates are scaled to the
-  board's gem density: a quick player who picks up the gems in view gains
+  board's gem density: a steady player who picks up the gems in view gains
   range, and a slow or wandering one ends up in the dark. The HUD shows the
   current range.
 - Torches mounted on the walls by a stem, with a flickering flame, mostly
@@ -198,7 +212,11 @@ Individual scripts: `format`, `format:check`, `lint`, `typecheck`, `test`,
 | --------------------- | ----------------------------------------------------- |
 | `src/rng.ts`          | Seeded random number generator                        |
 | `src/math.ts`         | Angles, easing and hashes shared by the other files   |
-| `src/maze.ts`         | Maze model and generation (depth-first backtracker)   |
+| `src/maze.ts`         | Maze model: cells, walls and directions               |
+| `src/carve.ts`        | Maze generation (depth-first backtracker)             |
+| `src/walks.ts`        | Distances and routes through a maze, on all floors    |
+| `src/wayout.ts`       | Median way out; picks the start and the exit          |
+| `src/gems.ts`         | How many gems there are, and where                    |
 | `src/game.ts`         | Game rules: movement, gems, torch, escaping           |
 | `src/torch.ts`        | Torch range limits and dimming rates                  |
 | `src/rooms.ts`        | Rooms of two by two cells: where, and their middles   |

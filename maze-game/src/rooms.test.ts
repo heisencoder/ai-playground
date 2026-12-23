@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { generateMaze } from './carve';
 import { DOOR_NONE, DOOR_STYLES, DOOR_TALL_ARCH } from './doorframe';
 import { createGame, type FloorState } from './game';
 import {
@@ -7,7 +8,6 @@ import {
   DX,
   DY,
   East,
-  generateMaze,
   hasWall,
   isShaft,
   sideIndex,

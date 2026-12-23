@@ -11,24 +11,21 @@ export const TORCH_GEM_BOOST = 1;
  * that the board's gems add, spread over all of its cells. Scaling by that
  * keeps the balance between dimming and gems the same on every board size.
  *
- * A player on a direct route who picks up the gems in view gains about 0.45
- * of that unit per step, and so does one who explores at random, because
- * gems sit in the dead ends that exploring finds. What separates them is
- * pace: with these costs the torch gains range below roughly 0.6 seconds per
- * step and loses it above that.
+ * Gems in view of the way out are meant to make up for these costs at a
+ * steady pace, some wrong turns included: see routeGemCount in gems.ts. A slower
+ * player, or one who strays farther, loses range.
  */
-const VISITED_CELL_COST = 0.05;
-/** Stepping into a cell for the first time costs this many times more. */
-const NEW_CELL_FACTOR = 2;
+const COST_PER_NEW_CELL = 0.1;
 const COST_PER_SECOND = 0.6;
 
 /** How fast the torch dims on one board. */
 export interface TorchRates {
   /** Range lost per second of play. */
   readonly perSecond: number;
-  /** Range lost by stepping into a cell that was already visited. */
-  readonly perVisitedCell: number;
-  /** Range lost by stepping into a cell for the first time. */
+  /**
+   * Range lost by stepping into a cell for the first time. Stepping into
+   * one already visited costs nothing but the time it takes.
+   */
   readonly perNewCell: number;
 }
 
@@ -39,11 +36,9 @@ export function torchRatesFor(
   totalGems: number,
 ): TorchRates {
   const gemLightPerCell = (totalGems * TORCH_GEM_BOOST) / (width * height);
-  const perVisitedCell = gemLightPerCell * VISITED_CELL_COST;
   return {
     perSecond: gemLightPerCell * COST_PER_SECOND,
-    perVisitedCell,
-    perNewCell: perVisitedCell * NEW_CELL_FACTOR,
+    perNewCell: gemLightPerCell * COST_PER_NEW_CELL,
   };
 }
 
