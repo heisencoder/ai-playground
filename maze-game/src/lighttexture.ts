@@ -1,4 +1,3 @@
-import { LIGHT_RESOLUTION, type ExitLight } from './exitlight';
 import {
   LIGHT_MAP_RESOLUTION,
   type LightMap,
@@ -146,31 +145,4 @@ export function grown(region: SampleRegion, image: LightImage): SampleRegion {
     column1: Math.min(image.columns, region.column1 + 1),
     row1: Math.min(image.rows, region.row1 + 1),
   };
-}
-
-/** The exit portal's glow as a light map over the whole maze. */
-export function exitLightMap(exit: ExitLight, image: LightImage): LightMap {
-  const { columns, rows } = image;
-  const data = new Float32Array(columns * rows);
-  const low = new Float32Array(columns * rows);
-  const high = new Float32Array(columns * rows).fill(1);
-  const scale = LIGHT_MAP_RESOLUTION / LIGHT_RESOLUTION;
-  const left = Math.round(exit.originX * LIGHT_MAP_RESOLUTION);
-  const top = Math.round(exit.originY * LIGHT_MAP_RESOLUTION);
-  for (let row = 0; row < rows; row++) {
-    const exitRow = Math.floor((row - top) / scale);
-    if (exitRow < 0 || exitRow >= exit.rows) {
-      continue;
-    }
-    for (let column = 0; column < columns; column++) {
-      const exitColumn = Math.floor((column - left) / scale);
-      if (exitColumn >= 0 && exitColumn < exit.columns) {
-        const from = exitRow * exit.columns + exitColumn;
-        data[row * columns + column] = exit.data[from];
-        low[row * columns + column] = exit.low[from];
-        high[row * columns + column] = exit.high[from];
-      }
-    }
-  }
-  return { columns, rows, data, low, high };
 }

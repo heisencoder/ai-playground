@@ -5,7 +5,6 @@ import {
   BRICK_TEXTURE_HEIGHT,
   BRICK_TEXTURE_WIDTH,
   brickAt,
-  courseAt,
   COURSES,
   courseEdges,
   CRACK_LAYERS,
@@ -74,9 +73,7 @@ describe('createBrickLayout', () => {
     });
   });
 
-  it('finds the course and the brick at a texel', () => {
-    expect(courseAt(layout, 0)).toBe(0);
-    expect(courseAt(layout, height - 1)).toBe(layout.courses.length - 1);
+  it('finds the brick at a texel, in a pattern that repeats', () => {
     for (let row = 0; row < layout.courses.length; row++) {
       for (const x of [0.5, 100.5, width - 0.5]) {
         const brick = brickAt(layout, row, x);

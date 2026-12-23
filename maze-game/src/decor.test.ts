@@ -29,7 +29,6 @@ import {
 } from './decor';
 import { DOOR_STYLES, GRILLE_STYLES } from './doorframe';
 import { createGame } from './game';
-import { sampleLight } from './lightmap';
 import {
   DIRECTIONS,
   DX,
@@ -46,7 +45,7 @@ import {
   type Maze,
 } from './maze';
 import { createRng } from './rng';
-import { buildMaze, type Opening } from './testing';
+import { buildMaze, sampleLight, type Opening } from './testing';
 import { hallwayLength, WALL_TORCH_RANGE_CELLS } from './walltorch';
 import { buildTileMap, cellCenter, TILE_GRILLE, TILE_WALL } from './world';
 

@@ -98,13 +98,3 @@ export function buildTileMap(
   }
   return { width, height, tiles, openings };
 }
-
-/** Looks up which maze cell (if any) a world position falls in; -1 if none. */
-export function cellAtWorld(maze: Maze, wx: number, wy: number): number {
-  const cx = Math.floor(wx / PERIOD);
-  const cy = Math.floor(wy / PERIOD);
-  if (cx < 0 || cy < 0 || cx >= maze.width || cy >= maze.height) {
-    return -1;
-  }
-  return cellIndex(maze, cx, cy);
-}

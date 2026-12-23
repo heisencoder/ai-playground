@@ -381,7 +381,6 @@ class App {
   }
 
   private perform(action: Action, now: number): void {
-    const before = this.state.floors.map((floor) => floor.visited.slice());
     const event = step(this.state, action);
     if (event === null) {
       return;
@@ -410,8 +409,7 @@ class App {
       event,
       start: now,
       duration: event.kind === 'escape' ? ESCAPE_DURATION_MS : STEP_DURATION_MS,
-      newCell:
-        entered !== null && before[floor][entered] === 0 ? entered : null,
+      newCell: event.firstVisit ? entered : null,
     };
     this.playSound(event);
   }

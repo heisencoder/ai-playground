@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   burnTorch,
   createGame,
-  createGameFromMaze,
   gemCountFor,
   gemsCollected,
   step,
@@ -21,7 +20,7 @@ import {
   type Maze,
 } from './maze';
 
-import { buildMaze, type Opening } from './testing';
+import { buildMaze, type Opening, createGameFromMaze } from './testing';
 import { TORCH_MAX, TORCH_MIN, TORCH_START } from './torch';
 
 const CONFIG = { width: 10, height: 10, seed: 'test' };

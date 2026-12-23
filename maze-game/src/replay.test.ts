@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { directionAngle } from './camera';
-import { createGameFromMaze, step, type Pose } from './game';
+import { step, type Pose } from './game';
 import { East, North, South, West } from './maze';
 import {
   advancePlayback,
@@ -14,7 +14,7 @@ import {
   toggleRate,
   type Playback,
 } from './replay';
-import { buildMaze } from './testing';
+import { buildMaze, createGameFromMaze } from './testing';
 
 const HISTORY: Pose[] = [
   { x: 0, y: 1, dir: North },

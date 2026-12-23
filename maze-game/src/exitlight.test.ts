@@ -1,8 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { buildExitLight, sampleExitLight } from './exitlight';
+import { buildExitLight } from './exitlight';
+import { LIGHT_MAP_RESOLUTION, type LightMap } from './lightmap';
 import { East, North, South, West } from './maze';
 import { buildMaze, type Opening } from './testing';
 import { buildTileMap, cellCenter, WALL_THICKNESS } from './world';
+
+/** Portal glow (0..1) at a world position; 0 outside the maze. */
+function sampleExitLight(light: LightMap, x: number, y: number): number {
+  const column = Math.floor(x * LIGHT_MAP_RESOLUTION);
+  const row = Math.floor(y * LIGHT_MAP_RESOLUTION);
+  if (column < 0 || row < 0 || column >= light.columns || row >= light.rows) {
+    return 0;
+  }
+  return light.data[row * light.columns + column];
+}
 
 /** Portal glow at the center of a cell in a 3x3 maze with the exit at (1,0). */
 function glowAt(openings: Opening[], x: number, y: number): number {

@@ -42,7 +42,6 @@ import {
   DECAL_SIZE,
 } from './decals';
 import type { Decor } from './decor';
-import type { ExitLight } from './exitlight';
 import { FLOOR_DROP, stairsInView, type Stairway } from './floors';
 import { GEM_HEIGHT } from './gemlight';
 import {
@@ -52,7 +51,6 @@ import {
   CHANNEL_WALL_TORCH,
   createLightImage,
   LIGHT_CHANNELS,
-  exitLightMap,
   writeLightChannel,
   grown,
   type LightImage,
@@ -116,7 +114,7 @@ export interface Level {
   readonly wallTorches: readonly WallTorch[];
   readonly palette: Palette;
   /** Light from the exit portal, on the floor that has it. */
-  readonly exitLight: ExitLight | null;
+  readonly exitLight: LightMap | null;
   readonly torchLight: LightMap;
   readonly mossLight: LightMap;
   /**
@@ -140,7 +138,7 @@ export interface Arrival {
 export interface Frame {
   readonly camera: CameraPose;
   /** The cell being entered for the first time, if any. */
-  readonly arrival?: Arrival | null;
+  readonly arrival: Arrival | null;
   /** The floor the player is on. */
   readonly floor: number;
   /** For each floor: cell indices of the gems still there, cells walked. */
@@ -368,7 +366,7 @@ export class MazeView {
   }
 
   /** Replaces the maze on show: its floors from the top down. */
-  setLevel(levels: readonly Level[], stairs: readonly Stairway[] = []): void {
+  setLevel(levels: readonly Level[], stairs: readonly Stairway[]): void {
     this.clearLevel();
     this.stairs = stairs;
     this.floors = levels.map((level, index) =>
@@ -448,12 +446,7 @@ export class MazeView {
     writeLightChannel(image, CHANNEL_GEM, level.gemLight, map);
     writeLightChannel(image, CHANNEL_MOSS, level.mossLight, map);
     if (level.exitLight !== null) {
-      writeLightChannel(
-        image,
-        CHANNEL_EXIT,
-        exitLightMap(level.exitLight, image),
-        map,
-      );
+      writeLightChannel(image, CHANNEL_EXIT, level.exitLight, map);
     }
     const lightTextures = [image.data, image.low, image.high].map((bytes) => {
       const texture = new DataTexture(
@@ -807,7 +800,7 @@ export class MazeView {
     const texels = floor.visitedTexture.image.data as Uint8Array;
     const { visited } = frame.floors[index];
     // A stairway is walked on both floors at once.
-    const arriving = frame.arrival ?? null;
+    const arriving = frame.arrival;
     const shared =
       arriving !== null && floor.level.maze.shaft?.[arriving.cell] === 1;
     const arrival =

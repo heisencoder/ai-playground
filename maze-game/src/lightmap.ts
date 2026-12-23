@@ -267,37 +267,3 @@ export function buildLightMap(
   }
   return light;
 }
-
-/**
- * Light (0..1) at a world position, blended between the four nearest
- * samples so that it varies smoothly; 0 outside the maze. With `height`,
- * only light that reaches that height above the floor counts.
- */
-export function sampleLight(
-  light: LightMap,
-  x: number,
-  y: number,
-  height?: number,
-): number {
-  const fx = x * LIGHT_MAP_RESOLUTION - 0.5;
-  const fy = y * LIGHT_MAP_RESOLUTION - 0.5;
-  const column = Math.floor(fx);
-  const row = Math.floor(fy);
-  const { columns, rows, data } = light;
-  if (column < 0 || row < 0 || column >= columns - 1 || row >= rows - 1) {
-    return 0;
-  }
-  const tx = fx - column;
-  const ty = fy - row;
-  const index = row * columns + column;
-  const value = (at: number): number =>
-    height === undefined ||
-    (height >= light.low[at] && height <= light.high[at])
-      ? data[at]
-      : 0;
-  const top = value(index) + (value(index + 1) - value(index)) * tx;
-  const bottom =
-    value(index + columns) +
-    (value(index + columns + 1) - value(index + columns)) * tx;
-  return top + (bottom - top) * ty;
-}

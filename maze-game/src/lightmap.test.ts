@@ -6,15 +6,10 @@ import {
   WINDOW_SQUARE,
   openingShape,
 } from './doorframe';
-import {
-  LIGHT_MAP_RESOLUTION,
-  sampleLight,
-  traceLight,
-  type LightBand,
-} from './lightmap';
+import { LIGHT_MAP_RESOLUTION, traceLight, type LightBand } from './lightmap';
 import { cellIndex, East } from './maze';
 import { walkRay } from './raycaster';
-import { buildMaze, type Opening } from './testing';
+import { buildMaze, type Opening, sampleLight } from './testing';
 import {
   buildTileMap,
   cellCenter,

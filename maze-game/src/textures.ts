@@ -110,17 +110,6 @@ export function createBrickLayout(
   return { width, height, courses };
 }
 
-/** The course containing a texel row. */
-export function courseAt(layout: BrickLayout, y: number): number {
-  const { courses } = layout;
-  for (let row = 0; row < courses.length; row++) {
-    if (y < courses[row].bottom) {
-      return row;
-    }
-  }
-  return courses.length - 1;
-}
-
 /**
  * The brick of a course containing a texel column: the columns of the
  * joints on its left and right. `right` may exceed the width of the layout

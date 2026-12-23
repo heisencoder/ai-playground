@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createGameFromMaze, step, type GameState } from './game';
+import { step, type GameState } from './game';
 import {
   cellIndex,
   DIRECTIONS,
@@ -9,7 +9,7 @@ import {
   West,
   type Direction,
 } from './maze';
-import { buildMaze, type Opening } from './testing';
+import { buildMaze, type Opening, createGameFromMaze } from './testing';
 import { TORCH_START } from './torch';
 import {
   createKnowledge,
@@ -63,6 +63,9 @@ function seenSides(state: GameState, x: number, y: number): Direction[] {
     isEdgeSeen(state.floors[0].maze, state.floors[0].seen, x, y, dir),
   );
 }
+
+/** No barred walls, and no light but the torch. */
+const NOTHING_LIT: Sight = { grilles: new Uint8Array(0), lit: new Set() };
 
 describe('reveal', () => {
   it('maps the corridor ahead up to the first wall', () => {
@@ -167,7 +170,7 @@ describe('reveal', () => {
   it('maps only as far as the range it is given', () => {
     const state = game();
     const seen = createKnowledge(state.floors[0].maze);
-    reveal(state.floors[0].maze, seen, state.pose, 1);
+    reveal(state.floors[0].maze, seen, state.pose, 1, NOTHING_LIT);
     expect(seen.cells[cellIndex(state.floors[0].maze, 1, 2)]).toBe(1);
     expect(seen.cells[cellIndex(state.floors[0].maze, 1, 1)]).toBe(0);
     // The side passage off the last cell in range is still looked into.
@@ -178,7 +181,7 @@ describe('reveal', () => {
     const state = game();
     step(state, 'forward');
     const seen = createKnowledge(state.floors[0].maze);
-    reveal(state.floors[0].maze, seen, state.pose, 0);
+    reveal(state.floors[0].maze, seen, state.pose, 0, NOTHING_LIT);
     expect([...seen.cells].filter((value) => value !== 0)).toHaveLength(1);
     expect(seen.cells[cellIndex(state.floors[0].maze, 1, 2)]).toBe(1);
     const sides = DIRECTIONS.filter((dir) =>
@@ -225,7 +228,7 @@ describe('reveal with barred openings and lights', () => {
     }
     return { grilles, lit: new Set(lit) };
   };
-  const look = (range: number, with_?: Sight): Knowledge => {
+  const look = (range: number, with_: Sight = sight([])): Knowledge => {
     const seen = createKnowledge(maze);
     reveal(maze, seen, pose, range, with_);
     return seen;

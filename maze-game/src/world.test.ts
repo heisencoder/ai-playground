@@ -3,7 +3,6 @@ import { East, generateMaze, hasWall, South } from './maze';
 import { createRng } from './rng';
 import {
   buildTileMap,
-  cellAtWorld,
   cellCenter,
   PERIOD,
   tileEnd,
@@ -81,11 +80,5 @@ describe('buildTileMap', () => {
         expect(at(x, y)).toBe(TILE_WALL);
       }
     }
-  });
-
-  it('finds the cell under a world position', () => {
-    expect(cellAtWorld(maze, cellCenter(2), cellCenter(1))).toBe(8);
-    expect(cellAtWorld(maze, -1, 0)).toBe(-1);
-    expect(cellAtWorld(maze, 0, 100)).toBe(-1);
   });
 });

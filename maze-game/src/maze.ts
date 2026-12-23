@@ -161,33 +161,3 @@ export function deadEnds(maze: Maze): Cell[] {
   }
   return result;
 }
-
-/**
- * Number of steps on the shortest route between two cells, or -1 when
- * unreachable.
- */
-export function shortestPathLength(maze: Maze, from: Cell, to: Cell): number {
-  const distance = new Int32Array(maze.width * maze.height).fill(-1);
-  const queue: number[] = [cellIndex(maze, from.x, from.y)];
-  distance[queue[0]] = 0;
-  const target = cellIndex(maze, to.x, to.y);
-  // The queue grows while it is iterated; for-of visits appended items too.
-  for (const current of queue) {
-    if (current === target) {
-      return distance[current];
-    }
-    const x = current % maze.width;
-    const y = Math.floor(current / maze.width);
-    for (const dir of DIRECTIONS) {
-      if (hasWall(maze, x, y, dir)) {
-        continue;
-      }
-      const next = cellIndex(maze, x + DX[dir], y + DY[dir]);
-      if (distance[next] === -1) {
-        distance[next] = distance[current] + 1;
-        queue.push(next);
-      }
-    }
-  }
-  return -1;
-}

@@ -12,12 +12,12 @@ import {
   North,
   opposite,
   rotate,
-  shortestPathLength,
   South,
   West,
   type Maze,
 } from './maze';
 import { createRng } from './rng';
+import { shortestPathLength } from './testing';
 
 function countOpenEdges(maze: Maze): number {
   let open = 0;

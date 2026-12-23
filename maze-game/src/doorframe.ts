@@ -165,23 +165,6 @@ function bearing(shape: OpeningShape): readonly [number, number] {
 }
 
 /**
- * Positions across the wall where the space that an opening and its
- * stones take up starts, ends or steps.
- */
-export function openingEdges(style: number): number[] {
-  const shape = openingShape(style);
-  const edges = [shape.left, shape.right];
-  if (shape.offset === null || shape.sill > 0) {
-    edges.push(...bearing(shape));
-  }
-  if (shape.offset !== null) {
-    const reach = (shape.right - shape.left) / 2 + ARCH_RING;
-    edges.push(0.5 - reach, 0.5 + reach);
-  }
-  return edges;
-}
-
-/**
  * The heights at position `u` across the wall that an opening and its
  * stones take up, as ranges from low to high. The bricks of the wall keep
  * clear of them.

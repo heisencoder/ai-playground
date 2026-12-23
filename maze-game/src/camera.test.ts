@@ -22,6 +22,7 @@ function event(kind: StepKind, overrides: Partial<StepEvent> = {}): StepEvent {
     moveDir: North,
     turn: 0,
     collectedGem: false,
+    firstVisit: false,
     ...overrides,
   };
 }
