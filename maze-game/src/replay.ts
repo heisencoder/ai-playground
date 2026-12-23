@@ -110,7 +110,9 @@ export function advancePlayback(
   }
   const next =
     playback.position + playback.rate * replayStepsPerSecond(length) * dt;
-  if (next >= length || next <= 0) {
+  // Only the end being played toward stops it: a frame in which no time has
+  // passed must not pause a replay that is just starting.
+  if (playback.rate > 0 ? next >= length : next <= 0) {
     playback.position = Math.min(length, Math.max(0, next));
     playback.rate = 0;
   } else {
