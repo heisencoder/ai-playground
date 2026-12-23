@@ -1,12 +1,10 @@
 import { placeSecretDoors, secretDoorAt, type SecretDoor } from './secretdoors';
 import {
   cellIndex,
-  deadEnds,
   DIRECTIONS,
   DX,
   DY,
   East,
-  generateMaze,
   openWall,
   hasWall,
   inBounds,
@@ -17,11 +15,11 @@ import {
   opposite,
   rotate,
   South,
-  type Cell,
   type Direction,
   type Maze,
   sideIndex,
 } from './maze';
+import { generateMaze } from './carve';
 import { emptyDecor, placeDecor, type Decor, type WallSpot } from './decor';
 import {
   floorAfterMove,
@@ -40,7 +38,8 @@ import {
   roomCells,
   type Room,
 } from './rooms';
-import { createRng, shuffle, type Rng } from './rng';
+import { gemCountFor, placeGems } from './gems';
+import { createRng } from './rng';
 import {
   clampTorch,
   torchCells,
@@ -172,47 +171,8 @@ export interface StepEvent {
   readonly openedDoor?: boolean;
 }
 
-const CELLS_PER_GEM = 12;
 /** How much more moss grows on the lower floor than on the upper. */
 const LOWER_FLOOR_MOSS = 2;
-const MAX_GEMS = 40;
-
-export function gemCountFor(width: number, height: number, floors = 1): number {
-  const cells = width * height * floors;
-  return Math.min(
-    MAX_GEMS,
-    Math.max(1, Math.round(cells / CELLS_PER_GEM)),
-    cells - 1,
-  );
-}
-
-/** Chooses gem cells, favoring dead ends so gems reward exploration. */
-export function placeGems(maze: Maze, rng: Rng, count: number): Set<number> {
-  const startIndex = cellIndex(maze, maze.start.x, maze.start.y);
-  const toIndex = (cell: Cell): number => cellIndex(maze, cell.x, cell.y);
-  const preferred = shuffle(rng, deadEnds(maze).map(toIndex));
-  const preferredSet = new Set(preferred);
-  const others: number[] = [];
-  for (let i = 0; i < maze.width * maze.height; i++) {
-    if (!preferredSet.has(i)) {
-      others.push(i);
-    }
-  }
-  shuffle(rng, others);
-  const gems = new Set<number>();
-  for (const index of [...preferred, ...others]) {
-    if (gems.size >= count) {
-      break;
-    }
-    if (
-      index !== startIndex &&
-      !isShaft(maze, index % maze.width, Math.floor(index / maze.width))
-    ) {
-      gems.add(index);
-    }
-  }
-  return gems;
-}
 
 /** What the player can see by, apart from the torch: see reveal. */
 function sightFor(
@@ -377,18 +337,17 @@ export function createGame(config: GameConfig): GameState {
     stairs = building.stairs;
   }
   const totalGems = gemCountFor(config.width, config.height, count);
+  const gemsByFloor = placeGems(
+    mazes,
+    stairs,
+    createRng(`${config.seed}:gems`),
+    totalGems,
+  );
   const furnished = mazes.map((carved, index) => {
     // Separate generators, so that one floor does not change another, and
     // torches do not change a seed's maze or gems.
     const tag = index === 0 ? '' : `:${index}`;
-    const share =
-      Math.floor((totalGems * (index + 1)) / count) -
-      Math.floor((totalGems * index) / count);
-    const gems = placeGems(
-      carved,
-      createRng(`${config.seed}:gems${tag}`),
-      share,
-    );
+    const gems = gemsByFloor[index];
     const wallTorches = placeWallTorches(
       carved,
       createRng(`${config.seed}:torches${tag}`),
@@ -478,9 +437,8 @@ function travel(state: GameState, moveDir: Direction): StepEvent {
   };
   const index = cellIndex(maze, to.x, to.y);
   const arrived = state.floors[floorOf(to)];
-  const { perNewCell, perVisitedCell } = state.torchRates;
   const firstVisit = arrived.visited[index] === 0;
-  const cost = firstVisit ? perNewCell : perVisitedCell;
+  const cost = firstVisit ? state.torchRates.perNewCell : 0;
   const collectedGem = arrived.gems.delete(index);
   state.pose = to;
   state.steps += 1;

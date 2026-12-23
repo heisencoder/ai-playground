@@ -1,13 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { generateMaze } from './carve';
 import { DOOR_SQUARE, WINDOW_SQUARE } from './doorframe';
-import {
-  East,
-  generateMaze,
-  hasWall,
-  sideIndex,
-  South,
-  type Maze,
-} from './maze';
+import { East, hasWall, sideIndex, South, type Maze } from './maze';
 import { buildMaze } from './testing';
 import { createRng } from './rng';
 import {

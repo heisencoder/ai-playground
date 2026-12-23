@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { generateMaze } from './carve';
 import {
   categoryOf,
   COBWEB_ANCHORS,
@@ -33,7 +34,6 @@ import {
   DX,
   DY,
   East,
-  generateMaze,
   hasWall,
   inBounds,
   North,

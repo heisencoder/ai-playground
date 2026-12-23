@@ -34,12 +34,16 @@ Features:
 
 - Board size from 4×4 to 40×40 (default 10×10), set in the menu or with
   `?size=`.
+- A way out of about the same difficulty from maze to maze: once the maze is
+  carved, the steps from every possible start on the south edge to every
+  possible exit on the north edge are counted, and the start and exit are
+  picked at random among the pairs farther apart than 75% of them. Rooms are
+  made after that, and each one on the way can shorten it by two steps.
 - Two floors, one under the other, joined by stairways (on by default; turn it
   off in the menu or with `?floors=1`). The floors are one maze: apart from
   the ways across a room, there is one route between any two cells, so each
   floor is in separate parts that only the stairways join. The start and the
-  exit are each on a floor chosen at random, placed so that the way out takes
-  at least one stairway. A board gets about a quarter of its size in stairways
+  exit are placed so that the way out takes at least one stairway. A board gets about a quarter of its size in stairways
   (two or three on 10×10).
 - A stairway takes up two cells on both floors, between a landing on each.
   The floor between is one course of bricks thick, so there are nine steps,
@@ -77,15 +81,19 @@ Features:
   junctions and dead ends, and a shorter way out.
 - Seeded mazes: the URL is updated to `?size=N&seed=...`, so a maze can be
   shared or replayed. Leave the seed blank for a random one.
-- Gems to collect, placed mostly in dead ends. A gem casts a blue light
+- Gems to collect. Some are spread evenly along the way out, on it or in a
+  cell right beside it. There are enough of them that a player who takes one
+  step a second, and twice as many steps as the shortest way, keeps the torch
+  as bright as it was at the start; with fewer wrong turns it gets brighter.
+  The rest are mostly in dead ends. A gem casts a blue light
   that fills its own cell and spills into the cells next to it, until it is
   picked up.
 - A torch that dims. It starts by lighting five cells ahead and loses range
-  with time and with every step (not with turns); a step into a cell you
-  have not visited costs twice as much as one into a cell you have. Each gem
+  with time and with every step into a cell you have not visited. Turns, and
+  steps into cells you have visited, cost only the time they take. Each gem
   adds one cell of range, up to ten. At the minimum the torch is dim and lights only
   the cell you stand in, including the wall straight ahead. The rates are scaled to the
-  board's gem density: a quick player who picks up the gems in view gains
+  board's gem density: a steady player who picks up the gems in view gains
   range, and a slow or wandering one ends up in the dark. The HUD shows the
   current range.
 - Torches mounted on the walls by a stem, with a flickering flame, mostly
@@ -198,7 +206,10 @@ Individual scripts: `format`, `format:check`, `lint`, `typecheck`, `test`,
 | --------------------- | ----------------------------------------------------- |
 | `src/rng.ts`          | Seeded random number generator                        |
 | `src/math.ts`         | Angles, easing and hashes shared by the other files   |
-| `src/maze.ts`         | Maze model and generation (depth-first backtracker)   |
+| `src/maze.ts`         | Maze model: cells, walls and directions               |
+| `src/carve.ts`        | Maze generation (depth-first backtracker)             |
+| `src/walks.ts`        | Distances through a maze; picks the start and exit    |
+| `src/gems.ts`         | How many gems there are, and where                    |
 | `src/game.ts`         | Game rules: movement, gems, torch, escaping           |
 | `src/torch.ts`        | Torch range limits and dimming rates                  |
 | `src/rooms.ts`        | Rooms of two by two cells: where, and their middles   |

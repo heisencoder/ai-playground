@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { generateMaze } from './carve';
 import {
   deadEnds,
   DIRECTIONS,
   DX,
   DY,
   East,
-  generateMaze,
   hasWall,
   inBounds,
   isExitMove,

@@ -1,3 +1,4 @@
+import { carveFrom } from './carve';
 import {
   DIRECTIONS,
   DX,
@@ -8,10 +9,10 @@ import {
   type Direction,
   type Maze,
   ALL_WALLS,
-  carveFrom,
 } from './maze';
 import { randomInt, shuffle, type Rng } from './rng';
 import { COURSES } from './textures';
+import { chooseEnds, Walks } from './walks';
 import { CELL_SIZE, cellCenter, PERIOD } from './world';
 
 /**
@@ -368,25 +369,22 @@ export function regionsOf(building: Building): Int32Array {
   return regions;
 }
 
-/** A cell of the given row of a floor that is not part of a stairway. */
-function pickInRow(
-  plan: Plan,
-  y: number,
-  rng: Rng,
-  allowed: (x: number) => boolean = () => true,
-): number | null {
-  const options: number[] = [];
-  for (let x = 0; x < plan.width; x++) {
-    if (plan.shaft[y * plan.width + x] === 0 && allowed(x)) {
-      options.push(x);
+/** The places in the given row of both floors that are not on a stairway. */
+function placesInRow(plan: Plan, y: number): number[] {
+  const places: number[] = [];
+  for (const floor of [UPPER, LOWER]) {
+    for (let x = 0; x < plan.width; x++) {
+      if (plan.shaft[y * plan.width + x] === 0) {
+        places.push(node(plan, floor, x, y));
+      }
     }
   }
-  return options.length === 0 ? null : options[randomInt(rng, options.length)];
+  return places;
 }
 
 /**
  * Generates a maze on two floors. The start is on the bottom row of one
- * floor and the exit on the top row of one, each chosen at random, but
+ * floor and the exit on the top row of one, far apart (see chooseEnds) and
  * always so that the way out uses at least one stairway.
  */
 export function generateBuilding(
@@ -423,35 +421,32 @@ export function generateBuilding(
     exit: NOWHERE,
     shaft: plan.shaft,
   });
+  const blanks = [UPPER, LOWER].map(blank);
   const regions = regionsOf({
     width,
     height,
-    floors: [blank(UPPER), blank(LOWER)],
+    floors: blanks,
     stairs: plan.stairs,
   });
-  const startFloor = randomInt(rng, FLOOR_COUNT);
-  const startX = pickInRow(plan, height - 1, rng) ?? 0;
-  const startRegion =
-    regions[startFloor * cells + (height - 1) * width + startX];
-  // The other floor is never part of the start's region, so one of the
-  // two floors always has a place for the exit.
-  let exitFloor = randomInt(rng, FLOOR_COUNT);
-  const away = (floor: number) => (x: number) =>
-    regions[floor * cells + x] !== startRegion;
-  let exitX = pickInRow(plan, 0, rng, away(exitFloor));
-  if (exitX === null) {
-    exitFloor = FLOOR_COUNT - 1 - exitFloor;
-    exitX = pickInRow(plan, 0, rng, away(exitFloor)) ?? 0;
-  }
-  const start: Cell = { x: startX, y: height - 1 };
-  const exit: Cell = { x: exitX, y: 0 };
+  const walks = new Walks(blanks, (x, y, floor) =>
+    floorAfterMove(plan.stairs, x, y, floor),
+  );
+  // The other floor is never part of the start's region, so there is
+  // always a place for the exit.
+  const { start, exit } = chooseEnds(
+    walks,
+    placesInRow(plan, height - 1),
+    placesInRow(plan, 0),
+    rng,
+    (from, to) => regions[from] !== regions[to],
+  );
   return {
     width,
     height,
-    floors: [UPPER, LOWER].map((floor) => ({
-      ...blank(floor),
-      start: floor === startFloor ? start : NOWHERE,
-      exit: floor === exitFloor ? exit : NOWHERE,
+    floors: blanks.map((maze, floor) => ({
+      ...maze,
+      start: floor === walks.floorAt(start) ? walks.cellAt(start) : NOWHERE,
+      exit: floor === walks.floorAt(exit) ? walks.cellAt(exit) : NOWHERE,
     })),
     stairs: plan.stairs,
   };
