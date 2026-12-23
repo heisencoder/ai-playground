@@ -1,4 +1,4 @@
-import { EPSILON, hash3 } from './math';
+import { EPSILON, FULL_TURN, hash3 } from './math';
 import {
   BufferAttribute,
   type BufferGeometry,
@@ -47,8 +47,10 @@ import {
   VEC4_SIZE,
 } from './meshbuilder';
 import { BYTE_MAX, type Rgb } from './palette';
+import { roomCenter, type Room } from './rooms';
 import { BRICK_LENGTH, COURSES, MORTAR_WIDTH } from './textures';
 import {
+  CHANDELIER_FLAME_HEIGHT,
   wallTorchAnchor,
   wallTorchPosition,
   type WallTorch,
@@ -81,6 +83,36 @@ const HANDLE_HALF_WIDTH = 0.016;
 const STEM_HALF_WIDTH = 0.011;
 const HANDLE_COLOR: Rgb = [104, 70, 44];
 const STEM_COLOR: Rgb = [58, 54, 58];
+
+/**
+ * A chandelier: an iron ring on a chain, with candles standing around it.
+ * Its lowest part is just above the top of a round doorway.
+ */
+export const CANDLES = 6;
+const RING_RADIUS = 0.17;
+export const RING_HEIGHT = 0.785;
+const RING_HALF_WIDTH = 0.009;
+/** Straight pieces the ring is made of. */
+const RING_PIECES = 24;
+const SPOKE_HALF_WIDTH = 0.006;
+const CHAIN_HALF_WIDTH = 0.005;
+/** Where the chain parts into one strand for every other candle. */
+const CHAIN_SPLIT_HEIGHT = 0.93;
+const HUB_HALF_WIDTH = 0.018;
+const HUB_HALF_HEIGHT = 0.02;
+const CUP_HALF_WIDTH = 0.018;
+const CUP_HEIGHT = 0.012;
+const CANDLE_HALF_WIDTH = 0.01;
+/** How far the middle of a candle's flame is above its wick. */
+const CANDLE_FLAME_RISE = 0.025;
+export const CANDLE_TOP = CHANDELIER_FLAME_HEIGHT - CANDLE_FLAME_RISE;
+/**
+ * Size of a candle's flame and its glow, next to that of a wall torch:
+ * the flames of a chandelier together cover as much as one torch's does.
+ */
+export const CANDLE_FLAME_SIZE = 1 / Math.sqrt(CANDLES);
+const IRON_COLOR: Rgb = [74, 63, 54];
+const WAX_COLOR: Rgb = [196, 174, 134];
 
 /** The bars of barred openings: sizes in world units. */
 const BAR_HALF_WIDTH = 0.011;
@@ -1052,18 +1084,95 @@ export function buildTorchBodyGeometry(
   return builder.build();
 }
 
+/** Where the candles of a chandelier stand, at a height above the floor. */
+export function candlePositions(room: Room, height: number): Vec3[] {
+  const { x, y } = roomCenter(room);
+  return Array.from({ length: CANDLES }, (_, i): Vec3 => {
+    const angle = (i / CANDLES) * FULL_TURN;
+    return [
+      x + Math.cos(angle) * RING_RADIUS,
+      height,
+      y + Math.sin(angle) * RING_RADIUS,
+    ];
+  });
+}
+
 /**
- * One camera-facing quad per wall torch for its flame. Every corner sits at
- * the top of the handle; `corner` says which corner of the quad it is
+ * The chandeliers, apart from their flames: each is a ring with spokes to a
+ * hub, hung from the ceiling by a chain, and candles in cups on the ring.
+ * Attribute: `color`.
+ */
+export function buildChandelierGeometry(
+  rooms: readonly Room[],
+): BufferGeometry {
+  const builder = new MeshBuilder();
+  for (const room of rooms) {
+    const { x, y } = roomCenter(room);
+    const iron = (from: Vec3, to: Vec3, halfWidth: number): void => {
+      addBar(builder, from, to, halfWidth, IRON_COLOR);
+    };
+    const split: Vec3 = [x, CHAIN_SPLIT_HEIGHT, y];
+    iron([x, WALL_HEIGHT, y], split, CHAIN_HALF_WIDTH);
+    iron(
+      [x, RING_HEIGHT - HUB_HALF_HEIGHT, y],
+      [x, RING_HEIGHT + HUB_HALF_HEIGHT, y],
+      HUB_HALF_WIDTH,
+    );
+    const onRing = (piece: number): Vec3 => {
+      const angle = (piece / RING_PIECES) * FULL_TURN;
+      return [
+        x + Math.cos(angle) * RING_RADIUS,
+        RING_HEIGHT,
+        y + Math.sin(angle) * RING_RADIUS,
+      ];
+    };
+    for (let piece = 0; piece < RING_PIECES; piece++) {
+      iron(onRing(piece), onRing(piece + 1), RING_HALF_WIDTH);
+    }
+    const cupTop = RING_HEIGHT + RING_HALF_WIDTH + CUP_HEIGHT;
+    candlePositions(room, RING_HEIGHT).forEach((foot, i) => {
+      const above = (height: number): Vec3 => [foot[0], height, foot[2]];
+      iron([x, RING_HEIGHT, y], foot, SPOKE_HALF_WIDTH);
+      if (i % 2 === 0) {
+        iron(split, foot, CHAIN_HALF_WIDTH);
+      }
+      iron(above(cupTop - CUP_HEIGHT), above(cupTop), CUP_HALF_WIDTH);
+      addBar(
+        builder,
+        above(cupTop),
+        above(CANDLE_TOP),
+        CANDLE_HALF_WIDTH,
+        WAX_COLOR,
+      );
+    });
+  }
+  return builder.build();
+}
+
+/**
+ * One camera-facing quad for the flame of each wall torch and of each
+ * candle of the chandeliers. Every corner sits at the top of the handle or
+ * the candle; `size` is that of the flame, 1 for a torch's; `corner` says which corner of the quad it is
  * (x -1..1, y 0..1) and `phase` gives each flame its own rhythm.
  */
 export function buildFlameGeometry(
   torches: readonly WallTorch[],
+  chandeliers: readonly Room[] = [],
 ): BufferGeometry {
   const builder = new MeshBuilder();
-  torches.forEach((torch, index) => {
-    const body = wallTorchPosition(torch);
-    const base: Vec3 = [body.x, HANDLE_TOP, body.y];
+  const flames: { base: Vec3; size: number }[] = [
+    ...torches.map((torch) => {
+      const { x, y } = wallTorchPosition(torch);
+      return { base: [x, HANDLE_TOP, y] as const, size: 1 };
+    }),
+    ...chandeliers.flatMap((room) =>
+      candlePositions(room, CANDLE_TOP).map((base) => ({
+        base,
+        size: CANDLE_FLAME_SIZE,
+      })),
+    ),
+  ];
+  flames.forEach(({ base, size }, index) => {
     builder.quad([base, base, base, base], [0, 1, 0], {
       corner: [
         [-1, 0],
@@ -1072,6 +1181,7 @@ export function buildFlameGeometry(
         [-1, 1],
       ],
       phase: same([index * FLAME_PHASE_STEP]),
+      size: same([size]),
     });
   });
   return builder.build();

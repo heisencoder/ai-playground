@@ -15,7 +15,7 @@ import {
 } from './torchlight';
 import { BRICK_CHAMFER, CORE_INSET, FACE_JITTER } from './bricks';
 import { BRICK_SPAN, MORTAR_WIDTH } from './textures';
-import { TORCH_DIRECTION_RANGE, WALL_TORCH_FLAME_HEIGHT } from './walltorch';
+import { TORCH_DIRECTION_RANGE } from './walltorch';
 import { COBWEB_SHADOW_TORCH, MORTAR_BRIGHTNESS } from './mazegeometry';
 import { CELL_SIZE, PERIOD, WALL_THICKNESS } from './world';
 
@@ -111,6 +111,8 @@ const LIGHTING_GLSL = /* glsl */ `
   /** The heights between which each fixed light reaches: see LightMap. */
   uniform sampler2D uLightLow;
   uniform sampler2D uLightHigh;
+  /** Light of the chandeliers, and the heights it reaches: packLight. */
+  uniform sampler2D uChandelierLight;
   uniform vec2 uLightSize;
   uniform vec3 uEye;
   /** Where the player holds the torch, and how strong it is. */
@@ -147,7 +149,10 @@ const LIGHTING_GLSL = /* glsl */ `
       mix(${f(GRAZING_LIGHT)}, 1.0, facing);
   }
 
-  /** Fixed lights at this pixel: wall torches, gems, moss and the exit. */
+  /**
+   * Fixed lights at this pixel: wall torches or chandeliers (whichever is
+   * brighter here), gems, moss and the exit.
+   */
   vec4 fixedLights(vec3 normal) {
     vec2 at = (vWorld.xz + normal.xz * ${f(SURFACE_NUDGE)}) / uLightSize;
     // Behind a doorway or a window a light reaches some heights only.
@@ -161,7 +166,15 @@ const LIGHTING_GLSL = /* glsl */ `
         step(low, vec4(0.004))) *
       max(1.0 - smoothstep(high - ${f(LIGHT_EDGE)}, high, height),
         step(vec4(0.996), high));
-    return texture2D(uLight, at) * reached;
+    vec4 light = texture2D(uLight, at) * reached;
+    vec3 candles = texture2D(uChandelierLight, at).rgb;
+    float shone =
+      max(smoothstep(candles.g, candles.g + ${f(LIGHT_EDGE)}, vWorld.y),
+        step(candles.g, 0.004)) *
+      max(1.0 - smoothstep(candles.b - ${f(LIGHT_EDGE)}, candles.b, vWorld.y),
+        step(0.996, candles.b));
+    light.r = max(light.r, candles.r * shone);
+    return light;
   }
 
   /**
@@ -210,10 +223,9 @@ const WALL_TORCH_GLSL = /* glsl */ `
    */
   vec3 wallTorchDirection(vec3 normal) {
     vec2 at = (vWorld.xz + normal.xz * ${f(SURFACE_NUDGE)}) / uLightSize;
-    vec2 offset = (texture2D(uTorchDirection, at).rg * 2.0 - 1.0) *
-      ${f(TORCH_DIRECTION_RANGE)};
-    vec3 toLight = vec3(
-      offset.x, ${f(WALL_TORCH_FLAME_HEIGHT)} - vWorld.y, offset.y);
+    vec3 flame = texture2D(uTorchDirection, at).rgb;
+    vec2 offset = (flame.rg * 2.0 - 1.0) * ${f(TORCH_DIRECTION_RANGE)};
+    vec3 toLight = vec3(offset.x, flame.b - vWorld.y, offset.y);
     float range = length(toLight);
     return range < 0.001 ? vec3(0.0) : toLight / range;
   }
@@ -726,12 +738,11 @@ export const COBWEB_VERTEX = /* glsl */ `
     if (shadow > 0.5) {
       vec3 light = uTorchPosition + uTorchSway;
       if (shadow > ${f(COBWEB_SHADOW_TORCH - 0.5)}) {
-        vec2 offset = (textureLod(
-          uTorchDirection, anchor.xz / uLightSize, 0.0).rg * 2.0 - 1.0) *
-          ${f(TORCH_DIRECTION_RANGE)};
+        vec3 flame = textureLod(
+          uTorchDirection, anchor.xz / uLightSize, 0.0).rgb;
+        vec2 offset = (flame.rg * 2.0 - 1.0) * ${f(TORCH_DIRECTION_RANGE)};
         light = vec3(
-          anchor.x + offset.x, ${f(WALL_TORCH_FLAME_HEIGHT)},
-          anchor.z + offset.y) + uFlameSway;
+          anchor.x + offset.x, flame.b, anchor.z + offset.y) + uFlameSway;
       }
       // Distances in front of the wall.
       float lightOut = dot(normal, light) - plane;
@@ -847,6 +858,7 @@ const FIRE_NOISE_GLSL = /* glsl */ `
 export const FLAME_VERTEX = /* glsl */ `
   attribute vec2 corner;
   attribute float phase;
+  attribute float size;
   varying vec2 vOffset;
   varying float vPhase;
   void main() {
@@ -855,7 +867,8 @@ export const FLAME_VERTEX = /* glsl */ `
       corner.x * ${f(FLAME_QUAD_HALF_WIDTH)},
       mix(${f(-FLAME_QUAD_BELOW)}, ${f(FLAME_QUAD_ABOVE)}, corner.y));
     vPhase = phase;
-    vec3 world = position + right * vOffset.x + vec3(0.0, vOffset.y, 0.0);
+    vec3 world =
+      position + (right * vOffset.x + vec3(0.0, vOffset.y, 0.0)) * size;
     gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
     ${nearClip('position')}
   }

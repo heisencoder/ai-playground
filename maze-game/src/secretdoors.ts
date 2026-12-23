@@ -163,6 +163,24 @@ class Walks {
   }
 
   /**
+   * The places at either end of a way that is not part of the tree that
+   * `parents` describes: those where the maze has a way around, as it has
+   * in a room.
+   */
+  offTree(parents: Int32Array): number[] {
+    const places = new Set<number>();
+    for (let at = 0; at < this.count; at++) {
+      for (let slot = 0; slot < DIRECTIONS.length; slot++) {
+        const to = this.next[at * DIRECTIONS.length + slot];
+        if (to >= 0 && parents[to] !== at && parents[at] !== to) {
+          places.add(at);
+        }
+      }
+    }
+    return [...places];
+  }
+
+  /**
    * Steps from a place to every other, breadth first. With `parents`,
    * also notes for each place the one it was reached from.
    */
@@ -198,7 +216,7 @@ interface Candidate {
   /** The places on its two sides. */
   readonly a: number;
   readonly b: number;
-  /** Steps from one side to the other, with no secret doors. */
+  /** Steps from one side to the other through the tree of the maze. */
   readonly around: number;
 }
 
@@ -285,8 +303,10 @@ export function placeSecretDoors(
     mazes[exitFloor].exit.y,
   );
 
-  // With no doors the maze is a tree, in which the steps between two
+  // But for its rooms the maze is a tree, in which the steps between two
   // places follow from how deep each is and where their branches part.
+  // A shorter walk than that passes a place where the maze has a way
+  // around: in a room, or at a door.
   const parents = new Int32Array(walks.count).fill(-1);
   const depth = walks.from(start, parents);
   const candidates: Candidate[] = [];
@@ -317,8 +337,9 @@ export function placeSecretDoors(
 
   const most = maxSecretDoors(Math.max(width, height));
   const least = MIN_DETOUR_PER_SIZE * Math.max(width, height);
-  /** Steps from each side of every door so far to every place. */
-  const fromDoors: Distances[] = [];
+  const waysAround = walks.offTree(parents);
+  /** Steps to every place from each place with a way around. */
+  let fromWaysAround = waysAround.map((place) => walks.from(place));
   const used = new Set<number>();
   for (;;) {
     const fromStart = walks.from(start);
@@ -330,9 +351,8 @@ export function placeSecretDoors(
       if (doors[floor].length >= most || used.has(a) || used.has(b)) {
         continue;
       }
-      // A walk that uses a door passes one of its sides.
       let saved = candidate.around;
-      for (const steps of fromDoors) {
+      for (const steps of fromWaysAround) {
         saved = Math.min(saved, steps[a] + steps[b]);
       }
       const shortcut =
@@ -356,10 +376,6 @@ export function placeSecretDoors(
     walks.open(floor, x, y, dir);
     used.add(a).add(b);
     // Every walk may be shorter now, those from the earlier doors too.
-    const sides = [...used];
-    fromDoors.length = 0;
-    for (const side of sides) {
-      fromDoors.push(walks.from(side));
-    }
+    fromWaysAround = [...waysAround, ...used].map((place) => walks.from(place));
   }
 }

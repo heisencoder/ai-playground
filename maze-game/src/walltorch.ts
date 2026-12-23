@@ -13,8 +13,15 @@ import {
   type Direction,
   type Maze,
 } from './maze';
-import { buildLightMap, LIGHT_MAP_RESOLUTION, type LightMap } from './lightmap';
+import {
+  buildLightMap,
+  LIGHT_MAP_RESOLUTION,
+  type LightMap,
+  type PointLight,
+} from './lightmap';
 import { type Rng } from './rng';
+import { roomCenter, type Room } from './rooms';
+import { intensityFor, lightLevel } from './falloff';
 import { CELL_SIZE, cellCenter, PERIOD, type TileMap } from './world';
 
 /** A torch mounted on the wall on the `dir` side of cell (x, y). */
@@ -40,6 +47,8 @@ const RANK_JITTER = 1.5;
 const MOUNT_OFFSET = 0.12;
 /** Height of a torch's flame above the floor. */
 export const WALL_TORCH_FLAME_HEIGHT = 0.7;
+/** Height of the flames of a chandelier's candles above the floor. */
+export const CHANDELIER_FLAME_HEIGHT = 0.87;
 
 /**
  * How far a cell is along the way from the start (0) to the exit (1), by
@@ -186,38 +195,68 @@ export const TORCH_DIRECTION_RANGE = 4;
 /** Light fades to nothing at the far edge of the last cell in range. */
 const LIGHT_RADIUS = (WALL_TORCH_RANGE_CELLS + 1 / 2) * PERIOD;
 
+function torchSource(torch: WallTorch): PointLight {
+  return {
+    ...wallTorchPosition(torch),
+    height: WALL_TORCH_FLAME_HEIGHT,
+    centerX: cellCenter(torch.x),
+    centerY: cellCenter(torch.y),
+    radius: LIGHT_RADIUS,
+  };
+}
+
+/** All candles of a chandelier are one light, as strong as a wall torch. */
+function chandelierSource(room: Room): PointLight {
+  const { x, y } = roomCenter(room);
+  return {
+    x,
+    y,
+    height: CHANDELIER_FLAME_HEIGHT,
+    centerX: x,
+    centerY: y,
+    radius: LIGHT_RADIUS,
+  };
+}
+
 /** Light cast by the wall torches over the whole maze. */
 export function buildTorchLight(
   map: TileMap,
   torches: readonly WallTorch[],
 ): LightMap {
-  return buildLightMap(
-    map,
-    torches.map((torch) => ({
-      ...wallTorchPosition(torch),
-      height: WALL_TORCH_FLAME_HEIGHT,
-      centerX: cellCenter(torch.x),
-      centerY: cellCenter(torch.y),
-      radius: LIGHT_RADIUS,
-    })),
-  );
+  return buildLightMap(map, torches.map(torchSource));
 }
 
 /**
- * For the shaders: which way the light of the wall torches comes from. An
- * RGBA image the size of a light map; at each sample red and green hold the
- * offset to the flame of the torch that lights it, along x and y, as a
- * share of `TORCH_DIRECTION_RANGE` mapped from -1..1 to 0..255. Samples
- * that no torch reaches point nowhere in particular.
+ * Light cast by the chandeliers of the given rooms. It is kept apart from
+ * that of the wall torches, since both may reach the same place, and a
+ * light map has room for the heights of one light only.
  */
+export function buildChandelierLight(
+  map: TileMap,
+  rooms: readonly Room[],
+): LightMap {
+  return buildLightMap(map, rooms.map(chandelierSource));
+}
+
 /** The bytes of one sample of an RGBA image. */
 const RGBA_CHANNELS = 4;
 /** The byte of an offset of nothing: the middle of its range. */
 const DIRECTION_NOWHERE = 128;
 
+/**
+ * For the shaders: which way the light of the wall torches and chandeliers
+ * comes from. An RGBA image the size of a light map; at each sample red and
+ * green hold the offset to the flame that lights it, along x and y, as a
+ * share of `TORCH_DIRECTION_RANGE` mapped from -1..1 to 0..255, and blue
+ * holds the height of the flame, 0..255 for floor..ceiling. Samples that no
+ * flame reaches point nowhere in particular. Where both a torch and a
+ * chandelier reach, it is the brighter of the two.
+ */
 export function buildTorchDirections(
   light: LightMap,
   torches: readonly WallTorch[],
+  chandelierLight: LightMap | null = null,
+  chandeliers: readonly Room[] = [],
 ): Uint8Array {
   const { columns, rows } = light;
   const data = new Uint8Array(columns * rows * RGBA_CHANNELS).fill(
@@ -228,10 +267,14 @@ export function buildTorchDirections(
       (Math.min(1, Math.max(-1, offset / TORCH_DIRECTION_RANGE)) * 0.5 + 0.5) *
         BYTE_MAX,
     );
-  for (const torch of torches) {
-    const flame = wallTorchPosition(torch);
-    const centerX = cellCenter(torch.x);
-    const centerY = cellCenter(torch.y);
+  const intensity = intensityFor(LIGHT_RADIUS);
+  // How far the light of the flame chosen so far is from that in the maps.
+  const mismatch = new Float32Array(columns * rows).fill(Infinity);
+  for (const flame of [
+    ...torches.map(torchSource),
+    ...chandeliers.map(chandelierSource),
+  ]) {
+    const { centerX, centerY } = flame;
     const toSample = (coord: number): number =>
       Math.floor(coord * LIGHT_MAP_RESOLUTION);
     const rowEnd = Math.min(rows - 1, toSample(centerY + LIGHT_RADIUS) + 1);
@@ -249,9 +292,25 @@ export function buildTorchDirections(
         column <= columnEnd;
         column++
       ) {
-        const index = (row * columns + column) * RGBA_CHANNELS;
-        data[index] = encode(flame.x - (column + 0.5) / LIGHT_MAP_RESOLUTION);
-        data[index + 1] = encode(flame.y - (row + 0.5) / LIGHT_MAP_RESOLUTION);
+        const sample = row * columns + column;
+        const x = (column + 0.5) / LIGHT_MAP_RESOLUTION;
+        const y = (row + 0.5) / LIGHT_MAP_RESOLUTION;
+        const level = lightLevel(
+          intensity,
+          (x - centerX) ** 2 + (y - centerY) ** 2,
+        );
+        const off = Math.abs(
+          level -
+            Math.max(light.data[sample], chandelierLight?.data[sample] ?? 0),
+        );
+        if (off >= mismatch[sample]) {
+          continue;
+        }
+        mismatch[sample] = off;
+        const index = sample * RGBA_CHANNELS;
+        data[index] = encode(flame.x - x);
+        data[index + 1] = encode(flame.y - y);
+        data[index + 2] = Math.round(flame.height * BYTE_MAX);
       }
     }
   }

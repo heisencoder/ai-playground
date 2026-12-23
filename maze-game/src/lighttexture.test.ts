@@ -7,12 +7,13 @@ import {
   createLightImage,
   grown,
   LIGHT_CHANNELS,
+  packLight,
   writeLightChannel,
   type LightImage,
 } from './lighttexture';
 import { buildGemLight, removeGemLight } from './gemlight';
 import { LIGHT_MAP_RESOLUTION } from './lightmap';
-import { openingShape, WINDOW_SQUARE } from './doorframe';
+import { DOOR_SQUARE, openingShape, WINDOW_SQUARE } from './doorframe';
 import { cellIndex, East, North, West } from './maze';
 import { buildMaze, sampleLight } from './testing';
 import { buildTorchLight } from './walltorch';
@@ -225,5 +226,52 @@ describe('next to a light', () => {
     expect(image.data[texel + CHANNEL_WALL_TORCH]).toBeGreaterThan(0);
     expect(image.low[texel + CHANNEL_WALL_TORCH]).toBe(0);
     expect(image.high[texel + CHANNEL_WALL_TORCH]).toBe(255);
+  });
+
+  it('does the same for a wall with a doorway', () => {
+    const joined = buildMaze(
+      2,
+      2,
+      [[0, 1, East]],
+      { x: 0, y: 1 },
+      { x: 0, y: 0 },
+    );
+    const doors = new Uint8Array(2 * 2 * 4);
+    doors[cellIndex(joined, 0, 1) * 4 + East] = DOOR_SQUARE;
+    doors[cellIndex(joined, 1, 1) * 4 + West] = DOOR_SQUARE;
+    const framed = buildTileMap(joined, undefined, doors);
+    const image = createLightImage(framed);
+    const light = buildTorchLight(framed, [{ x: 0, y: 1, dir: West }]);
+    writeLightChannel(image, CHANNEL_WALL_TORCH, light, framed);
+    // The first sample inside the doorway, on the side of the torch.
+    const column = Math.floor(tileStart(2) * LIGHT_MAP_RESOLUTION);
+    const row = Math.floor(cellCenter(1) * LIGHT_MAP_RESOLUTION);
+    const index = row * image.columns + column;
+    expect(light.high[index]).toBeLessThan(1);
+    expect(image.high[index * LIGHT_CHANNELS]).toBe(255);
+    // Beside the open part, where no light passes, the stones are lit too.
+    const side = Math.floor((cellCenter(1) - 0.45) * LIGHT_MAP_RESOLUTION);
+    const beside = side * image.columns + column;
+    expect(light.data[beside]).toBe(0);
+    expect(image.data[beside * LIGHT_CHANNELS]).toBeGreaterThan(0);
+  });
+});
+
+describe('packLight', () => {
+  it('holds the light and its heights, as a channel of the image does', () => {
+    const light = buildTorchLight(map, [{ x: 0, y: 1, dir: East }]);
+    const image = createLightImage(map);
+    writeLightChannel(image, CHANNEL_WALL_TORCH, light, map);
+    const packed = packLight(light, map);
+    expect(packed).toHaveLength(image.data.length);
+    for (let i = 0; i < packed.length; i += LIGHT_CHANNELS) {
+      if (
+        packed[i] !== image.data[i] ||
+        packed[i + 1] !== image.low[i] ||
+        packed[i + 2] !== image.high[i]
+      ) {
+        expect.fail(`sample ${i / LIGHT_CHANNELS} differs`);
+      }
+    }
   });
 });

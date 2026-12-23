@@ -102,10 +102,12 @@
     <div id="win" class="overlay" hidden>
       <div class="card wide">
         <div class="replay">
-          <canvas
-            id="replay-map"
-            aria-label="Map of the maze with your route"
-          ></canvas>
+          <div class="replay-stage">
+            <canvas
+              id="replay-map"
+              aria-label="Map of the maze with your route"
+            ></canvas>
+          </div>
           <div class="replay-bar">
             <button id="replay-restart" type="button" title="Back to start">
               ⏮
@@ -129,8 +131,10 @@
           </div>
         </div>
         <div class="summary">
-          <h1>You escaped!</h1>
-          <div id="win-stars" aria-label="Stars earned"></div>
+          <div>
+            <h1>You escaped!</h1>
+            <div id="win-stars" aria-label="Stars earned"></div>
+          </div>
           <dl id="win-stats"></dl>
           <p class="legend">
             <span class="dot start"></span> Start
