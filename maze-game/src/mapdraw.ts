@@ -24,6 +24,22 @@ const WALL_SEGMENTS: readonly (readonly [number, number, number, number])[] = [
   [0, 0, 0, 1],
 ];
 
+/**
+ * Adds the wall on the `dir` side of cell (x, y) to the current path, so
+ * that many walls can be stroked at once.
+ */
+export function traceWall(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  dir: Direction,
+  scale: number,
+): void {
+  const [x0, y0, x1, y1] = WALL_SEGMENTS[dir];
+  ctx.moveTo((x + x0) * scale, (y + y0) * scale);
+  ctx.lineTo((x + x1) * scale, (y + y1) * scale);
+}
+
 /** Strokes the wall on the `dir` side of cell (x, y) in the current style. */
 export function strokeWall(
   ctx: CanvasRenderingContext2D,
@@ -32,10 +48,8 @@ export function strokeWall(
   dir: Direction,
   scale: number,
 ): void {
-  const [x0, y0, x1, y1] = WALL_SEGMENTS[dir];
   ctx.beginPath();
-  ctx.moveTo((x + x0) * scale, (y + y0) * scale);
-  ctx.lineTo((x + x1) * scale, (y + y1) * scale);
+  traceWall(ctx, x, y, dir, scale);
   ctx.stroke();
 }
 

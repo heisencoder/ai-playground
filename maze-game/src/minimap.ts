@@ -1,7 +1,16 @@
 import { cameraFocus, type CameraPose } from './camera';
 import { STAIR_CELLS, stairCell } from './floors';
 import { currentFloor, floorOf, type GameState } from './game';
-import { cellIndex, DIRECTIONS, DX, DY, hasWall, North } from './maze';
+import {
+  cellIndex,
+  DIRECTIONS,
+  DX,
+  DY,
+  hasWall,
+  isPlaced,
+  North,
+  type Direction,
+} from './maze';
 import {
   drawArrow,
   drawDot,
@@ -9,6 +18,7 @@ import {
   strokeBarredWall,
   strokeStairs,
   strokeWall,
+  traceWall,
 } from './mapdraw';
 import { isBarred, isEdgeSeen } from './visibility';
 import { worldToCell } from './world';
@@ -49,30 +59,65 @@ export function drawFloorMap(
   ctx.lineWidth = Math.max(1, scale * 0.12);
   ctx.lineCap = 'round';
 
+  // Each kind of thing is drawn in one go: a large map has thousands of
+  // walls, and drawing them one at a time is slow.
+  for (const walked of [false, true]) {
+    ctx.fillStyle = walked ? FLOOR_VISITED : FLOOR_SEEN;
+    ctx.beginPath();
+    for (let y = 0; y < maze.height; y++) {
+      for (let x = 0; x < maze.width; x++) {
+        const index = cellIndex(maze, x, y);
+        if (seen.cells[index] !== 0 && (visited[index] !== 0) === walked) {
+          ctx.rect(x * scale, y * scale, scale, scale);
+        }
+      }
+    }
+    ctx.fill();
+  }
+  const isExit = (x: number, y: number, dir: Direction): boolean =>
+    x === maze.exit.x && y === maze.exit.y && dir === North;
+  ctx.strokeStyle = MAP_COLORS.wall;
+  ctx.beginPath();
+  const barred: [number, number, Direction][] = [];
   for (let y = 0; y < maze.height; y++) {
     for (let x = 0; x < maze.width; x++) {
-      const index = cellIndex(maze, x, y);
-      const floorSeen = seen.cells[index] !== 0;
-      if (floorSeen) {
-        ctx.fillStyle = visited[index] !== 0 ? FLOOR_VISITED : FLOOR_SEEN;
-        ctx.fillRect(x * scale, y * scale, scale, scale);
-      }
       for (const dir of DIRECTIONS) {
-        if (!hasWall(maze, x, y, dir) || !isEdgeSeen(maze, seen, x, y, dir)) {
+        if (
+          !hasWall(maze, x, y, dir) ||
+          !isEdgeSeen(maze, seen, x, y, dir) ||
+          isExit(x, y, dir)
+        ) {
           continue;
         }
-        const isExit = x === maze.exit.x && y === maze.exit.y && dir === North;
-        ctx.strokeStyle = isExit ? MAP_COLORS.exit : MAP_COLORS.wall;
         if (isBarred(maze, decor.grilles, x, y, dir)) {
-          strokeBarredWall(ctx, x, y, dir, scale);
+          barred.push([x, y, dir]);
         } else {
-          strokeWall(ctx, x, y, dir, scale);
+          traceWall(ctx, x, y, dir, scale);
         }
       }
-      if (seen.features[index] !== 0 && gems.has(index)) {
-        ctx.fillStyle = MAP_COLORS.gem;
-        drawDot(ctx, x + 0.5, y + 0.5, GEM_RADIUS, scale);
-      }
+    }
+  }
+  ctx.stroke();
+  for (const [x, y, dir] of barred) {
+    strokeBarredWall(ctx, x, y, dir, scale);
+  }
+  if (
+    isPlaced(maze.exit) &&
+    isEdgeSeen(maze, seen, maze.exit.x, maze.exit.y, North)
+  ) {
+    ctx.strokeStyle = MAP_COLORS.exit;
+    strokeWall(ctx, maze.exit.x, maze.exit.y, North, scale);
+  }
+  ctx.fillStyle = MAP_COLORS.gem;
+  for (const index of gems) {
+    if (seen.features[index] !== 0) {
+      drawDot(
+        ctx,
+        (index % maze.width) + 0.5,
+        Math.floor(index / maze.width) + 0.5,
+        GEM_RADIUS,
+        scale,
+      );
     }
   }
   ctx.strokeStyle = MAP_COLORS.stairs;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildGemLight } from './gemlight';
+import { buildGemLight, removeGemLight } from './gemlight';
 import {
   DOOR_ARCH,
   DOOR_SQUARE,
@@ -13,7 +13,7 @@ import {
   type LightBand,
 } from './lightmap';
 import { cellIndex, East } from './maze';
-import { castRay, createRayHit } from './raycaster';
+import { walkRay } from './raycaster';
 import { buildMaze, type Opening } from './testing';
 import {
   buildTileMap,
@@ -86,6 +86,39 @@ describe('buildGemLight', () => {
   });
 });
 
+describe('removeGemLight', () => {
+  const first = cellIndex(maze, 0, 0);
+  const second = cellIndex(maze, 1, 0);
+
+  it('leaves exactly the light of the gems that are still there', () => {
+    const light = buildGemLight(maze, map, [first, second]);
+    removeGemLight(light, maze, map, [second], first);
+    const rest = buildGemLight(maze, map, [second]);
+    expect(light.data).toEqual(rest.data);
+    expect(light.low).toEqual(rest.low);
+    expect(light.high).toEqual(rest.high);
+  });
+
+  it('returns a region that holds every sample that changed', () => {
+    const before = buildGemLight(maze, map, [first, second]);
+    const light = buildGemLight(maze, map, [first, second]);
+    const region = removeGemLight(light, maze, map, [second], first);
+    let changed = 0;
+    light.data.forEach((value, index) => {
+      if (value !== before.data[index]) {
+        changed++;
+        const column = index % light.columns;
+        const row = Math.floor(index / light.columns);
+        expect(column).toBeGreaterThanOrEqual(region.column0);
+        expect(column).toBeLessThan(region.column1);
+        expect(row).toBeGreaterThanOrEqual(region.row0);
+        expect(row).toBeLessThan(region.row1);
+      }
+    });
+    expect(changed).toBeGreaterThan(0);
+  });
+});
+
 describe('a wall with a barred opening', () => {
   // The wall south of the gem's cell is barred.
   const grilles = new Uint8Array(maze.width * maze.height * 4);
@@ -111,12 +144,13 @@ describe('a wall with a barred opening', () => {
   });
 
   it('does not stop a ray, which stops at the wall behind', () => {
-    const hit = createRayHit();
-    castRay(barred, cellCenter(1), cellCenter(0), 0, 1, hit);
-    expect(hit.kind).toBe(TILE_WALL);
-    expect(hit.distance).toBeGreaterThan(PERIOD);
-    castRay(map, cellCenter(1), cellCenter(0), 0, 1, hit);
-    expect(hit.distance).toBeLessThan(PERIOD / 2);
+    const tilesAlong = (tiles: typeof map): number => {
+      let count = 0;
+      walkRay(tiles, cellCenter(1), cellCenter(0), 0, 1, () => count++);
+      return count;
+    };
+    expect(tilesAlong(map)).toBe(1);
+    expect(tilesAlong(barred)).toBe(3);
   });
 });
 

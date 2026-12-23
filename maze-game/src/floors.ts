@@ -567,16 +567,16 @@ const STAIR_VIEW_NEAR = 2.5 * PERIOD;
 const STAIR_VIEW_ALONG = 12 * PERIOD;
 
 /**
- * Whether the floor at the other end of some stairway may be in view from
- * a world position: only from close to the stairway, or from in line with
- * it. Everywhere else the floors and walls hide it.
+ * The stairways through which the other floor may be in view from a world
+ * position: those close by, and those it is in line with. Everywhere else
+ * the floors and walls hide the other floor.
  */
 export function stairsInView(
   stairs: readonly Stairway[],
   x: number,
   y: number,
-): boolean {
-  return stairs.some((stair) => {
+): Stairway[] {
+  return stairs.filter((stair) => {
     const run = stairRun(stair);
     const offsetX = x - run.x;
     const offsetY = y - run.y;

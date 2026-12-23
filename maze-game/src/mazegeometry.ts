@@ -14,6 +14,13 @@ import {
   type Brick,
   type BrickWork,
 } from './bricks';
+import {
+  chunkAtWorld,
+  chunkGridFor,
+  inRegion,
+  wholeMap,
+  type TileRegion,
+} from './chunks';
 import { COBWEB_ANCHORS, COBWEB_HUB } from './decals';
 import { cobwebsOf, DECAL_FLIP, DECAL_KIND_MASK, type Decor } from './decor';
 import {
@@ -34,7 +41,6 @@ import {
 import {
   CELL_SIZE,
   cellCenter,
-  PERIOD,
   tileEnd,
   tileStart,
   TILE_GRILLE,
@@ -201,6 +207,11 @@ class MeshBuilder {
   }
 }
 
+/** Whether a geometry has nothing in it to draw. */
+export function isEmptyGeometry(geometry: BufferGeometry): boolean {
+  return (geometry.index?.count ?? 0) === 0;
+}
+
 function same(value: readonly number[]): CornerValues {
   return [value, value, value, value];
 }
@@ -325,13 +336,15 @@ function addOpeningCore(
  * border open floor, set back behind the faces of the bricks. Attributes:
  * `uv`, the place in the crack images (along the wall in world units, and
  * down from the top); `decalUv` across the face of the cell's wall; and
- * `decal`, the decal kind on the face (0 for none).
+ * `decal`, the decal kind on the face (0 for none). With `region`, only
+ * the mortar of the walls in those tiles.
  */
 export function buildWallGeometry(
   maze: Maze,
   map: TileMap,
   decor: Decor,
   work: BrickWork,
+  region: TileRegion = wholeMap(map),
 ): BufferGeometry {
   const builder = new MeshBuilder();
   const isWall = (x: number, y: number): boolean =>
@@ -349,8 +362,8 @@ export function buildWallGeometry(
   /** Whether the wall at a tile has an opening with mortar of its own. */
   const isFramed = (x: number, y: number): boolean =>
     openingStyle(maze, map, decor, x, y) !== 0;
-  for (let tileY = 0; tileY < map.height; tileY++) {
-    for (let tileX = 0; tileX < map.width; tileX++) {
+  for (let tileY = region.y0; tileY < region.y1; tileY++) {
+    for (let tileX = region.x0; tileX < region.x1; tileX++) {
       const style = openingStyle(maze, map, decor, tileX, tileY);
       if (style !== 0) {
         addOpeningCore(builder, style, tileX, tileY);
@@ -550,11 +563,10 @@ function brickTemplate(
   return { corner, bevel, normal, index };
 }
 
-/** Cells along each side of the blocks the bricks are drawn in. */
-const BRICK_BLOCK = 4;
-
-/** One block of bricks, in full and as plain boxes to draw from afar. */
+/** The bricks of one chunk, in full and as plain boxes to draw from afar. */
 export interface BrickBlock {
+  /** The chunk they are in: see chunks.ts. */
+  readonly chunk: number;
   readonly detailed: InstancedBufferGeometry;
   readonly plain: InstancedBufferGeometry;
   /**
@@ -565,8 +577,8 @@ export interface BrickBlock {
 }
 
 /**
- * The bricks, in blocks of the maze so that those out of view need not be
- * drawn. Each block draws one unit brick many times over; for each brick
+ * The bricks, by the chunk of the maze the middle of each is in, so that
+ * those out of view need not be drawn. Each block draws one unit brick many times over; for each brick
  * it holds `box` (its middle) and `size` (half its size along each axis),
  * `wall` (which way its wall runs, where the cell beside it starts, and
  * the decal values of the wall's two faces) and `tone` (its brightness,
@@ -595,13 +607,15 @@ export function buildBrickGeometries(
       };
     });
   const templates = [templatesFor(false), templatesFor(true)];
-  const blockSize = BRICK_BLOCK * PERIOD;
+  const grid = chunkGridFor(map);
   const blocks = new Map<number, Brick[]>();
-  const columns = Math.ceil(tileStart(map.width) / blockSize) + 1;
   for (const brick of work.bricks) {
-    const blockX = Math.floor((brick.min[0] + brick.max[0]) / 2 / blockSize);
-    const blockZ = Math.floor((brick.min[2] + brick.max[2]) / 2 / blockSize);
-    const key = (blockZ * columns + blockX) * 2 + (brick.whole ? 1 : 0);
+    const chunk = chunkAtWorld(
+      grid,
+      (brick.min[0] + brick.max[0]) / 2,
+      (brick.min[2] + brick.max[2]) / 2,
+    );
+    const key = chunk * 2 + (brick.whole ? 1 : 0);
     const list = blocks.get(key);
     if (list) {
       list.push(brick);
@@ -610,7 +624,7 @@ export function buildBrickGeometries(
     }
   }
   const geometries: BrickBlock[] = [];
-  for (const bricks of blocks.values()) {
+  for (const [key, bricks] of blocks) {
     const box = new Float32Array(bricks.length * 3);
     const size = new Float32Array(bricks.length * 3);
     const wall = new Float32Array(bricks.length * 4);
@@ -673,7 +687,7 @@ export function buildBrickGeometries(
       geometry.boundingSphere = new Sphere(center.clone(), radius);
       return geometry;
     });
-    geometries.push({ detailed, plain, whole });
+    geometries.push({ chunk: Math.floor(key / 2), detailed, plain, whole });
   }
   return geometries;
 }
@@ -1031,16 +1045,18 @@ function addBar(
 
 /**
  * The iron bars of every barred opening: upright ones from its bottom to
- * its top, and one or two across it. Attribute: `color`.
+ * its top, and one or two across it. Attribute: `color`. With `region`,
+ * only the bars in those tiles.
  */
 export function buildBarGeometry(
   maze: Maze,
   map: TileMap,
   decor: Decor,
+  region: TileRegion = wholeMap(map),
 ): BufferGeometry {
   const builder = new MeshBuilder();
-  for (let tileY = 0; tileY < map.height; tileY++) {
-    for (let tileX = 0; tileX < map.width; tileX++) {
+  for (let tileY = region.y0; tileY < region.y1; tileY++) {
+    for (let tileX = region.x0; tileX < region.x1; tileX++) {
       if (map.tiles[tileY * map.width + tileX] !== TILE_GRILLE) {
         continue;
       }
@@ -1177,9 +1193,14 @@ export const COBWEB_SHADOW_TORCH = 2;
  * flattens into its shadows: one for each of the two walls behind it and
  * for each kind of light, the player's torch and the wall torches. On
  * those `shadow` names the light, `normal` is the wall's, pointing into
- * the cell, and `plane` is where the wall is along that normal.
+ * the cell, and `plane` is where the wall is along that normal. With
+ * `region`, only the webs of the cells in those tiles.
  */
-export function buildCobwebGeometry(maze: Maze, decor: Decor): BufferGeometry {
+export function buildCobwebGeometry(
+  maze: Maze,
+  decor: Decor,
+  region?: TileRegion,
+): BufferGeometry {
   const builder = new MeshBuilder();
   const [uvA, uvB, uvC] = COBWEB_ANCHORS.map((uv) => [...uv]);
   const hubUv = [...COBWEB_HUB];
@@ -1190,6 +1211,9 @@ export function buildCobwebGeometry(maze: Maze, decor: Decor): BufferGeometry {
   const weightA = 1 - weightB - weightC;
   for (const { spot, corner, variant } of cobwebsOf(maze, decor)) {
     const { x, y, dir } = spot;
+    if (region && !inRegion(region, x * 2 + 1, y * 2 + 1)) {
+      continue;
+    }
     const half = CELL_SIZE / 2 - COBWEB_GAP;
     const px = cellCenter(x) + (DX[dir] + DX[corner]) * half;
     const pz = cellCenter(y) + (DY[dir] + DY[corner]) * half;

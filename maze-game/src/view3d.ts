@@ -26,6 +26,15 @@ import {
 } from 'three';
 import { cameraFocus, type CameraPose } from './camera';
 import {
+  chunkCenter,
+  chunkGridFor,
+  chunkOfCell,
+  chunkRegion,
+  markSeenFrom,
+  markSeenThroughStairs,
+  SightMap,
+} from './chunks';
+import {
   categoryOf,
   COBWEB_SIZE,
   createCobwebs,
@@ -42,11 +51,13 @@ import {
   CHANNEL_MOSS,
   CHANNEL_WALL_TORCH,
   createLightImage,
+  LIGHT_CHANNELS,
   exitLightMap,
   writeLightChannel,
+  grown,
   type LightImage,
 } from './lighttexture';
-import type { LightMap } from './lightmap';
+import type { LightMap, SampleRegion } from './lightmap';
 import { isPlaced, type Maze } from './maze';
 import { layBricks } from './bricks';
 import {
@@ -59,6 +70,7 @@ import {
   buildStairGeometries,
   buildTorchBodyGeometry,
   buildWallGeometry,
+  isEmptyGeometry,
   WALL_HEIGHT,
 } from './mazegeometry';
 import type { Palette, Rgb } from './palette';
@@ -94,7 +106,7 @@ import {
   wallTorchFlicker,
 } from './torchlight';
 import { buildTorchDirections, type WallTorch } from './walltorch';
-import { cellCenter, type TileMap } from './world';
+import { cellCenter, type TileMap, worldToCell } from './world';
 
 /** Everything about a maze that stays the same while it is played. */
 export interface Level {
@@ -107,7 +119,10 @@ export interface Level {
   readonly exitLight: ExitLight | null;
   readonly torchLight: LightMap;
   readonly mossLight: LightMap;
-  /** Light from the gems; replaced with `setGemLight` when one is taken. */
+  /**
+   * Light from the gems. When a gem is taken it is changed in place, and
+   * `refreshGemLight` says where.
+   */
   readonly gemLight: LightMap;
 }
 
@@ -163,6 +178,11 @@ const FLAME_SWAY_PHASE = 1.7;
 const GEM_RADIUS = 0.13;
 const GEM_STRETCH = 1.4;
 const GEM_BOB = 0.04;
+/**
+ * Floors and ceilings are drawn after the walls, which hide most of them:
+ * what is hidden then costs next to nothing.
+ */
+const SLAB_RENDER_ORDER = 1e6;
 /** How dark the mortar between the bricks of the steps is. */
 const STEP_MORTAR_SHADE = 0.45;
 
@@ -245,6 +265,20 @@ function createLighting(): Lighting {
   };
 }
 
+/** The part of a floor in one chunk of its map: see chunks.ts. */
+interface ChunkMeshes {
+  readonly chunk: number;
+  /** The middle of the chunk, at the height of the eye above its floor. */
+  readonly center: Vector3;
+  /** Distance from the camera, in the frame being drawn. */
+  distance: number;
+  /** The bricks: each block in full and as plain boxes. */
+  readonly bricks: { detailed: Mesh; plain: Mesh; sphere: Sphere }[];
+  /** The mortar, the bars and the bodies of the wall torches. */
+  readonly solids: Mesh[];
+  readonly cobwebs: Mesh[];
+}
+
 /**
  * One floor on show. Each floor is a scene of its own, in which its floor
  * is at height 0: the camera is moved up or down to draw it in place.
@@ -255,8 +289,12 @@ interface FloorScene {
   readonly lighting: Lighting;
   readonly gemMaterial: ShaderMaterial;
   readonly gems: Map<number, Mesh>;
-  /** The bricks, in blocks: each in full and as plain boxes. */
-  readonly brickBlocks: { detailed: Mesh; plain: Mesh; sphere: Sphere }[];
+  /** The walls, in the chunks that have any. */
+  readonly chunks: ChunkMeshes[];
+  /** Which chunks can be seen from where. */
+  readonly sight: SightMap;
+  /** For each chunk, whether any of it may be in view in this frame. */
+  readonly seen: Uint8Array;
   readonly lightImage: LightImage;
   readonly lightTextures: DataTexture[];
   readonly visitedTexture: DataTexture;
@@ -385,7 +423,24 @@ export class MazeView {
     const { maze, map, decor, palette, wallTorches } = level;
     const scene = new Scene();
     const lighting = createLighting();
-    const brickBlocks: FloorScene['brickBlocks'] = [];
+    const grid = chunkGridFor(map);
+    const chunks = new Map<number, ChunkMeshes>();
+    const chunkMeshes = (chunk: number): ChunkMeshes => {
+      let meshes = chunks.get(chunk);
+      if (meshes === undefined) {
+        const { x, z } = chunkCenter(grid, chunk);
+        meshes = {
+          chunk,
+          center: new Vector3(x, EYE_HEIGHT, z),
+          distance: 0,
+          bricks: [],
+          solids: [],
+          cobwebs: [],
+        };
+        chunks.set(chunk, meshes);
+      }
+      return meshes;
+    };
     lighting.uPortalX.value = cellCenter(maze.exit.x);
 
     const image = createLightImage(map);
@@ -468,6 +523,19 @@ export class MazeView {
       return mesh;
     };
 
+    /** Adds what there is of a geometry to the meshes of a chunk. */
+    const addTo = (
+      meshes: Mesh[],
+      geometry: BufferGeometry,
+      material: ShaderMaterial,
+    ): void => {
+      if (isEmptyGeometry(geometry)) {
+        geometry.dispose();
+      } else {
+        meshes.push(add(geometry, material));
+      }
+    };
+
     const work = layBricks(maze, map, decor);
     const wallUniforms = {
       ...brickUniforms,
@@ -476,10 +544,9 @@ export class MazeView {
       uDecalColor: { value: this.decalColors },
       uDecalDraw: { value: this.decalDraw },
     };
-    add(
-      buildWallGeometry(maze, map, decor, work),
-      lit(WALL_VERTEX, WALL_FRAGMENT, wallUniforms, { MORTAR: '' }),
-    );
+    const mortarMaterial = lit(WALL_VERTEX, WALL_FRAGMENT, wallUniforms, {
+      MORTAR: '',
+    });
     const brickMaterial = lit(BRICK_VERTEX, WALL_FRAGMENT, wallUniforms);
     // The bricks and stones around openings.
     const stoneMaterial = lit(BRICK_VERTEX, WALL_FRAGMENT, wallUniforms, {
@@ -487,7 +554,7 @@ export class MazeView {
     });
     for (const block of buildBrickGeometries(map, work)) {
       const material = block.whole ? stoneMaterial : brickMaterial;
-      brickBlocks.push({
+      chunkMeshes(block.chunk).bricks.push({
         detailed: add(block.detailed, material),
         plain: add(block.plain, material),
         sphere: block.detailed.boundingSphere ?? new Sphere(),
@@ -506,18 +573,17 @@ export class MazeView {
       lit(SLAB_VERTEX, SLAB_FRAGMENT, slabUniforms(palette.floor), {
         FLOOR: '',
       }),
-    );
+    ).renderOrder = SLAB_RENDER_ORDER;
     add(
       buildSlabGeometry(map, WALL_HEIGHT, false, index > 0 ? this.stairs : []),
       lit(SLAB_VERTEX, SLAB_FRAGMENT, slabUniforms(palette.ceiling)),
-    );
-    add(
-      buildBarGeometry(maze, map, decor),
-      lit(SOLID_VERTEX, SOLID_FRAGMENT, {}),
-    );
-    add(
-      buildTorchBodyGeometry(wallTorches),
-      lit(SOLID_VERTEX, SOLID_FRAGMENT, {}, { NEAR_CLIP: '' }),
+    ).renderOrder = SLAB_RENDER_ORDER;
+    const barMaterial = lit(SOLID_VERTEX, SOLID_FRAGMENT, {});
+    const torchMaterial = lit(
+      SOLID_VERTEX,
+      SOLID_FRAGMENT,
+      {},
+      { NEAR_CLIP: '' },
     );
     if (isPlaced(maze.exit)) {
       add(
@@ -541,7 +607,30 @@ export class MazeView {
     cobwebs.transparent = true;
     cobwebs.depthWrite = false;
     cobwebs.side = DoubleSide;
-    add(buildCobwebGeometry(maze, decor), cobwebs);
+    for (let chunk = 0; chunk < grid.columns * grid.rows; chunk++) {
+      const region = chunkRegion(grid, map, chunk);
+      const meshes = chunkMeshes(chunk);
+      addTo(
+        meshes.solids,
+        buildWallGeometry(maze, map, decor, work, region),
+        mortarMaterial,
+      );
+      addTo(
+        meshes.solids,
+        buildBarGeometry(maze, map, decor, region),
+        barMaterial,
+      );
+      addTo(
+        meshes.solids,
+        buildTorchBodyGeometry(
+          wallTorches.filter(
+            (torch) => chunkOfCell(grid, torch.x, torch.y) === chunk,
+          ),
+        ),
+        torchMaterial,
+      );
+      addTo(meshes.cobwebs, buildCobwebGeometry(maze, decor, region), cobwebs);
+    }
     const flames = add(
       buildFlameGeometry(wallTorches),
       this.own(
@@ -572,21 +661,41 @@ export class MazeView {
       lighting,
       gemMaterial,
       gems: new Map(),
-      brickBlocks,
+      chunks: [...chunks.values()],
+      sight: new SightMap(map, grid),
+      seen: new Uint8Array(grid.columns * grid.rows),
       lightImage: image,
       lightTextures,
       visitedTexture: visited,
     };
   }
 
-  /** Replaces the light from the gems of a floor, after one was taken. */
-  setGemLight(floor: number, light: LightMap): void {
+  /**
+   * Shows the light from the gems of a floor again, after it has changed
+   * within `region`.
+   */
+  refreshGemLight(floor: number, region: SampleRegion): void {
     const target = this.floors.at(floor);
     if (target === undefined) {
       return;
     }
-    writeLightChannel(target.lightImage, CHANNEL_GEM, light, target.level.map);
+    const { level, lightImage } = target;
+    const changed = grown(region, lightImage);
+    writeLightChannel(
+      lightImage,
+      CHANNEL_GEM,
+      level.gemLight,
+      level.map,
+      changed,
+    );
+    const start = changed.column0 * LIGHT_CHANNELS;
+    const count = (changed.column1 - changed.column0) * LIGHT_CHANNELS;
+    const rowLength = lightImage.columns * LIGHT_CHANNELS;
     for (const texture of target.lightTextures) {
+      // Only the rows that changed are sent to the graphics card again.
+      for (let row = changed.row0; row < changed.row1; row++) {
+        texture.addUpdateRange(row * rowLength + start, count);
+      }
       texture.needsUpdate = true;
     }
   }
@@ -612,10 +721,10 @@ export class MazeView {
 
     // The floor the player is on goes last, over what shows of the others
     // through a stairway; those are skipped where none can be in view.
-    const others = stairsInView(this.stairs, player.x, player.y);
+    const stairs = stairsInView(this.stairs, player.x, player.y);
     const order = this.floors
       .map((_, index) => index)
-      .filter((index) => index !== frame.floor && others);
+      .filter((index) => index !== frame.floor && stairs.length > 0);
     order.push(frame.floor);
     for (const index of order) {
       const floor = this.floors.at(index);
@@ -638,13 +747,21 @@ export class MazeView {
       lighting.uTorchIntensity.value = torch.intensity;
       lighting.uTorchFlicker.value = torchFlicker(time);
       lighting.uPulse.value.set(wallTorchFlicker(time), mossPulse(time));
-      for (const { detailed, plain, sphere } of floor.brickBlocks) {
-        const near =
-          sphere.center.distanceTo(this.camera.position) - sphere.radius <
-          BRICK_DETAIL_RANGE;
-        detailed.visible = near;
-        plain.visible = !near;
+      floor.seen.fill(0);
+      if (index === frame.floor) {
+        // The camera is in the player's cell or just behind it.
+        for (const at of [pose, player]) {
+          markSeenFrom(
+            floor.seen,
+            floor.sight,
+            Math.floor(worldToCell(at.x)),
+            Math.floor(worldToCell(at.y)),
+          );
+        }
+      } else {
+        markSeenThroughStairs(floor.seen, floor.sight, stairs);
       }
+      this.showChunks(floor);
       this.syncVisited(floor, index, frame);
       this.syncGems(floor, frame.floors[index].gems, time);
       this.renderer.render(floor.scene, this.camera);
@@ -652,6 +769,37 @@ export class MazeView {
         this.renderer.render(this.stairScene, this.camera);
       }
     }
+  }
+
+  /**
+   * Shows the chunks of a floor that may be in view and hides the rest,
+   * and has them drawn from the nearest to the farthest, so that what is
+   * hidden behind nearer walls is not worked out in full.
+   */
+  private showChunks(floor: FloorScene): void {
+    const eye = this.camera.position;
+    for (const chunk of floor.chunks) {
+      chunk.distance = chunk.center.distanceTo(eye);
+    }
+    floor.chunks.sort((a, b) => a.distance - b.distance);
+    floor.chunks.forEach((chunk, rank) => {
+      const shown = floor.seen[chunk.chunk] !== 0;
+      for (const { detailed, plain, sphere } of chunk.bricks) {
+        const near =
+          sphere.center.distanceTo(eye) - sphere.radius < BRICK_DETAIL_RANGE;
+        detailed.visible = shown && near;
+        plain.visible = shown && !near;
+        // The bricks of a chunk stand in front of its mortar.
+        detailed.renderOrder = plain.renderOrder = rank * 2;
+      }
+      for (const mesh of chunk.solids) {
+        mesh.visible = shown;
+        mesh.renderOrder = rank * 2 + 1;
+      }
+      for (const mesh of chunk.cobwebs) {
+        mesh.visible = shown;
+      }
+    });
   }
 
   /** Brings the picture of the cells walked on a floor up to date. */
@@ -691,6 +839,7 @@ export class MazeView {
     time: number,
   ): void {
     const { width } = floor.level.maze;
+    const { grid } = floor.sight;
     for (const [cell, mesh] of floor.gems) {
       if (!gems.has(cell)) {
         floor.scene.remove(mesh);
@@ -707,6 +856,10 @@ export class MazeView {
         floor.gems.set(cell, mesh);
         floor.scene.add(mesh);
       }
+      mesh.visible =
+        floor.seen[
+          chunkOfCell(grid, cell % width, Math.floor(cell / width))
+        ] !== 0;
       // The cell index gives each gem its own phase.
       mesh.position.y = GEM_HEIGHT - GEM_BOB * Math.sin(time * 3 + cell);
       mesh.rotation.y = time * 2 + cell;

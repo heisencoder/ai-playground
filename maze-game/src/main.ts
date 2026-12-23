@@ -28,7 +28,7 @@ import {
 } from './game';
 import { buildExitLight } from './exitlight';
 import { footingAt } from './floors';
-import { buildGemLight } from './gemlight';
+import { buildGemLight, removeGemLight } from './gemlight';
 import { actionForKey, InputQueue } from './input';
 import type { LightMap } from './lightmap';
 import { isPlaced } from './maze';
@@ -69,6 +69,13 @@ interface Transition {
   readonly newCell: number | null;
 }
 
+/** Sets the text of an element, leaving it alone if it shows that already. */
+function setText(element: HTMLElement, text: string): void {
+  if (element.textContent !== text) {
+    element.textContent = text;
+  }
+}
+
 class App {
   private readonly view = new MazeView(byId('view', HTMLCanvasElement));
   private readonly minimap = byId('minimap', HTMLCanvasElement);
@@ -96,6 +103,8 @@ class App {
   private state: GameState;
   /** The tile map of each floor. */
   private maps: TileMap[];
+  /** The light of the gems still on each floor. */
+  private gemLights: LightMap[] = [];
   private palette: Palette;
   private transition: Transition | null = null;
   private particles: Particle[] = [];
@@ -106,6 +115,9 @@ class App {
   private minimapWidth = 0;
   private minimapHeight = 0;
   private fullMap = false;
+  /** Whether the map on screen no longer shows the state of the game. */
+  private mapStale = true;
+  private confettiDrawn = false;
 
   constructor() {
     const query = readQuery(location.search);
@@ -146,13 +158,11 @@ class App {
     );
   }
 
-  private buildGemLight(floor: number): LightMap {
-    const { maze, gems } = this.state.floors[floor];
-    return buildGemLight(maze, this.maps[floor], gems);
-  }
-
   /** Hands the current maze and its fixed lights to the 3D view. */
   private showLevel(): void {
+    this.gemLights = this.state.floors.map(({ maze, gems }, floor) =>
+      buildGemLight(maze, this.maps[floor], gems),
+    );
     this.view.setLevel(
       this.state.floors.map(({ maze, decor, wallTorches }, floor) => {
         const map = this.maps[floor];
@@ -165,7 +175,7 @@ class App {
           exitLight: isPlaced(maze.exit) ? buildExitLight(maze, map) : null,
           torchLight: buildTorchLight(map, wallTorches),
           mossLight: buildMossLight(map, decor.glowMoss),
-          gemLight: this.buildGemLight(floor),
+          gemLight: this.gemLights[floor],
         };
       }),
       this.state.stairs,
@@ -187,6 +197,7 @@ class App {
     this.elapsedMs = 0;
     this.started = false;
     this.input.clear();
+    this.mapStale = true;
     this.menu.hidden = true;
     this.win.hidden = true;
     this.sizeInput.value = String(size);
@@ -366,6 +377,7 @@ class App {
     this.minimap.width = Math.round(this.minimapWidth * ratio);
     this.minimap.height = Math.round(this.minimapHeight * ratio);
     this.minimapCtx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    this.mapStale = true;
   }
 
   private perform(action: Action, now: number): void {
@@ -380,8 +392,19 @@ class App {
         ? event.to.y * this.state.config.width + event.to.x
         : null;
     this.started = true;
-    if (event.collectedGem) {
-      this.view.setGemLight(floor, this.buildGemLight(floor));
+    this.mapStale = true;
+    if (event.collectedGem && entered !== null) {
+      const { maze, gems } = this.state.floors[floor];
+      this.view.refreshGemLight(
+        floor,
+        removeGemLight(
+          this.gemLights[floor],
+          maze,
+          this.maps[floor],
+          gems,
+          entered,
+        ),
+      );
     }
     this.transition = {
       event,
@@ -515,11 +538,48 @@ class App {
   }
 
   private updateHud(): void {
-    this.hudTime.textContent = formatTime(this.elapsedMs);
-    this.hudSteps.textContent = String(this.state.steps);
-    this.hudGems.textContent = `${gemsCollected(this.state)}/${this.state.totalGems}`;
-    this.hudTorch.textContent = this.state.torch.toFixed(1);
-    this.hudCompass.textContent = COMPASS[this.state.pose.dir];
+    setText(this.hudTime, formatTime(this.elapsedMs));
+    setText(this.hudSteps, String(this.state.steps));
+    setText(
+      this.hudGems,
+      `${gemsCollected(this.state)}/${this.state.totalGems}`,
+    );
+    setText(this.hudTorch, this.state.torch.toFixed(1));
+    setText(this.hudCompass, COMPASS[this.state.pose.dir]);
+  }
+
+  /**
+   * Draws the map again if it has changed: while the player moves or
+   * turns, and after anything else that it shows has changed. Standing
+   * still costs nothing.
+   */
+  private drawMap(camera: CameraPose): void {
+    if (this.minimap.hidden || !(this.mapStale || this.transition !== null)) {
+      return;
+    }
+    // One more time once the player has come to rest.
+    this.mapStale = this.transition !== null;
+    if (this.fullMap) {
+      drawFullMap(
+        this.minimapCtx,
+        this.state,
+        camera,
+        this.minimapWidth,
+        this.minimapHeight,
+      );
+    } else {
+      drawMinimap(this.minimapCtx, this.state, camera, this.minimapWidth);
+    }
+  }
+
+  private drawConfetti(seconds: number): void {
+    if (this.particles.length === 0 && !this.confettiDrawn) {
+      return;
+    }
+    this.confettiCtx.clearRect(0, 0, innerWidth, innerHeight);
+    this.particles = updateConfetti(this.particles, seconds, innerHeight);
+    drawConfetti(this.confettiCtx, this.particles);
+    this.confettiDrawn = this.particles.length > 0;
   }
 
   private readonly frame = (now: number): void => {
@@ -540,33 +600,16 @@ class App {
       torchRange: this.state.torch,
       time: this.sceneTime,
     });
-    this.fade.style.opacity = String(camera.fade);
-
-    if (!this.minimap.hidden && this.fullMap) {
-      drawFullMap(
-        this.minimapCtx,
-        this.state,
-        camera,
-        this.minimapWidth,
-        this.minimapHeight,
-      );
-    } else if (!this.minimap.hidden) {
-      drawMinimap(this.minimapCtx, this.state, camera, this.minimapWidth);
+    const fade = String(camera.fade);
+    if (this.fade.style.opacity !== fade) {
+      this.fade.style.opacity = fade;
     }
+    this.drawMap(camera);
     this.updateHud();
     if (!this.win.hidden) {
       this.replay.update(dt / MS_PER_SECOND);
     }
-
-    this.confettiCtx.clearRect(0, 0, innerWidth, innerHeight);
-    if (this.particles.length > 0) {
-      this.particles = updateConfetti(
-        this.particles,
-        dt / MS_PER_SECOND,
-        innerHeight,
-      );
-      drawConfetti(this.confettiCtx, this.particles);
-    }
+    this.drawConfetti(dt / MS_PER_SECOND);
     requestAnimationFrame(this.frame);
   };
 }

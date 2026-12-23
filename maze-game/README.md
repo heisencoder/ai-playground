@@ -176,7 +176,8 @@ Individual scripts: `format`, `format:check`, `lint`, `typecheck`, `test`,
 | `src/decals.ts`       | Procedural images for moss, stains, marks and cobwebs |
 | `src/raster.ts`       | Line drawing shared by the procedural images          |
 | `src/world.ts`        | Maps the cell grid to world-space tiles               |
-| `src/raycaster.ts`    | Ray/tile intersection, used for lines of sight        |
+| `src/raycaster.ts`    | Walks a ray through the tiles, for lines of sight     |
+| `src/chunks.ts`       | Splits the maze into chunks, and finds those in view  |
 | `src/torchlight.ts`   | Brightness and flicker of the player's torch          |
 | `src/lighttexture.ts` | Packs the fixed lights into one image for the shaders |
 | `src/bricks.ts`       | Lays every brick of the walls                         |
