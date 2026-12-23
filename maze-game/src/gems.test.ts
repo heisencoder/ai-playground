@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { generateMaze } from './carve';
 import { floorAfterMove, generateBuilding, type Stairway } from './floors';
-import { gemsAlong, placeGems } from './gems';
+import { gemsAlong, gemsElsewhere, placeGems } from './gems';
 import { isPlaced, type Maze } from './maze';
 import { createRng, randomInt, type Rng } from './rng';
 import {
@@ -132,7 +132,7 @@ describe.each(BOARDS)('placeGems on %i cells a side, %i floors', (size, n) => {
     for (const one of boards) {
       const { walks, route } = one;
       const room = walks.deadEnds().filter((end) => !route.includes(end));
-      const needed = gemsAlong(walks.count - route.length, walks.count);
+      const needed = gemsElsewhere(walks.count - route.length, walks.count);
       const inView = gemsInView(one).length;
       expect(gemPlaces(one).length).toBeGreaterThanOrEqual(
         Math.min(room.length, needed),
@@ -185,6 +185,49 @@ describe('the torch of a player who explores', () => {
     const dark = ranges.filter((range) => range < 1).length / ranges.length;
     expect(dark).toBeGreaterThan(0.05);
     expect(dark).toBeLessThan(0.2);
+  });
+});
+
+describe('gems in view of a wrong way', () => {
+  it.each([
+    [20, 2],
+    [30, 2],
+  ])(
+    'are about as many as on the way out, on %i cells a side, %i floors',
+    (size, floors) => {
+      const right = { gems: 0, steps: 0 };
+      const wrong = { gems: 0, steps: 0 };
+      for (let index = 0; index < 6; index++) {
+        const one = board(size, floors, `wrong${index}`);
+        const { walks, route } = one;
+        const places = gemPlaces(one);
+        const parents = walks.parentsFrom(route[0]);
+        right.gems += gemsInView(one).length;
+        right.steps += route.length;
+        for (const end of walks.deadEnds()) {
+          // The part of the way to a dead end that is off the way out.
+          const way = walks
+            .route(route[0], end)
+            .filter((place) => !route.includes(place));
+          if (way.length >= 10) {
+            wrong.gems += endsInView(parents, way, places).length;
+            wrong.gems += places.includes(end) ? 1 : 0;
+            wrong.steps += way.length;
+          }
+        }
+      }
+      const ratio = wrong.gems / wrong.steps / (right.gems / right.steps);
+      expect(ratio).toBeGreaterThan(0.65);
+      expect(ratio).toBeLessThan(1.35);
+    },
+  );
+});
+
+describe('gemsElsewhere', () => {
+  it('adds more off the way out on large boards only', () => {
+    expect(gemsElsewhere(700, 800)).toBe(gemsAlong(700, 800));
+    expect(gemsElsewhere(1700, 1800)).toBe(2 * gemsAlong(1700, 1800));
+    expect(gemsElsewhere(3000, 3200)).toBe(2 * gemsAlong(3000, 3200));
   });
 });
 

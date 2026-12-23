@@ -6,15 +6,35 @@ import { endsInView, type NearbyEnd } from './wayout';
 
 /** Gems for each cell of a passage, on all but the largest boards. */
 const GEMS_PER_CELL = 0.175;
-/** About the most gems on a board, however large. */
-const MAX_GEMS = 84;
+/** From this many gems on, they are spread thinner the larger the board. */
+const FULL_GEMS = 84;
+/**
+ * Boards with more cells than this get more gems off the way out, up to
+ * `LARGE_BOARD_FACTOR` times as many. Spread thin, most gems there are too
+ * deep in side passages to be seen in passing, unlike those along the way
+ * out, which are chosen to be in view.
+ */
+const LARGE_BOARD_CELLS = 800;
+const LARGE_BOARD_FACTOR = 2;
 
 /**
  * How many gems belong along passages of a number of cells, on a board of
  * `boardCells`. The passages do not always have dead ends enough for them.
  */
 export function gemsAlong(cells: number, boardCells: number): number {
-  return Math.ceil(cells * Math.min(GEMS_PER_CELL, MAX_GEMS / boardCells));
+  return Math.ceil(cells * Math.min(GEMS_PER_CELL, FULL_GEMS / boardCells));
+}
+
+/**
+ * How many gems belong in the rest of a maze, off the way out, so that about
+ * as many are in view along a wrong way as along the right one.
+ */
+export function gemsElsewhere(cells: number, boardCells: number): number {
+  const factor = Math.min(
+    LARGE_BOARD_FACTOR,
+    Math.max(1, boardCells / LARGE_BOARD_CELLS),
+  );
+  return Math.ceil(gemsAlong(cells, boardCells) * factor);
 }
 
 /**
@@ -77,7 +97,7 @@ function placeOtherGems(
  * Chooses the cells of a maze's gems, for each of its floors: always dead
  * ends, and never on the way from the start to the exit. Some are spread
  * evenly along that way, in view from it, and the others over the rest of
- * the maze, about as many for each cell there: see gemsAlong. So a player
+ * the maze, about as many in view there: see gemsElsewhere. So a player
  * finds as much light on a wrong way as on the right one.
  */
 export function placeGems(
@@ -107,7 +127,7 @@ export function placeGems(
     walks,
     shuffle(rng, ends),
     nearRoute,
-    gemsAlong(walks.count - route.length, walks.count),
+    gemsElsewhere(walks.count - route.length, walks.count),
   );
   const gems = mazes.map(() => new Set<number>());
   for (const place of [...nearRoute, ...others]) {

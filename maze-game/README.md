@@ -90,10 +90,10 @@ Features:
 - Gems to collect, always in dead ends and never on the shortest way out.
   Some are spread along that way, where the gem or its glow can be seen from
   it, as evenly as the dead ends allow. The others are spread over the rest
-  of the maze, as many for each cell there as along the way out, so that a
-  wrong way has light on it too. On 20×20 with two floors most dead ends have a gem. A gem casts a blue
-  light that fills its own cell and spills into the cells next to it, until it
-  is picked up.
+  of the maze, so that about as many are in view along a wrong way as along
+  the way out. On 20×20 with two floors there are about 84, in most of the
+  dead ends; from 30×30 on about 160. A gem casts a blue light that fills its
+  own cell and spills into the cells next to it, until it is picked up.
 - A torch that dims. It starts by lighting five cells ahead and loses range
   with time and with every step into a cell you have not visited. Turns, and
   steps into cells you have visited, cost only the time they take. Each gem
