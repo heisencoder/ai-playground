@@ -38,7 +38,7 @@ import {
   roomCells,
   type Room,
 } from './rooms';
-import { gemCountFor, placeGems } from './gems';
+import { placeGems } from './gems';
 import { createRng } from './rng';
 import {
   clampTorch,
@@ -284,11 +284,7 @@ export function createGameFromFloors(
     totalGems,
     history: [pose],
     torch: TORCH_START,
-    torchRates: torchRatesFor(
-      maze.width,
-      maze.height * floors.length,
-      totalGems,
-    ),
+    torchRates: torchRatesFor(maze.width * maze.height * floors.length),
   };
   look(state);
   return state;
@@ -336,12 +332,10 @@ export function createGame(config: GameConfig): GameState {
     mazes = building.floors;
     stairs = building.stairs;
   }
-  const totalGems = gemCountFor(config.width, config.height, count);
   const gemsByFloor = placeGems(
     mazes,
     stairs,
     createRng(`${config.seed}:gems`),
-    totalGems,
   );
   const furnished = mazes.map((carved, index) => {
     // Separate generators, so that one floor does not change another, and

@@ -1,50 +1,27 @@
 import { floorAfterMove, type Stairway } from './floors';
 import { isPlaced, type Maze } from './maze';
 import { randomInt, shuffle, type Rng } from './rng';
-import { TORCH_GEM_BOOST, torchRatesFor } from './torch';
+import { TORCH_GEM_BOOST, torchRatesFor, type TorchRates } from './torch';
 import { Walks } from './walks';
 import { endsInView, type NearbyEnd } from './wayout';
 
-const CELLS_PER_GEM = 12;
-const MAX_GEMS = 40;
-
-export function gemCountFor(width: number, height: number, floors = 1): number {
-  const cells = width * height * floors;
-  return Math.min(
-    MAX_GEMS,
-    Math.max(1, Math.round(cells / CELLS_PER_GEM)),
-    cells - 1,
-  );
-}
-
-/** The steady pace that the gems on the way out are meant for. */
+/** The steady pace that the gems are meant for. */
 export const SECONDS_PER_STEP = 1;
 /**
- * How many steps a player takes on the way out for each step of the
- * shortest way, wrong turns included, with the torch as bright at the end
- * as at the start. With fewer wrong turns it gets brighter.
+ * How many steps a player takes for each new cell of a passage, with the
+ * torch as bright at the end of it as at the start. Walking down a dead end
+ * and back takes two, so that one costs no light at a steady pace.
  */
-export const STEPS_PER_ROUTE_STEP = 3;
+export const STEPS_PER_CELL = 3;
 
 /**
- * How many of a board's gems should be in view of the way out: enough to
- * make up for what the torch loses on it. Few mazes have dead ends in view
- * for more than that, and some have fewer.
+ * How many gems belong along passages of a number of cells: enough to make
+ * up for what the torch loses there. The passages of a maze do not always
+ * have dead ends enough for them.
  */
-export function routeGemCount(
-  maze: Maze,
-  floors: number,
-  routeSteps: number,
-  totalGems: number,
-): number {
-  const { perSecond, perNewCell } = torchRatesFor(
-    maze.width,
-    maze.height * floors,
-    totalGems,
-  );
-  const lossPerStep = perSecond * SECONDS_PER_STEP + perNewCell;
-  const loss = routeSteps * STEPS_PER_ROUTE_STEP * lossPerStep;
-  return Math.min(totalGems, Math.ceil(loss / TORCH_GEM_BOOST));
+export function gemsAlong(cells: number, rates: TorchRates): number {
+  const loss = rates.perSecond * SECONDS_PER_STEP + rates.perNewCell;
+  return Math.ceil((cells * STEPS_PER_CELL * loss) / TORCH_GEM_BOOST);
 }
 
 /**
@@ -76,18 +53,44 @@ function placeRouteGems(
 }
 
 /**
+ * Spreads gems evenly over the dead ends in `ends`: each goes where the
+ * walk to the nearest gem, counting those already `placed`, is longest.
+ */
+function placeOtherGems(
+  walks: Walks,
+  ends: readonly number[],
+  placed: readonly number[],
+  count: number,
+): number[] {
+  const toGem = new Map(ends.map((place) => [place, Infinity]));
+  const countIn = (gem: number): void => {
+    toGem.delete(gem);
+    const steps = walks.from(gem);
+    for (const [place, nearest] of toGem) {
+      toGem.set(place, Math.min(nearest, steps[place]));
+    }
+  };
+  placed.forEach(countIn);
+  const gems: number[] = [];
+  while (gems.length < count && toGem.size > 0) {
+    const [[farthest]] = [...toGem].sort(([, one], [, other]) => other - one);
+    countIn(farthest);
+    gems.push(farthest);
+  }
+  return gems;
+}
+
+/**
  * Chooses the cells of a maze's gems, for each of its floors: always dead
  * ends, and never on the way from the start to the exit. Some are spread
- * evenly along that way, in view from it, so that a player who keeps to it
- * has light enough (see routeGemCount). The rest are shared out so that each
- * floor has about as many as another. There are fewer than `count` where
- * the maze has not enough dead ends.
+ * evenly along that way, in view from it, and the others over the rest of
+ * the maze, about as many for each cell there: see gemsAlong. So a player
+ * finds as much light on a wrong way as on the right one.
  */
 export function placeGems(
   mazes: readonly Maze[],
   stairs: readonly Stairway[],
   rng: Rng,
-  count: number,
 ): Set<number>[] {
   const walks = new Walks(mazes, (x, y, floor) =>
     floorAfterMove(stairs, x, y, floor),
@@ -101,35 +104,22 @@ export function placeGems(
   const route = walks.route(start, placeOf('exit'));
   const onRoute = new Set(route);
   const ends = walks.deadEnds().filter((place) => !onRoute.has(place));
-  const total = Math.min(count, ends.length);
+  const rates = torchRatesFor(walks.count);
   const nearRoute = placeRouteGems(
     endsInView(parents, route, ends),
     route.length,
     rng,
-    routeGemCount(mazes[0], mazes.length, route.length - 1, total),
+    gemsAlong(route.length - 1, rates),
   );
-
+  const others = placeOtherGems(
+    walks,
+    shuffle(rng, ends),
+    nearRoute,
+    gemsAlong(walks.count - route.length, rates),
+  );
   const gems = mazes.map(() => new Set<number>());
-  for (const place of nearRoute) {
+  for (const place of [...nearRoute, ...others]) {
     gems[walks.floorAt(place)].add(place % walks.cells);
-  }
-  const rest = shuffle(
-    rng,
-    ends.filter((place) => !nearRoute.includes(place)),
-  );
-  const left = mazes.map((_, floor) =>
-    rest.filter((place) => walks.floorAt(place) === floor),
-  );
-  for (let placed = nearRoute.length; placed < total; placed++) {
-    // The next goes to the floor with the fewest, of those with room.
-    const [floor] = mazes
-      .map((_, index) => index)
-      .filter((index) => left[index].length > 0)
-      .sort((one, other) => gems[one].size - gems[other].size);
-    const place = left[floor].pop();
-    if (place !== undefined) {
-      gems[floor].add(place % walks.cells);
-    }
   }
   return gems;
 }

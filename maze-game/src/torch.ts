@@ -6,14 +6,18 @@ export const TORCH_MAX = 10;
 /** Range gained by picking up a gem. */
 export const TORCH_GEM_BOOST = 1;
 
+/** Cells of a board for each gem that the dimming is matched to. */
+const CELLS_PER_MATCHED_GEM = 12;
+/** The most gems it is matched to: the torch dims more slowly beyond that. */
+const MAX_MATCHED_GEMS = 40;
+
 /**
- * Dimming costs, as multiples of the board's "gem light per cell": the range
- * that the board's gems add, spread over all of its cells. Scaling by that
- * keeps the balance between dimming and gems the same on every board size.
+ * Dimming costs, as multiples of a board's "light per cell": the range that
+ * one gem for every `CELLS_PER_MATCHED_GEM` cells would add, spread over
+ * all cells. The larger the board, the longer its routes are and the more
+ * slowly the torch dims, from the size on where `MAX_MATCHED_GEMS` counts.
  *
- * Gems in view of the way out are meant to make up for these costs at a
- * steady pace, some wrong turns included: see routeGemCount in gems.ts. A slower
- * player, or one who strays farther, loses range.
+ * How many gems a board really has follows from these costs: see gems.ts.
  */
 const COST_PER_NEW_CELL = 0.1;
 const COST_PER_SECOND = 0.6;
@@ -29,16 +33,16 @@ export interface TorchRates {
   readonly perNewCell: number;
 }
 
-/** Dimming rates for a board with the given number of gems. */
-export function torchRatesFor(
-  width: number,
-  height: number,
-  totalGems: number,
-): TorchRates {
-  const gemLightPerCell = (totalGems * TORCH_GEM_BOOST) / (width * height);
+/** Dimming rates for a board with the given number of cells, on all floors. */
+export function torchRatesFor(cells: number): TorchRates {
+  const matchedGems = Math.min(
+    MAX_MATCHED_GEMS,
+    Math.max(1, Math.round(cells / CELLS_PER_MATCHED_GEM)),
+  );
+  const lightPerCell = (matchedGems * TORCH_GEM_BOOST) / cells;
   return {
-    perSecond: gemLightPerCell * COST_PER_SECOND,
-    perNewCell: gemLightPerCell * COST_PER_NEW_CELL,
+    perSecond: lightPerCell * COST_PER_SECOND,
+    perNewCell: lightPerCell * COST_PER_NEW_CELL,
   };
 }
 

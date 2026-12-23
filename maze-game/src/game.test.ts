@@ -10,7 +10,6 @@ import {
   step,
   type GameState,
 } from './game';
-import { gemCountFor } from './gems';
 import {
   cellIndex,
   DIRECTIONS,
@@ -111,9 +110,9 @@ describe('createGame', () => {
     expect([...a.floors[0].gems]).toEqual([...b.floors[0].gems]);
   });
 
-  it('places the expected number of gems away from the start', () => {
+  it('places gems away from the start', () => {
     const state = createGame(CONFIG);
-    expect(state.totalGems).toBe(gemCountFor(10, 10));
+    expect(state.totalGems).toBeGreaterThan(0);
     expect(state.floors[0].gems.size).toBe(state.totalGems);
     expect(state.floors[0].gems.has(currentCell(state))).toBe(false);
   });

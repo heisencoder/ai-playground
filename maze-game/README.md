@@ -89,18 +89,20 @@ Features:
   shared or replayed. Leave the seed blank for a random one.
 - Gems to collect, always in dead ends and never on the shortest way out.
   Some are spread along that way, where the gem or its glow can be seen from
-  it, as evenly as the dead ends allow: enough, where there are enough such
-  dead ends, for a player who takes one step a second to keep the torch
-  going for three times as many steps as the shortest way has. A gem
-  casts a blue light that fills its own cell and spills into the cells next
-  to it, until it is picked up.
+  it, as evenly as the dead ends allow. The others are spread over the rest
+  of the maze, as many for each cell there as along the way out, so that a
+  wrong way has light on it too. That is enough for a player who takes one
+  step a second to walk down every dead end and back without ending up in the
+  dark. On 20×20 with two floors most dead ends have a gem. A gem casts a blue
+  light that fills its own cell and spills into the cells next to it, until it
+  is picked up.
 - A torch that dims. It starts by lighting five cells ahead and loses range
   with time and with every step into a cell you have not visited. Turns, and
   steps into cells you have visited, cost only the time they take. Each gem
   adds one cell of range, up to ten. At the minimum the torch is dim and lights only
   the cell you stand in, including the wall straight ahead. The rates are scaled to the
-  board's gem density: a steady player who picks up the gems in view gains
-  range, and a slow or wandering one ends up in the dark. The HUD shows the
+  size of the board: a steady player who picks up the gems in view gains
+  range, and a slow one ends up in the dark. The HUD shows the
   current range.
 - Torches mounted on the walls by a stem, with a flickering flame, mostly
   in long hallways, each lighting two cells around it where there is a
