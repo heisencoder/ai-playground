@@ -84,11 +84,13 @@ export class ReplayView {
     stairs: readonly Stairway[],
     history: readonly Pose[],
   ): void {
-    this.floors = floors.map(({ maze, decor, seen, secrets }) => ({
+    this.floors = floors.map(({ maze, decor, seen, secrets, allGems }) => ({
       maze,
+      doors: decor.doors,
       grilles: decor.grilles,
       seen,
       secrets,
+      gems: allGems,
     }));
     this.stairs = stairs;
     // Two floors are shown side by side, or one above the other.

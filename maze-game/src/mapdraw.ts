@@ -51,16 +51,17 @@ const SECRET_LETTER_EDGE_COLOR = '#10131c';
 const SECRET_WALL_WIDTH = 0.16;
 
 /**
- * Marks a secret door on a map: its wall in a color of its own, and where
- * there is room for it an S across the wall.
+ * Marks a secret door on a map: its wall in `color`, and where there is
+ * room for it an S across the wall.
  */
 export function drawSecretDoor(
   ctx: CanvasRenderingContext2D,
   door: SecretDoor,
   scale: number,
+  color: string = MAP_COLORS.secret,
 ): void {
   ctx.save();
-  ctx.strokeStyle = MAP_COLORS.secret;
+  ctx.strokeStyle = color;
   ctx.lineWidth = lineWidth(scale, SECRET_WALL_WIDTH);
   ctx.lineCap = 'butt';
   strokeWall(ctx, door.x, door.y, door.dir, scale);
@@ -76,7 +77,7 @@ export function drawSecretDoor(
     ctx.lineWidth = fontPx * SECRET_LETTER_EDGE;
     ctx.strokeStyle = SECRET_LETTER_EDGE_COLOR;
     ctx.strokeText(SECRET_LETTER, x, y);
-    ctx.fillStyle = MAP_COLORS.secret;
+    ctx.fillStyle = color;
     ctx.fillText(SECRET_LETTER, x, y);
   }
   ctx.restore();
@@ -126,16 +127,65 @@ export function strokeWall(
   ctx.stroke();
 }
 
-/** How much of each end of a barred wall is drawn solid, in cells. */
-const BARRED_END = 0.2;
+/** Radius of a gem on a map, in cells. */
+export const GEM_RADIUS = 0.18;
+
+/** How much of a wall is left at each side of an opening in it, in cells. */
+const WALL_END = 0.2;
+
+/** A point on the `dir` side of a cell, a `share` of the way along it. */
+function alongWall(
+  x: number,
+  y: number,
+  dir: Direction,
+  share: number,
+  scale: number,
+): [number, number] {
+  const [x0, y0, x1, y1] = WALL_SEGMENTS[dir];
+  return [
+    (x + x0 + (x1 - x0) * share) * scale,
+    (y + y0 + (y1 - y0) * share) * scale,
+  ];
+}
+
+/**
+ * Adds a doorway on the `dir` side of cell (x, y) to the current path: a
+ * short piece of wall at each side of the opening.
+ */
+export function traceDoorway(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  dir: Direction,
+  scale: number,
+): void {
+  ctx.moveTo(...alongWall(x, y, dir, 0, scale));
+  ctx.lineTo(...alongWall(x, y, dir, WALL_END, scale));
+  ctx.moveTo(...alongWall(x, y, dir, 1 - WALL_END, scale));
+  ctx.lineTo(...alongWall(x, y, dir, 1, scale));
+}
+
+/** Strokes a doorway (see traceDoorway) in the current style. */
+export function strokeDoorway(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  dir: Direction,
+  scale: number,
+): void {
+  ctx.beginPath();
+  traceDoorway(ctx, x, y, dir, scale);
+  ctx.stroke();
+}
+
 /** The bars across its opening. */
 const BAR_COUNT = 3;
 const BAR_RADIUS = 0.035;
 
 /**
  * Draws the wall on the `dir` side of cell (x, y) as one with a barred
- * opening: a short piece of wall at each end and a row of dots between,
- * all in the current stroke style.
+ * opening: like a doorway, with a row of dots across it, all in the
+ * current stroke style.
  */
 export function strokeBarredWall(
   ctx: CanvasRenderingContext2D,
@@ -144,23 +194,13 @@ export function strokeBarredWall(
   dir: Direction,
   scale: number,
 ): void {
-  const [x0, y0, x1, y1] = WALL_SEGMENTS[dir];
-  const at = (share: number): [number, number] => [
-    (x + x0 + (x1 - x0) * share) * scale,
-    (y + y0 + (y1 - y0) * share) * scale,
-  ];
-  ctx.beginPath();
-  ctx.moveTo(...at(0));
-  ctx.lineTo(...at(BARRED_END));
-  ctx.moveTo(...at(1 - BARRED_END));
-  ctx.lineTo(...at(1));
-  ctx.stroke();
+  strokeDoorway(ctx, x, y, dir, scale);
   ctx.save();
   ctx.fillStyle = ctx.strokeStyle;
   const radius = Math.max(0.5, BAR_RADIUS * scale);
   for (let bar = 1; bar <= BAR_COUNT; bar++) {
-    const share = BARRED_END + ((1 - 2 * BARRED_END) * bar) / (BAR_COUNT + 1);
-    const [px, py] = at(share);
+    const share = WALL_END + ((1 - 2 * WALL_END) * bar) / (BAR_COUNT + 1);
+    const [px, py] = alongWall(x, y, dir, share, scale);
     ctx.beginPath();
     ctx.arc(px, py, radius, 0, FULL_TURN);
     ctx.fill();

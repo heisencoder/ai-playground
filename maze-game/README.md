@@ -72,7 +72,7 @@ Features:
   plain walls become one: no decal, grille, doorway, torch or stairway. A
   door is on the map once the player has walked through it, in purple with
   an S where there is room for the letter; the map of the finished run
-  shows all of them.
+  shows all of them, in purple if you saw the wall and in gray if not.
 - Rooms of two by two cells, here and there: where a passage curves around
   the free end of a wall, that wall is sometimes taken out. That is only
   done where none of the four cells has a gem, a wall torch, a stairway or
@@ -179,8 +179,9 @@ Features:
   stands in, but not the face of that arch or of the outer wall around it.
 - A replay after you escape: a map of the whole maze with the start and exit
   marked and your route animated along it; with two floors, both are shown
-  side by side (one above the other on a tall screen). Walls and stairways
-  you never saw are drawn darker than those on your map. The replay bar has back-to-start,
+  side by side (one above the other on a tall screen). Walls, doorways and
+  stairways you never saw are drawn darker than those on your map. All the
+  gems are shown, collected or not, and grayer if you never saw them. The replay bar has back-to-start,
   rewind, play/pause, and fast-forward buttons (rewind and fast-forward run
   at 4x) and a slider for scrubbing to any step.
 - The "You escaped" screen fits its window without scrolling: the map takes
@@ -190,7 +191,8 @@ Features:
   par time (1.2 s per cell).
 - A full-screen map of every floor, side by side (one above the other on a
   tall screen); the small map shows the floor you are on. Stairways are
-  drawn as lines for the steps, shorter toward the end that goes down.
+  drawn as lines for the steps, shorter toward the end that goes down. On
+  every map a doorway is two short lines, one at each side of the opening.
 - Best time per board size and number of floors, kept in `localStorage`.
 - "Next level" grows the board by one cell per side.
 - Four color themes, chosen by the seed, and synthesized sound effects.

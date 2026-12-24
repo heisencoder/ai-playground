@@ -9,6 +9,7 @@ import {
   hasWall,
   isPlaced,
   North,
+  sideIndex,
   type Direction,
 } from './maze';
 import { chandelierRooms, roomCells } from './rooms';
@@ -16,10 +17,12 @@ import {
   drawArrow,
   drawDot,
   drawSecretDoor,
+  GEM_RADIUS,
   MAP_COLORS,
   strokeBarredWall,
   strokeStairs,
   strokeWall,
+  traceDoorway,
   traceWall,
   floorName,
   lineWidth,
@@ -32,7 +35,6 @@ import { worldToCell } from './world';
 const PADDING = 6;
 const FLOOR_SEEN = 'rgba(255, 255, 255, 0.1)';
 const FLOOR_VISITED = 'rgba(255, 255, 255, 0.22)';
-const GEM_RADIUS = 0.18;
 const TORCH_RADIUS = 0.14;
 const MOSS_RADIUS = 0.1;
 /** How far from the cell center a wall torch is drawn, in cells. */
@@ -50,7 +52,7 @@ const FULL_MARGIN = 28;
  * Draws what the player has seen of one floor, `scale` pixels to the
  * cell: floors of seen cells (brighter where they have walked), walls
  * whose faces have been in view (those with barred openings as a gap with
- * dots across it), stairways, and the gems, wall torches, chandeliers and
+ * dots across it), doorways as a gap, stairways, and the gems, wall torches, chandeliers and
  * glowing moss that have been in view, whether or not the floor of their
  * cell has.
  * With a camera, the player's marker as well.
@@ -90,11 +92,13 @@ export function drawFloorMap(
   for (let y = 0; y < maze.height; y++) {
     for (let x = 0; x < maze.width; x++) {
       for (const dir of DIRECTIONS) {
-        if (
-          !hasWall(maze, x, y, dir) ||
-          !isEdgeSeen(maze, seen, x, y, dir) ||
-          isExit(x, y, dir)
-        ) {
+        if (!isEdgeSeen(maze, seen, x, y, dir) || isExit(x, y, dir)) {
+          continue;
+        }
+        if (!hasWall(maze, x, y, dir)) {
+          if (decor.doors[sideIndex(maze, x, y, dir)] !== 0) {
+            traceDoorway(ctx, x, y, dir, scale);
+          }
           continue;
         }
         if (isBarred(maze, decor.grilles, x, y, dir)) {

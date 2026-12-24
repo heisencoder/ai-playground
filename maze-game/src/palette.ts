@@ -16,6 +16,13 @@ export function cssColor(color: Rgb, alpha = 1): string {
   return `rgba(${color.join(', ')}, ${alpha})`;
 }
 
+/** The color a `share` of the way, 0..1, from one color to another. */
+export function mixColors(from: Rgb, to: Rgb, share: number): Rgb {
+  const mix = (channel: 0 | 1 | 2): number =>
+    Math.round(from[channel] + (to[channel] - from[channel]) * share);
+  return [mix(0), mix(1), mix(2)];
+}
+
 /** A color with each channel as a share, 0..1, of its full strength. */
 export function unitColor(color: Rgb): number[] {
   return color.map((channel) => channel / BYTE_MAX);

@@ -1,11 +1,18 @@
 import type { SecretDoor } from './secretdoors';
-import { cssColor, PLAYER_COLOR } from './palette';
+import {
+  cssColor,
+  GEM_COLOR,
+  mixColors,
+  PLAYER_COLOR,
+  type Rgb,
+} from './palette';
 import { STAIR_CELLS, stairCell, type Stairway } from './floors';
 import {
   DIRECTIONS,
   hasWall,
   isPlaced,
   North,
+  sideIndex,
   type Direction,
   type Maze,
 } from './maze';
@@ -13,8 +20,10 @@ import {
   drawArrow,
   drawDot,
   drawSecretDoor,
+  GEM_RADIUS,
   MAP_COLORS,
   strokeBarredWall,
+  strokeDoorway,
   strokeStairs,
   strokeWall,
   floorName,
@@ -86,34 +95,45 @@ function drawMarker(
   }
 }
 
-/** A floor of the replay: its maze and its walls with barred openings. */
+/** A floor of the replay: its maze and what is shown on it. */
 export interface ReplayFloor {
   readonly maze: Maze;
+  /** See Decor.doors. */
+  readonly doors: Uint8Array;
   /** See Decor.grilles. */
   readonly grilles: Uint8Array;
   /**
-   * What the player had seen of the floor by the end. Walls and stairways
-   * they never saw are drawn darker. Everything is bright if not given.
+   * What the player had seen of the floor by the end. Walls, doorways,
+   * secret doors, stairways and gems they never saw are drawn in gray or
+   * darker. Everything is bright if not given.
    */
   readonly seen?: Knowledge;
   /** The floor's secret doors: all are shown, found or not. */
   readonly secrets?: readonly SecretDoor[];
+  /** The cells of all its gems, collected or not. */
+  readonly gems?: readonly number[];
 }
 
-/** Walls and stairways the player never saw. */
-const UNSEEN_WALL = '#55535a';
+/** Walls, secret doors, gems and stairways the player never saw. */
+const UNSEEN_GRAY: Rgb = [85, 83, 90];
+export const UNSEEN_WALL = cssColor(UNSEEN_GRAY);
+/** How far the color of an unseen gem is from its own toward gray. */
+const UNSEEN_GEM_GRAYNESS = 0.7;
+export const UNSEEN_GEM = cssColor(
+  mixColors(GEM_COLOR, UNSEEN_GRAY, UNSEEN_GEM_GRAYNESS),
+);
 const UNSEEN_STAIRS = '#4a4440';
 const LABEL_PX = 13;
 const LABEL_COLOR = 'rgba(232, 228, 220, 0.6)';
 
 /**
  * Draws the part of one floor that stays the same while the replay plays,
- * `scale` pixels to the cell: its walls, its stairways and, faintly, the
+ * `scale` pixels to the cell: its walls, doorways and stairways and, faintly, the
  * whole route the player took on it.
  */
 function drawFloorBackdrop(
   ctx: CanvasRenderingContext2D,
-  { maze, grilles, seen, secrets = [] }: ReplayFloor,
+  { maze, doors, grilles, seen, secrets = [] }: ReplayFloor,
   points: readonly ReplayPoint[],
   scale: number,
   stairs: readonly Stairway[],
@@ -132,7 +152,9 @@ function drawFloorBackdrop(
     for (let y = 0; y < maze.height; y++) {
       for (let x = 0; x < maze.width; x++) {
         for (const dir of DIRECTIONS) {
-          if (!hasWall(maze, x, y, dir) || known(x, y, dir) !== explored) {
+          const isWall = hasWall(maze, x, y, dir);
+          const isDoorway = !isWall && doors[sideIndex(maze, x, y, dir)] !== 0;
+          if (!(isWall || isDoorway) || known(x, y, dir) !== explored) {
             continue;
           }
           const isExit =
@@ -142,12 +164,20 @@ function drawFloorBackdrop(
             : explored
               ? MAP_COLORS.wall
               : UNSEEN_WALL;
-          if (isBarred(maze, grilles, x, y, dir)) {
+          if (isDoorway) {
+            strokeDoorway(ctx, x, y, dir, scale);
+          } else if (isBarred(maze, grilles, x, y, dir)) {
             strokeBarredWall(ctx, x, y, dir, scale);
           } else {
             strokeWall(ctx, x, y, dir, scale);
           }
         }
+      }
+    }
+    for (const door of secrets) {
+      if (known(door.x, door.y, door.dir) === explored) {
+        const color = explored ? MAP_COLORS.secret : UNSEEN_WALL;
+        drawSecretDoor(ctx, door, scale, color);
       }
     }
   }
@@ -163,9 +193,6 @@ function drawFloorBackdrop(
     ctx.strokeStyle = found ? MAP_COLORS.stairs : UNSEEN_STAIRS;
     strokeStairs(ctx, stair, scale);
   }
-  for (const door of secrets) {
-    drawSecretDoor(ctx, door, scale);
-  }
 
   ctx.lineWidth = lineWidth(scale, ROUTE_WIDTH, MIN_ROUTE_PX);
   ctx.strokeStyle = ROUTE_AHEAD;
@@ -174,12 +201,13 @@ function drawFloorBackdrop(
 
 /**
  * Draws the part of one floor that changes as the replay plays: the route
- * up to `position`, the start and exit where the floor has them, and the
- * player's marker if `position` is on it.
+ * up to `position`, and what must not be hidden by it: the gems, the start
+ * and exit where the floor has them, and the player's marker if `position`
+ * is on it.
  */
 function drawFloorProgress(
   ctx: CanvasRenderingContext2D,
-  { maze }: ReplayFloor,
+  { maze, seen, gems = [] }: ReplayFloor,
   points: readonly ReplayPoint[],
   position: number,
   scale: number,
@@ -190,7 +218,18 @@ function drawFloorProgress(
   ctx.lineWidth = lineWidth(scale, ROUTE_WIDTH, MIN_ROUTE_PX);
   ctx.strokeStyle = MAP_COLORS.player;
   traceRoute(ctx, points, position, scale, floor);
-  // Markers go on top of the route so they are never hidden by it.
+  // Gems and markers go on top of the route so they are never hidden by it.
+  for (const index of gems) {
+    const found = seen?.features[index] !== 0;
+    ctx.fillStyle = found ? MAP_COLORS.gem : UNSEEN_GEM;
+    drawDot(
+      ctx,
+      (index % maze.width) + 0.5,
+      Math.floor(index / maze.width) + 0.5,
+      GEM_RADIUS,
+      scale,
+    );
+  }
   if (isPlaced(maze.start)) {
     drawMarker(
       ctx,
