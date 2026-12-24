@@ -42,6 +42,7 @@ import { placeGems } from './gems';
 import { createRng } from './rng';
 import {
   clampTorch,
+  paceFor,
   torchCells,
   TORCH_GEM_BOOST,
   torchRatesFor,
@@ -290,6 +291,7 @@ export function createGameFromFloors(
     torchRates: torchRatesFor(
       maze.width * maze.height * floors.length,
       totalGems,
+      paceFor(maze.width, maze.height),
     ),
   };
   look(state);

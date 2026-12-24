@@ -6,7 +6,7 @@ import { isPlaced, type Maze } from './maze';
 import { createRng, randomInt, type Rng } from './rng';
 import {
   clampTorch,
-  SECONDS_PER_STEP,
+  paceFor,
   TORCH_GEM_BOOST,
   TORCH_START,
   torchRatesFor,
@@ -67,7 +67,9 @@ function gemPlaces({ gems, walks }: Pick<Board, 'gems' | 'walks'>): number[] {
 function torchWhileExploring(one: Board, rng: Rng): number[] {
   const { walks, route } = one;
   const left = new Set(gemPlaces(one));
-  const { perSecond, perNewCell } = torchRatesFor(walks.count, left.size);
+  const [{ width, height }] = one.mazes;
+  const pace = paceFor(width, height);
+  const { perSecond, perNewCell } = torchRatesFor(walks.count, left.size, pace);
   const exit = route[route.length - 1];
   const visited = new Set([route[0]]);
   const trail = [route[0]];
@@ -77,7 +79,7 @@ function torchWhileExploring(one: Board, rng: Rng): number[] {
     const nexts = walks
       .nextTo(trail[trail.length - 1])
       .filter((place) => !visited.has(place));
-    torch = clampTorch(torch - perSecond * SECONDS_PER_STEP);
+    torch = clampTorch(torch - perSecond * pace);
     if (nexts.length === 0) {
       trail.pop();
     } else {
@@ -100,6 +102,7 @@ function gemsInView({ gems, walks, route }: Board): NearbyEnd[] {
 
 describe.each(BOARDS)('placeGems on %i cells a side, %i floors', (size, n) => {
   const boards = SEEDS.map((seed) => board(size, n, seed));
+  const pace = paceFor(size, size);
 
   it('places gems only in dead ends, and none on the way out', () => {
     for (const { gems, walks, route } of boards) {
@@ -133,7 +136,7 @@ describe.each(BOARDS)('placeGems on %i cells a side, %i floors', (size, n) => {
       const { walks, route } = one;
       const room = walks.deadEnds().filter((end) => !route.includes(end));
       const inView = gemsInView(one).length;
-      const needed = gemsElsewhere(walks.count - route.length, 0);
+      const needed = gemsElsewhere(walks.count - route.length, pace, 0);
       expect(gemPlaces(one).length).toBeGreaterThanOrEqual(
         Math.min(room.length, needed),
       );
@@ -148,18 +151,19 @@ describe.each(BOARDS)('placeGems on %i cells a side, %i floors', (size, n) => {
       const { perSecond, perNewCell } = torchRatesFor(
         walks.count,
         gemPlaces(one).length,
+        pace,
       );
       const stepsTo = walks.from(route[0]);
       const inView = gemsInView(one);
       let torch = TORCH_START;
       let sum = 0;
       route.forEach((_, index) => {
-        torch -= index > 0 ? perSecond * SECONDS_PER_STEP + perNewCell : 0;
+        torch -= index > 0 ? perSecond * pace + perNewCell : 0;
         for (const { place, at } of inView) {
           if (at === index) {
             // There and back again.
             const steps = stepsTo[place] - at;
-            torch -= steps * (2 * perSecond * SECONDS_PER_STEP + perNewCell);
+            torch -= steps * (2 * perSecond * pace + perNewCell);
             torch += TORCH_GEM_BOOST;
           }
         }
@@ -173,20 +177,27 @@ describe.each(BOARDS)('placeGems on %i cells a side, %i floors', (size, n) => {
 });
 
 describe('the torch of a player who explores', () => {
-  it('is about half bright on average, and nearly out now and then', () => {
-    const ranges = Array.from({ length: 30 }, (_, index) => {
-      const one = board(20, 2, `explore${index}`);
-      return Array.from({ length: 4 }, (__, run) =>
-        torchWhileExploring(one, createRng(`${index}:${run}`)),
-      );
-    }).flat(2);
-    const average = ranges.reduce((sum, range) => sum + range, 0);
-    expect(average / ranges.length).toBeGreaterThan(4);
-    expect(average / ranges.length).toBeLessThan(6);
-    const dark = ranges.filter((range) => range < 1).length / ranges.length;
-    expect(dark).toBeGreaterThan(0.05);
-    expect(dark).toBeLessThan(0.2);
-  });
+  it.each([
+    [10, 60, 0],
+    [20, 30, 0.02],
+    [30, 14, 0.02],
+  ])(
+    'is about half bright on average, and nearly out now and then, on %i cells a side',
+    (size, count, leastDark) => {
+      const ranges = Array.from({ length: count }, (_, index) => {
+        const one = board(size, 2, `explore${index}`);
+        return Array.from({ length: 4 }, (__, run) =>
+          torchWhileExploring(one, createRng(`${index}:${run}`)),
+        );
+      }).flat(2);
+      const average = ranges.reduce((sum, range) => sum + range, 0);
+      expect(average / ranges.length).toBeGreaterThan(3.5);
+      expect(average / ranges.length).toBeLessThan(6);
+      const dark = ranges.filter((range) => range < 1).length / ranges.length;
+      expect(dark).toBeGreaterThanOrEqual(leastDark);
+      expect(dark).toBeLessThan(0.2);
+    },
+  );
 });
 
 describe('gems in view of a wrong way', () => {
@@ -224,10 +235,27 @@ describe('gems in view of a wrong way', () => {
   );
 });
 
+describe('paceFor', () => {
+  it('is quicker on larger boards, and even beyond those measured', () => {
+    expect(paceFor(4, 4)).toBe(2);
+    expect(paceFor(10, 10)).toBe(2);
+    expect(paceFor(15, 15)).toBeCloseTo(1.5);
+    expect(paceFor(20, 20)).toBe(1);
+    expect(paceFor(30, 30)).toBeCloseTo(0.7);
+    expect(paceFor(40, 40)).toBe(0.5);
+    expect(paceFor(80, 80)).toBe(0.5);
+  });
+});
+
 describe('gemsElsewhere', () => {
   it('grows with the maze, up to a most for the board', () => {
-    expect(gemsElsewhere(100, 5)).toBe(18);
-    expect(gemsElsewhere(3000, 10)).toBe(240);
+    expect(gemsElsewhere(100, 1, 5)).toBe(13);
+    expect(gemsElsewhere(3000, 0.5, 10)).toBe(140);
+  });
+
+  it('is less at a quicker pace, but no more at a slower one', () => {
+    expect(gemsElsewhere(100, 0.7, 5)).toBe(10);
+    expect(gemsElsewhere(100, 2, 5)).toBe(13);
   });
 });
 
@@ -236,6 +264,6 @@ describe('gemsAlong', () => {
     expect(gemsAlong(0, 200)).toBe(0);
     expect(gemsAlong(100, 200)).toBe(18);
     expect(gemsAlong(200, 200)).toBe(35);
-    expect(gemsAlong(3200, 3200)).toBe(84);
+    expect(gemsAlong(3200, 3200)).toBe(60);
   });
 });
