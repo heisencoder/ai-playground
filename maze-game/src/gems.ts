@@ -1,36 +1,50 @@
 import { floorAfterMove, type Stairway } from './floors';
 import { isPlaced, type Maze } from './maze';
 import { randomInt, shuffle, type Rng } from './rng';
+import { paceFor } from './torch';
 import { Walks } from './walks';
 import { endsInView, type NearbyEnd } from './wayout';
 
-/** Gems for each cell of a passage, on all but the largest boards. */
-const GEMS_PER_CELL = 0.175;
+/** Gems for each cell of the way out, on all but the larger boards. */
+const GEMS_PER_ROUTE_CELL = 0.175;
 /** Past this many gems, those along the way out get sparser with the board. */
-const FULL_GEMS = 84;
+const FULL_GEMS = 60;
 /**
- * The most gems on a board. Only the very largest have dead ends enough for
- * more; on the others nearly every dead end off the way out has a gem.
+ * Gems for each other cell, at a pace of a second or more for each step:
+ * enough for nearly every dead end. At a quicker pace the torch loses less
+ * on the way from one gem to the next, and there are fewer to match.
  */
-const MAX_GEMS = 250;
+const GEMS_PER_CELL = 0.13;
+/** The most gems on a board. */
+const MAX_GEMS = 150;
 
 /**
  * How many gems belong in view of a way out of a number of cells, on a board
  * of `boardCells`. It may not have dead ends enough for them.
  */
 export function gemsAlong(cells: number, boardCells: number): number {
-  return Math.ceil(cells * Math.min(GEMS_PER_CELL, FULL_GEMS / boardCells));
+  return Math.ceil(
+    cells * Math.min(GEMS_PER_ROUTE_CELL, FULL_GEMS / boardCells),
+  );
 }
 
 /**
  * How many gems belong in the rest of the maze, which is a number of cells,
- * when there are `placed` along the way out already. For each cell that is
- * more than along the way out, whose gems are chosen to be in view: many of
- * these are too deep in side passages for that. With this many, about as
+ * on a board meant for a `pace` (see paceFor), when there are `placed` along
+ * the way out already. For each cell that is more than along the way out on
+ * the larger boards, since the gems there are chosen to be in view and many
+ * of these are too deep in side passages for that. With this many, about as
  * many are in view along a wrong way as along the right one.
  */
-export function gemsElsewhere(cells: number, placed: number): number {
-  return Math.min(Math.ceil(cells * GEMS_PER_CELL), MAX_GEMS - placed);
+export function gemsElsewhere(
+  cells: number,
+  pace: number,
+  placed: number,
+): number {
+  return Math.min(
+    Math.ceil(cells * GEMS_PER_CELL * Math.min(1, pace)),
+    MAX_GEMS - placed,
+  );
 }
 
 /**
@@ -123,7 +137,11 @@ export function placeGems(
     walks,
     shuffle(rng, ends),
     nearRoute,
-    gemsElsewhere(walks.count - route.length, nearRoute.length),
+    gemsElsewhere(
+      walks.count - route.length,
+      paceFor(mazes[0].width, mazes[0].height),
+      nearRoute.length,
+    ),
   );
   const gems = mazes.map(() => new Set<number>());
   for (const place of [...nearRoute, ...others]) {
