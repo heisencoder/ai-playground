@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { drawSecretDoor, strokeBarredWall, strokeWall } from './mapdraw';
+import {
+  drawSecretDoor,
+  strokeBarredWall,
+  strokeDoorway,
+  strokeWall,
+} from './mapdraw';
 import { East, North } from './maze';
 
 /** Records the lines and dots drawn on it. */
@@ -38,6 +43,18 @@ describe('strokeWall', () => {
     const { ctx, lines, dots } = recorder();
     strokeWall(ctx, 2, 3, East, 10);
     expect(lines).toEqual([[30, 30, 30, 40]]);
+    expect(dots).toHaveLength(0);
+  });
+});
+
+describe('strokeDoorway', () => {
+  it('draws a short line at each side of the opening', () => {
+    const { ctx, lines, dots } = recorder();
+    strokeDoorway(ctx, 2, 3, East, 10);
+    expect(lines).toEqual([
+      [30, 30, 30, 32],
+      [30, 38, 30, 40],
+    ]);
     expect(dots).toHaveLength(0);
   });
 });

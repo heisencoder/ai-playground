@@ -103,6 +103,8 @@ export interface FloorState {
   readonly maze: Maze;
   /** Cell indices of gems that have not been collected yet. */
   readonly gems: Set<number>;
+  /** Cell indices of all the gems there were at the start. */
+  readonly allGems: readonly number[];
   /** 1 for every cell the player has stood on. */
   readonly visited: Uint8Array;
   /** Everything the player has seen so far; drives the map. */
@@ -222,6 +224,7 @@ export function createFloor(
   return {
     maze,
     gems,
+    allGems: [...gems],
     visited: new Uint8Array(maze.width * maze.height),
     seen: createKnowledge(maze),
     wallTorches,
