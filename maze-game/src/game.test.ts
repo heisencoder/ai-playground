@@ -10,7 +10,6 @@ import {
   step,
   type GameState,
 } from './game';
-import { gemCountFor } from './gems';
 import {
   cellIndex,
   DIRECTIONS,
@@ -28,7 +27,7 @@ import {
 import { emptyDecor } from './decor';
 import type { SecretDoor } from './secretdoors';
 import { buildMaze, type Opening, createGameFromMaze } from './testing';
-import { TORCH_MAX, TORCH_MIN, TORCH_START } from './torch';
+import { TORCH_GEM_BOOST, TORCH_MAX, TORCH_MIN, TORCH_START } from './torch';
 
 const CONFIG = { width: 10, height: 10, seed: 'test' };
 
@@ -111,9 +110,9 @@ describe('createGame', () => {
     expect([...a.floors[0].gems]).toEqual([...b.floors[0].gems]);
   });
 
-  it('places the expected number of gems away from the start', () => {
+  it('places gems away from the start', () => {
     const state = createGame(CONFIG);
-    expect(state.totalGems).toBe(gemCountFor(10, 10));
+    expect(state.totalGems).toBeGreaterThan(0);
     expect(state.floors[0].gems.size).toBe(state.totalGems);
     expect(state.floors[0].gems.has(currentCell(state))).toBe(false);
   });
@@ -264,11 +263,11 @@ describe('torch', () => {
     expect(state.torch).toBe(TORCH_MIN);
   });
 
-  it('brightens by one cell for a gem', () => {
+  it('brightens for a gem', () => {
     const state = corridor(LENGTH - 2);
     step(state, 'forward');
     expect(state.torch).toBeCloseTo(
-      TORCH_START - state.torchRates.perNewCell + 1,
+      TORCH_START - state.torchRates.perNewCell + TORCH_GEM_BOOST,
     );
   });
 

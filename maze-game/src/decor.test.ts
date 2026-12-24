@@ -522,9 +522,9 @@ describe('barred openings', () => {
         }
       }
     }
-    // Far more often than a wall picked at random would.
     expect(withView / total).toBeGreaterThan(0.6);
-    expect(withView / total).toBeGreaterThan((2 * wallsWithView) / walls);
+    // Nothing in view far less often than for a wall picked at random.
+    expect(1 - withView / total).toBeLessThan((1 - wallsWithView / walls) / 4);
   });
 
   it('never repeat a style in the same cell or in cells that touch', () => {

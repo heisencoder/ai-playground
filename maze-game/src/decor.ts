@@ -95,7 +95,7 @@ const TALLY_CHANCE = 0.008;
 /** Chance of a doorway in an opening where one may stand. */
 const DOOR_CHANCE = 0.6;
 /** Chance of a barred opening in a wall with something to see through it. */
-const GRILLE_CHANCE_VIEW = 0.5;
+const GRILLE_CHANCE_VIEW = 0.35;
 /** Chance of one in any other wall between two cells. */
 const GRILLE_CHANCE = 0.02;
 /** How many cells away something may be and still count as in view. */

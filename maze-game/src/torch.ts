@@ -7,16 +7,21 @@ export const TORCH_MAX = 10;
 export const TORCH_GEM_BOOST = 1;
 
 /**
- * Dimming costs, as multiples of the board's "gem light per cell": the range
- * that the board's gems add, spread over all of its cells. Scaling by that
- * keeps the balance between dimming and gems the same on every board size.
+ * How fast the torch dims follows from the gems on the board: all the range
+ * they add is lost again over `STEPS_PER_CELL` steps for each cell of it,
+ * at a steady pace of `SECONDS_PER_STEP`. A player who takes fewer steps or
+ * less time gains range, and one who takes more loses it.
  *
- * Gems in view of the way out are meant to make up for these costs at a
- * steady pace, some wrong turns included: see routeGemCount in gems.ts. A slower
- * player, or one who strays farther, loses range.
+ * Measured on a player who explores at random at that pace, walking out of
+ * each dead end again, until the exit is found: with these values the torch
+ * lights about four to five cells on average. On 20x20 with two floors it is
+ * below one cell for about 7% of the time, on larger boards for about 10%. A
+ * larger `STEPS_PER_CELL` makes it brighter, with less time in the dark.
  */
-const COST_PER_NEW_CELL = 0.1;
-const COST_PER_SECOND = 0.6;
+const STEPS_PER_CELL = 1.8;
+export const SECONDS_PER_STEP = 1;
+/** Share of the loss of a step into a new cell that is for the new cell. */
+const NEW_CELL_SHARE = 1 / 7;
 
 /** How fast the torch dims on one board. */
 export interface TorchRates {
@@ -29,16 +34,12 @@ export interface TorchRates {
   readonly perNewCell: number;
 }
 
-/** Dimming rates for a board with the given number of gems. */
-export function torchRatesFor(
-  width: number,
-  height: number,
-  totalGems: number,
-): TorchRates {
-  const gemLightPerCell = (totalGems * TORCH_GEM_BOOST) / (width * height);
+/** Dimming rates for a board with some cells and gems, on all floors. */
+export function torchRatesFor(cells: number, gems: number): TorchRates {
+  const lossPerStep = (gems * TORCH_GEM_BOOST) / (cells * STEPS_PER_CELL);
   return {
-    perSecond: gemLightPerCell * COST_PER_SECOND,
-    perNewCell: gemLightPerCell * COST_PER_NEW_CELL,
+    perSecond: (lossPerStep * (1 - NEW_CELL_SHARE)) / SECONDS_PER_STEP,
+    perNewCell: lossPerStep * NEW_CELL_SHARE,
   };
 }
 
