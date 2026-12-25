@@ -24,7 +24,7 @@ import {
 import { walkRay } from './raycaster';
 import { shuffle, type Rng } from './rng';
 import { openRooms, type Room } from './rooms';
-import type { Walks } from './walks';
+import type { Distances, Walks } from './walks';
 import type { WallTorch } from './walltorch';
 import type { Ends } from './wayout';
 import {
@@ -47,6 +47,33 @@ const SIGHT_LINES = 9;
 const PORTAL_SHAPE = openingShape(EXIT_DOOR_STYLE);
 const PORTAL_LEFT = PORTAL_SHAPE.left * CELL_SIZE;
 const PORTAL_RIGHT = PORTAL_SHAPE.right * CELL_SIZE;
+
+/**
+ * The cells that a line of sight to the exit cell could start in: those
+ * from which it can be reached without ever turning back, by going north
+ * and only east or only west, through openings and past bars.
+ */
+function cellsTowardExit(maze: Maze, grilles?: Uint8Array): Set<number> {
+  const found = new Set<number>();
+  const exit = cellIndex(maze, maze.exit.x, maze.exit.y);
+  for (const side of [East, West] as const) {
+    const branch = new Set([exit]);
+    for (const cell of branch) {
+      const x = cell % maze.width;
+      const y = Math.floor(cell / maze.width);
+      for (const dir of [South, side] as const) {
+        const isOpen =
+          !hasWall(maze, x, y, dir) ||
+          (grilles !== undefined && grilles[sideIndex(maze, x, y, dir)] !== 0);
+        if (isOpen) {
+          branch.add(cellIndex(maze, x + DX[dir], y + DY[dir]));
+        }
+      }
+    }
+    branch.forEach((cell) => found.add(cell));
+  }
+  return found;
+}
 
 /**
  * The cells of a floor from the middle of which any of the exit portal is in
@@ -85,11 +112,11 @@ export function cellsSeeingPortal(
     }
     return false;
   };
-  for (let y = 0; y < maze.height; y++) {
-    for (let x = 0; x < maze.width; x++) {
-      if (seesFrom(cellCenter(x), cellCenter(y))) {
-        seeing[cellIndex(maze, x, y)] = 1;
-      }
+  for (const cell of cellsTowardExit(maze, grilles)) {
+    const x = cell % maze.width;
+    const y = Math.floor(cell / maze.width);
+    if (seesFrom(cellCenter(x), cellCenter(y))) {
+      seeing[cell] = 1;
     }
   }
   return seeing;
@@ -107,7 +134,8 @@ export class EndView {
   /** 1 for each place in a dead area. */
   readonly dead: Uint8Array;
   readonly deadCount: number;
-  private readonly start: number;
+  /** Steps from the start to each place: -1 where there is none. */
+  private readonly steps: Distances;
   private readonly exitFloor: number;
 
   constructor(
@@ -118,10 +146,16 @@ export class EndView {
       const floor = mazes.findIndex((maze) => isPlaced(maze[end]));
       return walks.place(floor, mazes[floor][end].x, mazes[floor][end].y);
     };
-    this.start = placeOf('start');
+    const start = placeOf('start');
     const exit = placeOf('exit');
     this.exitFloor = walks.floorAt(exit);
-    this.route = walks.route(this.start, exit);
+    const parents = new Int32Array(walks.count).fill(-1);
+    this.steps = walks.from(start, parents);
+    const route = [exit];
+    while (route[route.length - 1] !== start) {
+      route.push(parents[route[route.length - 1]]);
+    }
+    this.route = route.reverse();
     this.hallway = this.seeing();
     const first = this.route.findIndex((place) => this.hallway[place] !== 0);
     for (const place of this.route.slice(first)) {
@@ -139,6 +173,9 @@ export class EndView {
    */
   allowsGrilles(grilles: Uint8Array): boolean {
     const inView = this.seeing(grilles);
+    if (inView.every((seen, place) => seen <= this.hallway[place])) {
+      return true;
+    }
     this.hallway.forEach((hallway, place) => {
       inView[place] |= hallway;
     });
@@ -177,9 +214,8 @@ export class EndView {
       }
     }
     // Not every number is a place: each cell of a stairway is on one floor.
-    const exists = walks.from(this.start);
     return reached.map((seen, place) =>
-      seen === 0 && inView[place] === 0 && exists[place] >= 0 ? 1 : 0,
+      seen === 0 && inView[place] === 0 && this.steps[place] >= 0 ? 1 : 0,
     );
   }
 }

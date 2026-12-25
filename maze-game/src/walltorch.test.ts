@@ -153,12 +153,16 @@ describe('placeWallTorches', () => {
             Math.abs(wallTorches[a].y - wallTorches[b].y),
           );
           expect(apart).toBeGreaterThanOrEqual(WALL_TORCH_SPACING);
-          const shared = lit[a].data.some(
-            (value, index) => value > 0 && lit[b].data[index] > 0,
-          );
-          expect(shared).toBe(false);
         }
       }
+      // How many torches light each point.
+      const torchesAt = new Uint8Array(lit[0].data.length);
+      for (const { data } of lit) {
+        for (let index = 0; index < data.length; index++) {
+          torchesAt[index] += data[index] > 0 ? 1 : 0;
+        }
+      }
+      expect(torchesAt.some((torches) => torches > 1)).toBe(false);
     }
   });
 
