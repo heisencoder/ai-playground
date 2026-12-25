@@ -10,10 +10,11 @@ import {
   type Maze,
   ALL_WALLS,
 } from './maze';
+import { settleEnds } from './endview';
 import { randomInt, shuffle, type Rng } from './rng';
 import { COURSES } from './textures';
 import { Walks } from './walks';
-import { carveFitting, chooseEnds, medianWayOut, type Ends } from './wayout';
+import { carveFitting, chooseEnds, medianWayOut, type Carved } from './wayout';
 import { CELL_SIZE, cellCenter, PERIOD } from './world';
 
 /**
@@ -383,11 +384,9 @@ function placesInRow(plan: Plan, y: number): number[] {
   return places;
 }
 
-/** A building that has been carved, and where its start and exit go. */
-interface CarvedBuilding {
+/** A building that has been carved, with its start and exit in place. */
+interface CarvedBuilding extends Carved {
   readonly building: Building;
-  readonly walks: Walks;
-  readonly ends: Ends;
 }
 
 /**
@@ -423,9 +422,9 @@ function carveBuilding(
   }));
   const building = { width, height, floors, stairs: plan.stairs };
   const regions = regionsOf(building);
-  const walks = new Walks(floors, (x, y, floor) =>
-    floorAfterMove(plan.stairs, x, y, floor),
-  );
+  const walksOf = (mazes: readonly Maze[]): Walks =>
+    new Walks(mazes, (x, y, floor) => floorAfterMove(plan.stairs, x, y, floor));
+  const walks = walksOf(floors);
   // The other floor is never part of the start's region, so there is
   // always a place for the exit.
   const ends = chooseEnds(
@@ -436,14 +435,15 @@ function carveBuilding(
     rng,
     (from, to) => regions[from] !== regions[to],
   );
-  return { building, walks, ends };
+  const { mazes, settled } = settleEnds(floors, walksOf, ends, rng);
+  return { building: { ...building, floors: mazes }, ends, settled };
 }
 
 /**
  * Generates a maze on two floors. The start is on the bottom row of one
  * floor and the exit on the top row of one. The way out uses at least one
  * stairway, and is about as long as the median for the size and `maxPath`:
- * see chooseEnds and carveFitting.
+ * see chooseEnds and carveFitting. It has no dead areas: see settleEnds.
  */
 export function generateBuilding(
   width: number,
@@ -458,18 +458,8 @@ export function generateBuilding(
   ) {
     throw new RangeError(`Invalid size for two floors: ${width}x${height}`);
   }
-  const { building, walks, ends } = carveFitting(() =>
-    carveBuilding(width, height, rng, maxPath),
-  );
-  const { start, exit } = ends;
-  return {
-    ...building,
-    floors: building.floors.map((maze, floor) => ({
-      ...maze,
-      start: floor === walks.floorAt(start) ? walks.cellAt(start) : NOWHERE,
-      exit: floor === walks.floorAt(exit) ? walks.cellAt(exit) : NOWHERE,
-    })),
-  };
+  return carveFitting(() => carveBuilding(width, height, rng, maxPath))
+    .building;
 }
 
 /** Where a stairway runs in the world: see stairProfile. */

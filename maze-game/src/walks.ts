@@ -124,6 +124,14 @@ export class Walks {
     this.next[to * DIRECTIONS.length + opposite(dir)] = from;
   }
 
+  /** Closes the way between a cell and the one on its `dir` side. */
+  close(floor: number, x: number, y: number, dir: Direction): void {
+    const from = this.place(floor, x, y);
+    const to = this.place(floor, x + DX[dir], y + DY[dir]);
+    this.next[from * DIRECTIONS.length + dir] = -1;
+    this.next[to * DIRECTIONS.length + opposite(dir)] = -1;
+  }
+
   /**
    * The places at either end of a way that is not part of the tree that
    * `parents` describes: those where the maze has a way around, as it has

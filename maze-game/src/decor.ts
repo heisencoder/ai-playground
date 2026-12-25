@@ -344,7 +344,8 @@ export function inViewThrough(
 /**
  * Puts barred openings in walls between two cells: mostly where a gem, a
  * wall torch or glowing moss is in view through one, from either side.
- * Walls that carry a torch, a decal or a cobweb are left whole.
+ * Walls that carry a torch, a decal or a cobweb are left whole. The
+ * windows asked for come first.
  */
 function placeGrilles(
   maze: Maze,
@@ -354,6 +355,7 @@ function placeGrilles(
   glowMoss: readonly WallSpot[],
   gems: ReadonlySet<number>,
   chandelierCells: readonly Cell[],
+  { windows = [], allowsGrilles = () => true }: DecorOptions,
 ): number {
   const lit = new Set(gems);
   const taken = new Set<number>();
@@ -371,6 +373,31 @@ function placeGrilles(
     return decor.walls[index] === 0 && !taken.has(index);
   };
   let unplaced = 0;
+  const place = ({ x, y, dir }: WallSpot): void => {
+    const nx = x + DX[dir];
+    const ny = y + DY[dir];
+    const cells: number[] = [];
+    forNeighborhood(maze, x, y, (cell) => cells.push(cell));
+    forNeighborhood(maze, nx, ny, (cell) => cells.push(cell));
+    const style = pickUnused(rng, GRILLE_STYLES, decor.grilles, cells);
+    if (style === null) {
+      unplaced++;
+      return;
+    }
+    const sides = [
+      sideIndex(maze, x, y, dir),
+      sideIndex(maze, nx, ny, opposite(dir)),
+    ];
+    for (const side of sides) {
+      decor.grilles[side] = style;
+    }
+    if (!allowsGrilles(decor.grilles)) {
+      for (const side of sides) {
+        decor.grilles[side] = 0;
+      }
+    }
+  };
+  windows.forEach(place);
   for (let y = 0; y < maze.height; y++) {
     for (let x = 0; x < maze.width; x++) {
       for (const dir of [East, South] as const) {
@@ -391,19 +418,13 @@ function placeGrilles(
         const view =
           inViewThrough(maze, lit, x, y, dir) ||
           inViewThrough(maze, lit, nx, ny, back);
-        if (roll >= (view ? GRILLE_CHANCE_VIEW : GRILLE_CHANCE)) {
+        if (
+          roll >= (view ? GRILLE_CHANCE_VIEW : GRILLE_CHANCE) ||
+          decor.grilles[sideIndex(maze, x, y, dir)] !== 0
+        ) {
           continue;
         }
-        const cells: number[] = [];
-        forNeighborhood(maze, x, y, (cell) => cells.push(cell));
-        forNeighborhood(maze, nx, ny, (cell) => cells.push(cell));
-        const style = pickUnused(rng, GRILLE_STYLES, decor.grilles, cells);
-        if (style === null) {
-          unplaced++;
-          continue;
-        }
-        decor.grilles[sideIndex(maze, x, y, dir)] = style;
-        decor.grilles[sideIndex(maze, nx, ny, back)] = style;
+        place({ x, y, dir });
       }
     }
   }
@@ -422,6 +443,16 @@ export interface DecorOptions {
   readonly tallDoors?: readonly WallSpot[];
   /** The rooms of the floor: every way out of one gets a doorway. */
   readonly rooms?: readonly Room[];
+  /**
+   * Walls between two cells that always get a barred opening, each named
+   * from one side. Nothing grows or hangs on them.
+   */
+  readonly windows?: readonly WallSpot[];
+  /**
+   * Whether the maze may have these barred openings (see Decor.grilles).
+   * One that would lead to some it may not have is left out.
+   */
+  readonly allowsGrilles?: (grilles: Uint8Array) => boolean;
 }
 
 const PATTERNS: Readonly<Record<DecalCategory, readonly number[]>> = {
@@ -443,7 +474,7 @@ const PATTERNS: Readonly<Record<DecalCategory, readonly number[]>> = {
  * included, except around a room when every style is already in use there.
  * Barred openings go in walls through which one of
  * the `gems` (cell indices), a wall torch, a chandelier or glowing moss can
- * be seen. In a stairway (see Maze.shaft) the walls are left bare and
+ * be seen, and in the `windows` asked for. In a stairway (see Maze.shaft) the walls are left bare and
  * whole, and the way in always has a doorway.
  */
 export function placeDecor(
@@ -453,7 +484,12 @@ export function placeDecor(
   gems: ReadonlySet<number> = new Set(),
   options: DecorOptions = {},
 ): Decor {
-  const { mossFactor = 1, tallDoors = [], rooms = [] } = options;
+  const { mossFactor = 1, tallDoors = [], rooms = [], windows = [] } = options;
+  const windowSides = new Set<number>();
+  for (const { x, y, dir } of windows) {
+    windowSides.add(sideIndex(maze, x, y, dir));
+    windowSides.add(sideIndex(maze, x + DX[dir], y + DY[dir], opposite(dir)));
+  }
   const chandelierCells = chandelierRooms(rooms).flatMap(roomCells);
   const decor = emptyDecor(maze);
   const glowMoss: WallSpot[] = [];
@@ -518,6 +554,14 @@ export function placeDecor(
           unplaced++;
           continue;
         }
+        // The draws are made either way, so that a window does not change
+        // the walls after it.
+        const isTied =
+          category === 'cobweb' &&
+          windowSides.has(sideIndex(maze, x, y, cobwebCorner(dir, flip !== 0)));
+        if (isTied || windowSides.has(sideIndex(maze, x, y, dir))) {
+          continue;
+        }
         decor.walls[sideIndex(maze, x, y, dir)] = kind | flip;
         if (category === 'glowMoss') {
           glowMoss.push({ x, y, dir });
@@ -534,6 +578,7 @@ export function placeDecor(
     glowMoss,
     gems,
     chandelierCells,
+    options,
   );
   return { ...decor, glowMoss, unplaced };
 }

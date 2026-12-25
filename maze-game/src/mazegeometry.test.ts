@@ -9,6 +9,7 @@ import {
   GRILLE_STYLES,
   openingShape,
   openingTop,
+  PORTAL_RECESS,
   WINDOW_SQUARE,
 } from './doorframe';
 import { createGame } from './game';
@@ -27,7 +28,6 @@ import {
   buildTorchBodyGeometry,
   buildWallGeometry,
   HANDLE_TOP,
-  PORTAL_RECESS,
   WALL_HEIGHT,
 } from './mazegeometry';
 import { CORE_INSET, layBricks } from './bricks';

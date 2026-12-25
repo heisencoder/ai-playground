@@ -88,6 +88,8 @@ export const TOO_SHORT = 0.9;
 export const TOO_LONG = 1.2;
 /** How many mazes are carved, at most, to get one of a fitting length. */
 export const CARVE_ATTEMPTS = 3;
+/** How many are carved, at most, to get one free of dead areas. */
+export const SETTLE_ATTEMPTS = 20;
 
 /** A dead end that can be seen from the way out. */
 export interface NearbyEnd {
@@ -136,9 +138,15 @@ export function endsInView(
 const PAIRS_COMPARED = 20;
 
 /** Where the player starts and where the exit is, as places. */
-export interface Ends {
+export interface EndPair {
   readonly start: number;
   readonly exit: number;
+}
+
+/** The start and the exit chosen for a maze. */
+export interface Ends extends EndPair {
+  /** The other pairs that were compared, the next best first. */
+  readonly others: readonly EndPair[];
   /** How far the way out is from the length it is meant to have. */
   readonly off: number;
   /** Whether the maze is neither too short nor too long. */
@@ -161,7 +169,7 @@ export function chooseEnds(
   rng: Rng,
   allowed: (start: number, exit: number) => boolean = () => true,
 ): Ends {
-  let best: { start: number; exit: number }[] = [];
+  let best: EndPair[] = [];
   let off = Infinity;
   let shortest = Infinity;
   let longest = 0;
@@ -192,35 +200,49 @@ export function chooseEnds(
     throw new RangeError('No way from a start to an exit');
   }
   const deadEnds = walks.deadEnds();
-  let chosen = best[0];
-  let most = -1;
-  for (const pair of shuffle(rng, best).slice(0, PAIRS_COMPARED)) {
-    const route = walks.route(pair.start, pair.exit);
-    const parents = walks.parentsFrom(pair.start);
-    const inView = endsInView(parents, route, deadEnds).length;
-    if (inView > most) {
-      chosen = pair;
-      most = inView;
-    }
-  }
+  const [chosen, ...others] = shuffle(rng, best)
+    .slice(0, PAIRS_COMPARED)
+    .map((pair) => {
+      const route = walks.route(pair.start, pair.exit);
+      const parents = walks.parentsFrom(pair.start);
+      return { pair, inView: endsInView(parents, route, deadEnds).length };
+    })
+    .sort((one, other) => other.inView - one.inView)
+    .map(({ pair }) => pair);
   return {
     ...chosen,
+    others,
     off,
     fits: longest >= median * TOO_SHORT && shortest <= median * TOO_LONG,
   };
 }
 
+/** A maze that has been carved, as far as it matters to carveFitting. */
+export interface Carved {
+  readonly ends: Pick<Ends, 'off' | 'fits'>;
+  /** Whether it is free of dead areas: see settleEnds. */
+  readonly settled: boolean;
+}
+
 /**
  * Carves a maze, and carves again, up to `CARVE_ATTEMPTS` in all, while it
- * is too short or too long. If none fits, the closest is used.
+ * is too short or too long, and up to `SETTLE_ATTEMPTS` while every one so
+ * far has a dead area. If none fits, the closest of those without is used.
  */
-export function carveFitting<T extends { readonly ends: Ends }>(
-  carve: () => T,
-): T {
+export function carveFitting<T extends Carved>(carve: () => T): T {
   let best = carve();
-  for (let i = 1; i < CARVE_ATTEMPTS && !best.ends.fits; i++) {
+  for (
+    let i = 1;
+    (i < CARVE_ATTEMPTS && !best.ends.fits) ||
+    (i < SETTLE_ATTEMPTS && !best.settled);
+    i++
+  ) {
     const next = carve();
-    if (next.ends.fits || next.ends.off < best.ends.off) {
+    const isBetter =
+      next.settled === best.settled
+        ? (next.ends.fits && !best.ends.fits) || next.ends.off < best.ends.off
+        : next.settled;
+    if (isBetter) {
       best = next;
     }
   }
