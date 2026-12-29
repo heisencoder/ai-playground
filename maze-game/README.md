@@ -123,7 +123,7 @@ Features:
   board of that size is meant for: 2 seconds a step on 10×10, 1 on 20×20, and
   0.7 on 30×30 and larger. A player who explores at that pace has a little
   over five cells of range on average, and on the larger boards is within a
-  cell of the minimum for 14% to 18% of the time. Fewer wrong turns or a
+  cell of the minimum for 11% to 16% of the time. Fewer wrong turns or a
   quicker pace make it brighter. The HUD shows the current range.
 - Torches mounted on the walls by a stem, with a flickering flame, mostly
   in long hallways, each lighting two cells around it where there is a
