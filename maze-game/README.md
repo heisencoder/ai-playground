@@ -34,6 +34,8 @@ browser's address bar by going to full screen, where the browser allows it
 
 Features:
 
+- A menu with the board size and the number of floors, and a second page,
+  "Advanced options", with the seed and the max path length.
 - Board size from 4×4 to 40×40 (default 10×10), set in the menu or with
   `?size=`.
 - Hallways that tend to run straight: half of the time a passage goes straight
@@ -99,7 +101,7 @@ Features:
   a doorway, with six small candles that each flicker on their own. All of
   them together give as much light as one wall torch. The light of no two
   chandeliers overlaps.
-- Max path length, set in the menu or with `?path=`: how many cells a
+- Max path length, set in the advanced options or with `?path=`: how many cells a
   passage grows before the maze branches off from somewhere else. It is
   twice the square root of the board size unless set (13 on 40×40); smaller values give shorter passages with more
   junctions and dead ends, and a shorter way out.

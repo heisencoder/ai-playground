@@ -87,6 +87,8 @@ class App {
   private readonly confettiCtx = context2d(this.confetti);
   private readonly fade = byId('fade', HTMLDivElement);
   private readonly menu = byId('menu', HTMLDivElement);
+  private readonly menuMain = byId('menu-main', HTMLDivElement);
+  private readonly menuAdvanced = byId('menu-advanced', HTMLDivElement);
   private readonly win = byId('win', HTMLDivElement);
   private readonly sizeInput = byId('size-input', HTMLInputElement);
   private readonly seedInput = byId('seed-input', HTMLInputElement);
@@ -223,6 +225,7 @@ class App {
     this.input.clear();
     this.mapStale = true;
     this.menu.hidden = true;
+    this.showAdvanced(false);
     this.win.hidden = true;
     this.sizeInput.value = String(size);
     this.floorsInput.checked = floors === DEFAULT_FLOORS;
@@ -268,6 +271,19 @@ class App {
     this.resumeButton.addEventListener('click', () => {
       this.fullscreen.enter();
       this.toggleMenu(false);
+    });
+    byId('btn-advanced', HTMLButtonElement).addEventListener('click', () => {
+      this.showAdvanced(true);
+    });
+    byId('btn-advanced-back', HTMLButtonElement).addEventListener(
+      'click',
+      () => {
+        this.showAdvanced(false);
+      },
+    );
+    this.pathInput.addEventListener('invalid', () => {
+      // The browser can only point out a bad value that is on screen.
+      this.showAdvanced(true);
     });
     byId('btn-menu', HTMLButtonElement).addEventListener('click', () => {
       this.toggleMenu(!this.menuOpen);
@@ -323,7 +339,9 @@ class App {
 
   private readonly onKeyDown = (event: KeyboardEvent): void => {
     if (event.code === 'Escape') {
-      if (this.win.hidden) {
+      if (this.menuOpen && !this.menuAdvanced.hidden) {
+        this.showAdvanced(false);
+      } else if (this.win.hidden) {
         this.toggleMenu(!this.menuOpen);
       }
       return;
@@ -369,8 +387,15 @@ class App {
 
   private toggleMenu(open: boolean): void {
     this.menu.hidden = !open;
+    this.showAdvanced(false);
     this.resumeButton.hidden = this.state.status !== 'playing' || !this.started;
     this.input.clear();
+  }
+
+  /** Switches the menu between its main page and the advanced options. */
+  private showAdvanced(advanced: boolean): void {
+    this.menuMain.hidden = advanced;
+    this.menuAdvanced.hidden = !advanced;
   }
 
   private toggleMap(): void {

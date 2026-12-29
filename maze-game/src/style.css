@@ -221,10 +221,44 @@ button.primary {
   box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);
 }
 
-/* On a phone on its side, the menu is taller than the screen. */
 #menu .card {
+  /* A last resort, for a window too small even for the compact menu. */
   max-height: 100%;
   overflow: auto;
+}
+
+/* The keys are of no use on a phone, where the room is needed. */
+@media (pointer: coarse) {
+  #menu .keys {
+    display: none;
+  }
+}
+
+/* A phone on its side: a wider, lower menu that fits without scrolling. */
+@media (max-height: 480px) {
+  #menu {
+    padding: 8px;
+  }
+
+  #menu .card {
+    width: min(600px, 100%);
+    padding: 14px 18px;
+  }
+
+  #menu h1 {
+    margin-bottom: 4px;
+    font-size: 22px;
+  }
+
+  #menu p {
+    margin-bottom: 8px;
+    font-size: 14px;
+    line-height: 1.35;
+  }
+
+  #menu .buttons {
+    margin-top: 12px;
+  }
 }
 
 .card h1 {
