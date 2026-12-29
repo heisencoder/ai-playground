@@ -28,6 +28,7 @@ import {
   type StepEvent,
 } from './game';
 import { footingAt } from './floors';
+import { Fullscreen } from './fullscreen';
 import type { Arrival } from './floorscene';
 import { removeGemLight } from './gemlight';
 import { Hud, showWinStats } from './hud';
@@ -93,6 +94,9 @@ class App {
   private readonly pathInput = byId('path-input', HTMLInputElement);
   private readonly resumeButton = byId('btn-resume', HTMLButtonElement);
   private readonly soundButton = byId('btn-sound', HTMLButtonElement);
+  private readonly fullscreen = new Fullscreen(
+    byId('btn-fullscreen', HTMLButtonElement),
+  );
   private readonly hud = new Hud();
   private readonly info = byId('info', HTMLDivElement);
 
@@ -253,6 +257,7 @@ class App {
     byId('menu-form', HTMLFormElement).addEventListener('submit', (event) => {
       event.preventDefault();
       this.sound.unlock();
+      this.fullscreen.enter();
       this.newGame(
         parseSize(this.sizeInput.value),
         parseSeed(this.seedInput.value) ?? randomSeed(),
@@ -261,6 +266,7 @@ class App {
       );
     });
     this.resumeButton.addEventListener('click', () => {
+      this.fullscreen.enter();
       this.toggleMenu(false);
     });
     byId('btn-menu', HTMLButtonElement).addEventListener('click', () => {
@@ -271,9 +277,11 @@ class App {
       this.toggleMenu(true);
     });
     byId('btn-next', HTMLButtonElement).addEventListener('click', () => {
+      this.fullscreen.enter();
       this.nextLevel();
     });
     byId('btn-retry', HTMLButtonElement).addEventListener('click', () => {
+      this.fullscreen.enter();
       this.newGame(
         this.state.config.width,
         this.state.config.seed,

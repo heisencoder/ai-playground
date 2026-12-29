@@ -28,7 +28,9 @@ holding a key does not repeat, so release and press again to keep going.
 Presses made during an animation are buffered. On touch devices, on-screen
 buttons replace the keyboard: in a row at the bottom when the screen is
 upright, and when it is on its side, forward and backward at the left and
-the two turns at the right.
+the two turns at the right. Starting or resuming a maze there also hides the
+browser's address bar by going to full screen, where the browser allows it
+(Safari on iPhone does not); the ⛶ button turns that off and on.
 
 Features:
 
@@ -276,6 +278,7 @@ Individual scripts: `format`, `format:check`, `lint`, `typecheck`, `test`,
 | `src/floorscene.ts`   | The three.js scene of one floor, and the stairs       |
 | `src/view3d.ts`       | Renderer, camera and per-frame updates                |
 | `src/camera.ts`       | Animation between grid poses                          |
+| `src/fullscreen.ts`   | Full screen on phones and tablets                     |
 | `src/input.ts`        | Key mapping and input buffering                       |
 | `src/settings.ts`     | Size/seed parsing, best times, time formatting        |
 | `src/score.ts`        | Par time and star rating                              |
@@ -289,7 +292,7 @@ Individual scripts: `format`, `format:check`, `lint`, `typecheck`, `test`,
 The logic modules, including the mesh builders and the light image, are
 covered by Vitest unit tests (`src/*.test.ts`). The shaders and the WebGL
 drawing in `view3d.ts` and `floorscene.ts`, the DOM wiring in `main.ts`,
-`hud.ts` and `replayview.ts`, the
+`hud.ts`, `fullscreen.ts` and `replayview.ts`, the
 canvas map drawing, and audio are not unit tested.
 
 ## Deployment
