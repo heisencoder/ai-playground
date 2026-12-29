@@ -12,6 +12,7 @@ import {
 } from './maze';
 import { settleEnds } from './endview';
 import { randomInt, shuffle, type Rng } from './rng';
+import { hallsFit, lengthenHalls, wantedHalls } from './stairhalls';
 import { COURSES } from './textures';
 import { Walks } from './walks';
 import { carveFitting, chooseEnds, medianWayOut, type Carved } from './wayout';
@@ -73,6 +74,20 @@ export function stairCell(stair: Stairway, steps: number): Cell {
 /** The landing of a stairway on the lower floor. */
 export function lowerLanding(stair: Stairway): Cell {
   return stairCell(stair, STAIR_CELLS + 1);
+}
+
+/** The landings of all stairways on both floors, as places. */
+export function landingsOf(
+  stairs: readonly Stairway[],
+  walks: Walks,
+): number[] {
+  return stairs.flatMap((stair) => {
+    const low = lowerLanding(stair);
+    return [
+      walks.place(UPPER, stair.x, stair.y),
+      walks.place(LOWER, low.x, low.y),
+    ];
+  });
 }
 
 /**
@@ -390,8 +405,9 @@ interface CarvedBuilding extends Carved {
 }
 
 /**
- * Places the stairways, carves both floors and chooses the start and the
- * exit, always so that the way out uses at least one stairway.
+ * Places the stairways, carves both floors, lengthens the hallways at the
+ * stairways and chooses the start and the exit, always so that the way out
+ * uses at least one stairway.
  */
 function carveBuilding(
   width: number,
@@ -421,10 +437,13 @@ function carveBuilding(
     shaft: plan.shaft,
   }));
   const building = { width, height, floors, stairs: plan.stairs };
-  const regions = regionsOf(building);
   const walksOf = (mazes: readonly Maze[]): Walks =>
     new Walks(mazes, (x, y, floor) => floorAfterMove(plan.stairs, x, y, floor));
   const walks = walksOf(floors);
+  const landings = landingsOf(plan.stairs, walks);
+  const halls = wantedHalls(landings, Math.min(width, height), rng);
+  lengthenHalls(floors, walks, halls, rng);
+  const regions = regionsOf(building);
   // The other floor is never part of the start's region, so there is
   // always a place for the exit.
   const ends = chooseEnds(
@@ -435,15 +454,21 @@ function carveBuilding(
     rng,
     (from, to) => regions[from] !== regions[to],
   );
-  const { mazes, settled } = settleEnds(floors, walksOf, ends, rng);
-  return { building: { ...building, floors: mazes }, ends, settled };
+  const { mazes, settled } = settleEnds(floors, walksOf, ends, rng, halls);
+  // Now and then a landing is boxed in by others, and no move helps.
+  return {
+    building: { ...building, floors: mazes },
+    ends,
+    settled: settled && hallsFit(mazes, walksOf(mazes), landings),
+  };
 }
 
 /**
  * Generates a maze on two floors. The start is on the bottom row of one
  * floor and the exit on the top row of one. The way out uses at least one
  * stairway, and is about as long as the median for the size and `maxPath`:
- * see chooseEnds and carveFitting. It has no dead areas: see settleEnds.
+ * see chooseEnds and carveFitting. It has no dead areas (see settleEnds) and
+ * a hallway at both ends of every stairway (see lengthenHalls).
  */
 export function generateBuilding(
   width: number,

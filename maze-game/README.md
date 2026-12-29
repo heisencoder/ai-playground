@@ -56,6 +56,14 @@ Features:
   floor is in separate parts that only the stairways join. The start and the
   exit are placed so that the way out takes at least one stairway. A board gets about a quarter of its size in stairways
   (two or three on 10×10).
+- No stairway that ends at once: from the landing at each end there are at
+  least 5 to 10 steps to walk, picked at random for each, without another
+  stairway (3 on boards under 10×10). Where the maze is carved with less, one
+  wall next to that end is taken out and another put up, so that a part of
+  the passage behind it now belongs to the stairway, and there is still one
+  route between any two cells. Where no such move gives the full number, 5
+  steps are enough; a maze without that is carved again. A room is left out
+  where it would cut a hallway shorter than 5 (or 3).
 - A stairway takes up two cells on both floors, between a landing on each.
   The floor between is one course of bricks thick, so there are nine steps,
   each of long bricks of the color of the floor that take the color of the
@@ -234,6 +242,8 @@ Individual scripts: `format`, `format:check`, `lint`, `typecheck`, `test`,
 | `src/carve.ts`        | Maze generation (depth-first backtracker)             |
 | `src/walks.ts`        | Distances and routes through a maze, on all floors    |
 | `src/wayout.ts`       | Median way out; picks the start and the exit          |
+| `src/stairhalls.ts`   | Lengthens the hallways at the ends of stairways       |
+| `src/wallmoves.ts`    | Moves walls of a maze that has been carved            |
 | `src/endview.ts`      | Where the portal is in view from; removes dead areas  |
 | `src/gems.ts`         | How many gems there are, and where                    |
 | `src/game.ts`         | Game rules: movement, gems, torch, escaping           |

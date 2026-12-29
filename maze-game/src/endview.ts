@@ -2,7 +2,6 @@ import type { WallSpot } from './decor';
 import { EXIT_DOOR_STYLE, openingShape, PORTAL_RECESS } from './doorframe';
 import {
   cellIndex,
-  closeWall,
   DIRECTIONS,
   DX,
   DY,
@@ -12,18 +11,18 @@ import {
   isPlaced,
   isShaft,
   NOWHERE,
-  openWall,
   opposite,
   sideIndex,
   SIDES,
   South,
   West,
-  type Direction,
   type Maze,
 } from './maze';
 import { walkRay } from './raycaster';
 import { shuffle, type Rng } from './rng';
 import { openRooms, type Room } from './rooms';
+import { missingSteps, type StairHall } from './stairhalls';
+import { WallMover, type Side } from './wallmoves';
 import type { Distances, Walks } from './walks';
 import type { WallTorch } from './walltorch';
 import type { Ends } from './wayout';
@@ -220,23 +219,20 @@ export class EndView {
   }
 }
 
-/** A side of a place: the wall or the opening between it and another. */
-interface Side {
-  readonly place: number;
-  readonly dir: Direction;
-}
-
 /** A maze whose walls are moved to get rid of its dead areas. */
-class Rebuild {
-  readonly walks: Walks;
+class Rebuild extends WallMover {
   view: EndView;
+  /** Steps that the hallways from stairways were short of at first. */
+  private readonly missing: number;
 
   constructor(
-    readonly mazes: readonly Maze[],
-    walksOf: (mazes: readonly Maze[]) => Walks,
+    mazes: readonly Maze[],
+    walks: Walks,
+    private readonly halls: readonly StairHall[],
   ) {
-    this.walks = walksOf(mazes);
-    this.view = new EndView(mazes, this.walks);
+    super(mazes, walks);
+    this.view = new EndView(mazes, walks);
+    this.missing = missingSteps(mazes, walks, halls);
   }
 
   /** Moves walls until there is no dead area; false if some are left. */
@@ -276,8 +272,9 @@ class Rebuild {
   /**
    * Closes the way from `parent` to `root`, and opens a wall between what is
    * behind it and a part of the maze that is neither dead nor in the
-   * hallway. Only done if it leaves less in dead areas and lets the portal
-   * be seen from nowhere new.
+   * hallway. Only done if it leaves less in dead areas, lets the portal be
+   * seen from nowhere new and takes nothing from the hallways of stairways
+   * that they need.
    */
   private moveBranch(root: number, parent: number, rng: Rng): boolean {
     const { walks, view: before } = this;
@@ -315,12 +312,24 @@ class Rebuild {
       return false;
     }
     this.setWall({ place: root, dir: closed }, true);
+    // Taking out a wall makes no hallway shorter, so those outside the
+    // branch must be long enough without it. Those inside may gain by it.
+    const isShort = (halls: readonly StairHall[]): boolean =>
+      missingSteps(this.mazes, walks, halls) > this.missing;
+    if (isShort(this.halls.filter(({ landing }) => !branch.has(landing)))) {
+      this.setWall({ place: root, dir: closed }, false);
+      return false;
+    }
+    const mayBeShort = isShort(this.halls);
     for (const entrance of shuffle(rng, entrances)) {
       this.setWall(entrance, false);
       const after = new EndView(this.mazes, walks);
       if (
         after.deadCount < before.deadCount &&
-        after.hallway.every((inView, place) => inView <= before.hallway[place])
+        after.hallway.every(
+          (inView, place) => inView <= before.hallway[place],
+        ) &&
+        !(mayBeShort && isShort(this.halls))
       ) {
         this.view = after;
         return true;
@@ -329,34 +338,6 @@ class Rebuild {
     }
     this.setWall({ place: root, dir: closed }, false);
     return false;
-  }
-
-  private isStairs(place: number): boolean {
-    const { x, y } = this.walks.cellAt(place);
-    return isShaft(this.mazes[this.walks.floorAt(place)], x, y);
-  }
-
-  /** The place on a side of another on its own floor, -1 off the board. */
-  private beside(place: number, dir: Direction): number {
-    const { walks } = this;
-    const floor = walks.floorAt(place);
-    const cell = walks.cellAt(place);
-    const x = cell.x + DX[dir];
-    const y = cell.y + DY[dir];
-    return inBounds(this.mazes[floor], x, y) ? walks.place(floor, x, y) : -1;
-  }
-
-  /** Puts up a wall, or takes it out. */
-  private setWall({ place, dir }: Side, isUp: boolean): void {
-    const floor = this.walks.floorAt(place);
-    const { x, y } = this.walks.cellAt(place);
-    if (isUp) {
-      closeWall(this.mazes[floor], x, y, dir);
-      this.walks.close(floor, x, y, dir);
-    } else {
-      openWall(this.mazes[floor], x, y, dir);
-      this.walks.open(floor, x, y, dir);
-    }
   }
 }
 
@@ -374,12 +355,14 @@ export interface Settled {
  * The way out stays as it is, and there is still one route between any two
  * places. Where that cannot be done, the next best start and exit are used;
  * if it can be for none of them, the first are, with the maze as it was.
+ * The hallways in `halls` are kept as long as they are wanted.
  */
 export function settleEnds(
   carved: readonly Maze[],
   walksOf: (mazes: readonly Maze[]) => Walks,
   ends: Ends,
   rng: Rng,
+  halls: readonly StairHall[] = [],
 ): Settled {
   const walks = walksOf(carved);
   const place = ({ start, exit }: Pick<Ends, 'start' | 'exit'>): Maze[] =>
@@ -391,7 +374,7 @@ export function settleEnds(
     }));
   for (const pair of [ends, ...ends.others]) {
     const mazes = place(pair);
-    if (new Rebuild(mazes, walksOf).run(rng)) {
+    if (new Rebuild(mazes, walksOf(mazes), halls).run(rng)) {
       return { mazes, settled: true };
     }
   }
