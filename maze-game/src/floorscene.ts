@@ -50,6 +50,7 @@ import {
   CHANNEL_EXIT,
   CHANNEL_GEM,
   CHANNEL_MOSS,
+  CHANNEL_PACKED,
   CHANNEL_WALL_TORCH,
   createLightImage,
   grown,
@@ -73,7 +74,7 @@ import {
   WALL_HEIGHT,
 } from './mazegeometry';
 import { isEmptyGeometry } from './meshbuilder';
-import { BYTE_MAX, type Rgb } from './palette';
+import { BYTE_MAX, RUBY_COLOR, SAPPHIRE_COLOR, type Rgb } from './palette';
 import {
   BRICK_VERTEX,
   COBWEB_FRAGMENT,
@@ -99,6 +100,7 @@ import {
   BRICK_TEXTURE_WIDTH,
   createCrackLayers,
 } from './textures';
+import type { GemKind } from './torch';
 import { buildTorchDirections } from './walltorch';
 import { cellCenter } from './world';
 
@@ -197,7 +199,7 @@ function lightImageOf(level: Level): LightImage {
   const { map } = level;
   const image = createLightImage(map);
   writeLightChannel(image, CHANNEL_WALL_TORCH, level.torchLight, map);
-  writeLightChannel(image, CHANNEL_GEM, level.gemLight, map);
+  writeLightChannel(image, CHANNEL_GEM, level.gemLight.sapphire, map);
   writeLightChannel(image, CHANNEL_MOSS, level.mossLight, map);
   if (level.exitLight !== null) {
     writeLightChannel(image, CHANNEL_EXIT, level.exitLight, map);
@@ -213,6 +215,7 @@ type Lighting = {
   uLightLow: IUniform<Texture | null>;
   uLightHigh: IUniform<Texture | null>;
   uChandelierLight: IUniform<Texture | null>;
+  uRubyLight: IUniform<Texture | null>;
   uLightSize: IUniform<Vector2>;
   uEye: IUniform<Vector3>;
   uTorchPosition: IUniform<Vector3>;
@@ -228,6 +231,7 @@ function createLighting(): Lighting {
     uLightLow: { value: null },
     uLightHigh: { value: null },
     uChandelierLight: { value: null },
+    uRubyLight: { value: null },
     uLightSize: { value: new Vector2(1, 1) },
     uEye: { value: new Vector3() },
     uTorchPosition: { value: new Vector3() },
@@ -267,12 +271,15 @@ export class FloorScene {
   readonly visitedTexture: DataTexture;
   /** How far open each secret door is: see `uSecretOpen` in the shaders. */
   private readonly secretOpen = new Array<number>(SECRET_SLOTS).fill(0);
-  private readonly gemMaterial: ShaderMaterial;
+  private readonly gemMaterials: Record<GemKind, ShaderMaterial>;
   private readonly gems = new Map<number, Mesh>();
   /** The walls, in the chunks that have any. */
   private readonly chunks: ChunkMeshes[];
   private readonly lightImage: LightImage;
   private readonly lightTextures: DataTexture[];
+  /** The light of the rubies: see packLight. */
+  private readonly rubyImage: LightImage;
+  private readonly rubyTexture: DataTexture;
   private readonly pool = new ResourcePool();
 
   /**
@@ -301,14 +308,14 @@ export class FloorScene {
     lighting.uLight.value = light;
     lighting.uLightLow.value = low;
     lighting.uLightHigh.value = high;
-    lighting.uChandelierLight.value = this.pool.own(
-      dataTexture(
-        packLight(level.chandelierLight, map),
-        image.columns,
-        image.rows,
-        RGBAFormat,
-      ),
+    const packedTexture = ({ data, columns, rows }: LightImage): DataTexture =>
+      this.pool.own(dataTexture(data, columns, rows, RGBAFormat));
+    lighting.uChandelierLight.value = packedTexture(
+      packLight(level.chandelierLight, map),
     );
+    this.rubyImage = packLight(level.gemLight.ruby, map);
+    this.rubyTexture = packedTexture(this.rubyImage);
+    lighting.uRubyLight.value = this.rubyTexture;
     lighting.uLightSize.value.set(image.worldWidth, image.worldHeight);
     lighting.uPortalX.value = cellCenter(maze.exit.x);
     this.visitedTexture = this.pool.own(
@@ -320,7 +327,14 @@ export class FloorScene {
         NearestFilter,
       ),
     );
-    this.gemMaterial = this.lit(GEM_VERTEX, GEM_FRAGMENT, {});
+    const gemMaterial = (color: Rgb): ShaderMaterial =>
+      this.lit(GEM_VERTEX, GEM_FRAGMENT, {
+        uGemColor: { value: colorVector(color) },
+      });
+    this.gemMaterials = {
+      sapphire: gemMaterial(SAPPHIRE_COLOR),
+      ruby: gemMaterial(RUBY_COLOR),
+    };
 
     this.chunks = this.buildWalls(grid);
     // The stairways pass through the floor of every floor but the lowest,
@@ -550,23 +564,21 @@ export class FloorScene {
   }
 
   /**
-   * Shows the light from the gems again, after it has changed within
-   * `region`.
+   * Shows the light from one kind of gem again, after it has changed
+   * within `region`.
    */
-  refreshGemLight(region: SampleRegion): void {
-    const { level, lightImage } = this;
-    const changed = grown(region, lightImage);
-    writeLightChannel(
-      lightImage,
-      CHANNEL_GEM,
-      level.gemLight,
-      level.map,
-      changed,
-    );
+  refreshGemLight(kind: GemKind, region: SampleRegion): void {
+    const { level } = this;
+    const [image, channel, textures] =
+      kind === 'ruby'
+        ? [this.rubyImage, CHANNEL_PACKED, [this.rubyTexture]]
+        : [this.lightImage, CHANNEL_GEM, this.lightTextures];
+    const changed = grown(region, image);
+    writeLightChannel(image, channel, level.gemLight[kind], level.map, changed);
     const start = changed.column0 * LIGHT_CHANNELS;
     const count = (changed.column1 - changed.column0) * LIGHT_CHANNELS;
-    const rowLength = lightImage.columns * LIGHT_CHANNELS;
-    for (const texture of this.lightTextures) {
+    const rowLength = image.columns * LIGHT_CHANNELS;
+    for (const texture of textures) {
       // Only the rows that changed are sent to the graphics card again.
       for (let row = changed.row0; row < changed.row1; row++) {
         texture.addUpdateRange(row * rowLength + start, count);
@@ -653,7 +665,10 @@ export class FloorScene {
   }
 
   /** Adds and removes gem meshes to match the frame, and animates them. */
-  syncGems(gems: ReadonlySet<number>, time: number): void {
+  syncGems(
+    { gems, rubies }: Record<'gems' | 'rubies', ReadonlySet<number>>,
+    time: number,
+  ): void {
     const { width } = this.level.maze;
     const { grid } = this.sight;
     for (const [cell, mesh] of this.gems) {
@@ -665,7 +680,10 @@ export class FloorScene {
     for (const cell of gems) {
       let mesh = this.gems.get(cell);
       if (mesh === undefined) {
-        mesh = new Mesh(this.art.gemGeometry, this.gemMaterial);
+        mesh = new Mesh(
+          this.art.gemGeometry,
+          this.gemMaterials[rubies.has(cell) ? 'ruby' : 'sapphire'],
+        );
         mesh.scale.set(1, GEM_STRETCH, 1);
         mesh.position.x = cellCenter(cell % width);
         mesh.position.z = cellCenter(Math.floor(cell / width));

@@ -64,8 +64,17 @@ export function drawFloorMap(
   scale: number,
   camera: CameraPose | null,
 ): void {
-  const { maze, seen, visited, gems, decor, wallTorches, rooms, secrets } =
-    state.floors[floor];
+  const {
+    maze,
+    seen,
+    visited,
+    gems,
+    rubies,
+    decor,
+    wallTorches,
+    rooms,
+    secrets,
+  } = state.floors[floor];
   ctx.lineWidth = lineWidth(scale, MAP_WALL_WIDTH);
   ctx.lineCap = 'round';
 
@@ -126,9 +135,9 @@ export function drawFloorMap(
     ctx.strokeStyle = MAP_COLORS.exit;
     strokeWall(ctx, maze.exit.x, maze.exit.y, North, scale);
   }
-  ctx.fillStyle = MAP_COLORS.gem;
   for (const index of gems) {
     if (seen.features[index] !== 0) {
+      ctx.fillStyle = rubies.has(index) ? MAP_COLORS.ruby : MAP_COLORS.sapphire;
       drawDot(
         ctx,
         (index % maze.width) + 0.5,

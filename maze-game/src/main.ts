@@ -21,6 +21,7 @@ import {
   floorCountFor,
   floorOf,
   defaultMaxPath,
+  gemsOfKind,
   step,
   type Action,
   type GameState,
@@ -421,12 +422,14 @@ class App {
         : null;
     this.started = true;
     this.mapStale = true;
-    if (event.collectedGem && entered !== null) {
+    if (event.collectedGem !== null && entered !== null) {
       const { maze, map, gemLight } = this.levels[floor];
-      const { gems } = this.state.floors[floor];
+      const kind = event.collectedGem;
+      const left = gemsOfKind(this.state.floors[floor], kind);
       this.view.refreshGemLight(
         floor,
-        removeGemLight(gemLight, maze, map, gems, entered),
+        kind,
+        removeGemLight(gemLight[kind], maze, map, left, entered),
       );
     }
     this.transition = {
@@ -453,8 +456,8 @@ class App {
         this.sound.win();
         break;
     }
-    if (event.collectedGem) {
-      this.sound.gem();
+    if (event.collectedGem !== null) {
+      this.sound.gem(event.collectedGem);
     }
   }
 

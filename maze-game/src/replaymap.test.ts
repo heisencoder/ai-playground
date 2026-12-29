@@ -6,7 +6,8 @@ import { cellIndex, East, sideIndex, West } from './maze';
 import {
   drawReplayBackdrop,
   drawReplayProgress,
-  UNSEEN_GEM,
+  UNSEEN_RUBY,
+  UNSEEN_SAPPHIRE,
   UNSEEN_WALL,
   type ReplayFloor,
 } from './replaymap';
@@ -96,9 +97,14 @@ describe('the map of a finished run', () => {
 
   it('shows every gem, grayer if it was never seen', () => {
     const { ctx, dots } = recorder();
-    const floor: ReplayFloor = { ...halfSeen(), gems: [0, WIDTH - 1] };
+    const gems = [0, WIDTH - 1];
+    const floor: ReplayFloor = { ...halfSeen(), gems };
     drawReplayProgress(ctx, [floor], [], 0, SIZE_PX, SIZE_PX);
-    expect(dots).toEqual([MAP_COLORS.gem, UNSEEN_GEM]);
+    expect(dots).toEqual([MAP_COLORS.sapphire, UNSEEN_SAPPHIRE]);
+    dots.length = 0;
+    const withRubies = { ...floor, rubies: new Set(gems) };
+    drawReplayProgress(ctx, [withRubies], [], 0, SIZE_PX, SIZE_PX);
+    expect(dots).toEqual([MAP_COLORS.ruby, UNSEEN_RUBY]);
   });
 
   it('shows a doorway as two short lines', () => {

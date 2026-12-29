@@ -51,29 +51,30 @@ describe('torchBrightness', () => {
     }
   });
 
-  it('still shows the walls of the own cell when the torch is at its lowest', () => {
+  it('still shows one cell ahead when the torch is at its lowest', () => {
     const torch = torchLightFor(TORCH_MIN);
-    const light = torchBrightness(torch, OWN_WALL);
-    expect(light).toBeGreaterThan(0.5);
-    // Dim, not at full brightness.
-    expect(light).toBeLessThan(0.85);
-    // The far wall of the next cell is in the dark.
-    expect(torchBrightness(torch, OWN_WALL + PERIOD)).toBe(0);
+    expect(torchBrightness(torch, OWN_WALL)).toBeGreaterThan(1);
+    // The far wall of the next cell is dim.
+    const next = torchBrightness(torch, OWN_WALL + PERIOD);
+    expect(next).toBeGreaterThan(0.15);
+    expect(next).toBeLessThan(0.5);
+    // That of the cell after it is in the dark.
+    expect(torchBrightness(torch, OWN_WALL + 2 * PERIOD)).toBe(0);
   });
 
   it('brings a wall into view gradually as the player steps toward it', () => {
     const torch = torchLightFor(TORCH_MIN);
     const STEPS = 10;
-    let previous = torchBrightness(torch, OWN_WALL + PERIOD);
+    let previous = torchBrightness(torch, OWN_WALL + 2 * PERIOD);
     expect(previous).toBe(0);
     let largestJump = 0;
     for (let i = 1; i <= STEPS; i++) {
-      const distance = OWN_WALL + PERIOD * (1 - i / STEPS);
+      const distance = OWN_WALL + PERIOD * (2 - i / STEPS);
       const light = torchBrightness(torch, distance);
       largestJump = Math.max(largestJump, light - previous);
       previous = light;
     }
-    expect(previous).toBeGreaterThan(0.5);
+    expect(previous).toBeGreaterThan(0.15);
     expect(largestJump).toBeLessThan(previous / 2);
   });
 

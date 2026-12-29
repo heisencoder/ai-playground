@@ -1,5 +1,5 @@
 import { byId } from './dom';
-import { gemsCollected, type GameState } from './game';
+import { rubiesCollected, type GameState } from './game';
 import { MAX_STARS, parTimeMs, starsFor } from './score';
 import { formatTime } from './settings';
 
@@ -12,18 +12,18 @@ function setText(element: HTMLElement, text: string): void {
   }
 }
 
-/** The readouts over the view: time, steps, gems, torch and heading. */
+/** The readouts over the view: time, steps, rubies, torch and heading. */
 export class Hud {
   private readonly time = byId('hud-time', HTMLElement);
   private readonly steps = byId('hud-steps', HTMLElement);
-  private readonly gems = byId('hud-gems', HTMLElement);
+  private readonly rubies = byId('hud-rubies', HTMLElement);
   private readonly torch = byId('hud-torch', HTMLElement);
   private readonly compass = byId('hud-compass', HTMLElement);
 
   update(state: GameState, elapsedMs: number): void {
     setText(this.time, formatTime(elapsedMs));
     setText(this.steps, String(state.steps));
-    setText(this.gems, `${gemsCollected(state)}/${state.totalGems}`);
+    setText(this.rubies, `${rubiesCollected(state)}/${state.totalRubies}`);
     setText(this.torch, state.torch.toFixed(1));
     setText(this.compass, COMPASS[state.pose.dir]);
   }
@@ -40,11 +40,11 @@ export function showWinStats(
   isBest: boolean,
 ): void {
   const { width, height } = state.config;
-  const collected = gemsCollected(state);
+  const collected = rubiesCollected(state);
   const stars = starsFor({
     elapsedMs,
-    gemsCollected: collected,
-    totalGems: state.totalGems,
+    rubiesCollected: collected,
+    totalRubies: state.totalRubies,
     width,
     height,
     floors,
@@ -55,7 +55,7 @@ export function showWinStats(
     ['Time', formatTime(elapsedMs) + (isBest ? ' — new best!' : '')],
     ['Par time', formatTime(parTimeMs(width, height, floors))],
     ['Steps', String(state.steps)],
-    ['Gems', `${collected}/${state.totalGems}`],
+    ['Rubies', `${collected}/${state.totalRubies}`],
   ];
   const stats = byId('win-stats', HTMLElement);
   stats.replaceChildren();

@@ -1,13 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { generateMaze } from './carve';
 import { floorAfterMove, generateBuilding, type Stairway } from './floors';
-import { gemsAlong, gemsElsewhere, placeGems } from './gems';
+import { gemsAlong, gemsElsewhere, pickRubies, placeGems } from './gems';
 import { isPlaced, type Maze } from './maze';
 import { createRng, randomInt, type Rng } from './rng';
 import {
+  boostOf,
   clampTorch,
-  SECONDS_PER_STEP,
-  TORCH_GEM_BOOST,
+  GEM_BOOST,
+  lowestTorch,
+  paceFor,
   TORCH_START,
   torchRatesFor,
 } from './torch';
@@ -19,6 +21,8 @@ const SEEDS = Array.from({ length: 12 }, (_, index) => `gems${index}`);
 interface Board {
   readonly mazes: readonly Maze[];
   readonly gems: readonly ReadonlySet<number>[];
+  /** The places of the rubies. */
+  readonly rubies: ReadonlySet<number>;
   readonly walks: Walks;
   readonly route: readonly number[];
 }
@@ -33,7 +37,8 @@ function board(size: number, floors: number, seed: string): Board {
     mazes = building.floors;
     stairs = building.stairs;
   }
-  const gems = placeGems(mazes, stairs, createRng(`${seed}:gems`));
+  const placed = placeGems(mazes, stairs, createRng(`${seed}:gems`));
+  const gems = placed.map(({ all }) => all);
   const walks = new Walks(mazes, (x, y, floor) =>
     floorAfterMove(stairs, x, y, floor),
   );
@@ -42,7 +47,10 @@ function board(size: number, floors: number, seed: string): Board {
     return walks.place(floor, mazes[floor][end].x, mazes[floor][end].y);
   };
   const route = walks.route(placeOf('start'), placeOf('exit'));
-  return { mazes, gems, walks, route };
+  const rubies = new Set(
+    gemPlaces({ gems: placed.map((floor) => floor.rubies), walks }),
+  );
+  return { mazes, gems, rubies, walks, route };
 }
 
 const BOARDS = [
@@ -60,6 +68,16 @@ function gemPlaces({ gems, walks }: Pick<Board, 'gems' | 'walks'>): number[] {
   );
 }
 
+/** The range that all the gems of a board add. */
+function boostOn(one: Board): number {
+  return boostOf(gemPlaces(one).length, one.rubies.size);
+}
+
+/** The range that the gem in a place adds. */
+function boostAt({ rubies }: Board, place: number): number {
+  return rubies.has(place) ? GEM_BOOST.ruby : GEM_BOOST.sapphire;
+}
+
 /**
  * How far the torch lights, step by step, for a player who explores depth
  * first at a steady pace, turning at random, until the exit is found.
@@ -67,7 +85,13 @@ function gemPlaces({ gems, walks }: Pick<Board, 'gems' | 'walks'>): number[] {
 function torchWhileExploring(one: Board, rng: Rng): number[] {
   const { walks, route } = one;
   const left = new Set(gemPlaces(one));
-  const { perSecond, perNewCell } = torchRatesFor(walks.count, left.size);
+  const [{ width, height }] = one.mazes;
+  const pace = paceFor(width, height);
+  const { perSecond, perNewCell } = torchRatesFor(
+    walks.count,
+    boostOn(one),
+    pace,
+  );
   const exit = route[route.length - 1];
   const visited = new Set([route[0]]);
   const trail = [route[0]];
@@ -77,16 +101,17 @@ function torchWhileExploring(one: Board, rng: Rng): number[] {
     const nexts = walks
       .nextTo(trail[trail.length - 1])
       .filter((place) => !visited.has(place));
-    torch = clampTorch(torch - perSecond * SECONDS_PER_STEP);
+    torch -= perSecond * pace;
     if (nexts.length === 0) {
       trail.pop();
     } else {
       const next = nexts[randomInt(rng, nexts.length)];
       trail.push(next);
       visited.add(next);
-      torch = clampTorch(torch - perNewCell);
-      torch = clampTorch(torch + (left.delete(next) ? TORCH_GEM_BOOST : 0));
+      torch = clampTorch(torch - perNewCell, lowestTorch(visited.size - 1));
+      torch = clampTorch(torch + (left.delete(next) ? boostAt(one, next) : 0));
     }
+    torch = clampTorch(torch, lowestTorch(visited.size - 1));
     ranges.push(torch);
   }
   return ranges;
@@ -100,6 +125,7 @@ function gemsInView({ gems, walks, route }: Board): NearbyEnd[] {
 
 describe.each(BOARDS)('placeGems on %i cells a side, %i floors', (size, n) => {
   const boards = SEEDS.map((seed) => board(size, n, seed));
+  const pace = paceFor(size, size);
 
   it('places gems only in dead ends, and none on the way out', () => {
     for (const { gems, walks, route } of boards) {
@@ -133,7 +159,7 @@ describe.each(BOARDS)('placeGems on %i cells a side, %i floors', (size, n) => {
       const { walks, route } = one;
       const room = walks.deadEnds().filter((end) => !route.includes(end));
       const inView = gemsInView(one).length;
-      const needed = gemsElsewhere(walks.count - route.length, 0);
+      const needed = gemsElsewhere(walks.count - route.length, pace, 0);
       expect(gemPlaces(one).length).toBeGreaterThanOrEqual(
         Math.min(room.length, needed),
       );
@@ -147,46 +173,61 @@ describe.each(BOARDS)('placeGems on %i cells a side, %i floors', (size, n) => {
       const { walks, route } = one;
       const { perSecond, perNewCell } = torchRatesFor(
         walks.count,
-        gemPlaces(one).length,
+        boostOn(one),
+        pace,
       );
       const stepsTo = walks.from(route[0]);
       const inView = gemsInView(one);
       let torch = TORCH_START;
+      let explored = 0;
       let sum = 0;
       route.forEach((_, index) => {
-        torch -= index > 0 ? perSecond * SECONDS_PER_STEP + perNewCell : 0;
+        if (index > 0) {
+          explored += 1;
+          torch -= perSecond * pace + perNewCell;
+        }
         for (const { place, at } of inView) {
           if (at === index) {
             // There and back again.
             const steps = stepsTo[place] - at;
-            torch -= steps * (2 * perSecond * SECONDS_PER_STEP + perNewCell);
-            torch += TORCH_GEM_BOOST;
+            explored += steps;
+            torch -= steps * (2 * perSecond * pace + perNewCell);
+            torch = clampTorch(torch, lowestTorch(explored));
+            torch = clampTorch(torch + boostAt(one, place));
           }
         }
+        torch = clampTorch(torch, lowestTorch(explored));
         sum += torch;
       });
       bright += sum / route.length > TORCH_START ? 1 : 0;
     }
-    // Over 150 mazes it was 71% to 88%, by board; a dozen vary more.
-    expect(bright / boards.length).toBeGreaterThanOrEqual(0.6);
+    // Over 150 mazes it was 98% to 100%, by board; a dozen vary more.
+    expect(bright / boards.length).toBeGreaterThanOrEqual(0.8);
   });
 });
 
 describe('the torch of a player who explores', () => {
-  it('is about half bright on average, and nearly out now and then', () => {
-    const ranges = Array.from({ length: 30 }, (_, index) => {
-      const one = board(20, 2, `explore${index}`);
-      return Array.from({ length: 4 }, (__, run) =>
-        torchWhileExploring(one, createRng(`${index}:${run}`)),
-      );
-    }).flat(2);
-    const average = ranges.reduce((sum, range) => sum + range, 0);
-    expect(average / ranges.length).toBeGreaterThan(4);
-    expect(average / ranges.length).toBeLessThan(6);
-    const dark = ranges.filter((range) => range < 1).length / ranges.length;
-    expect(dark).toBeGreaterThan(0.05);
-    expect(dark).toBeLessThan(0.2);
-  });
+  it.each([
+    [10, 60, 0],
+    [20, 30, 0.05],
+    [30, 14, 0.05],
+  ])(
+    'is about half bright on average, and near its lowest now and then, on %i cells a side',
+    (size, count, leastDark) => {
+      const ranges = Array.from({ length: count }, (_, index) => {
+        const one = board(size, 2, `explore${index}`);
+        return Array.from({ length: 4 }, (__, run) =>
+          torchWhileExploring(one, createRng(`${index}:${run}`)),
+        );
+      }).flat(2);
+      const average = ranges.reduce((sum, range) => sum + range, 0);
+      expect(average / ranges.length).toBeGreaterThan(4.5);
+      expect(average / ranges.length).toBeLessThan(6.5);
+      const dark = ranges.filter((range) => range < 2).length / ranges.length;
+      expect(dark).toBeGreaterThanOrEqual(leastDark);
+      expect(dark).toBeLessThan(0.2);
+    },
+  );
 });
 
 describe('gems in view of a wrong way', () => {
@@ -224,10 +265,41 @@ describe('gems in view of a wrong way', () => {
   );
 });
 
+describe('paceFor', () => {
+  it('is quicker on larger boards, and even beyond those measured', () => {
+    expect(paceFor(4, 4)).toBe(2);
+    expect(paceFor(10, 10)).toBe(2);
+    expect(paceFor(15, 15)).toBeCloseTo(1.5);
+    expect(paceFor(20, 20)).toBe(1);
+    expect(paceFor(30, 30)).toBeCloseTo(0.7);
+    expect(paceFor(40, 40)).toBe(0.7);
+  });
+});
+
+describe('pickRubies', () => {
+  const list = Array.from({ length: 200 }, (_, index) => index);
+
+  it('makes a tenth of the gems rubies, spread through the list', () => {
+    const rubies = pickRubies(list, createRng('rubies'));
+    expect(new Set(rubies).size).toBe(20);
+    expect(rubies.filter((gem) => gem < 100)).toHaveLength(10);
+  });
+
+  it('makes at least one a ruby, if there are any gems', () => {
+    expect(pickRubies(list.slice(0, 3), createRng('few'))).toHaveLength(1);
+    expect(pickRubies([], createRng('none'))).toEqual([]);
+  });
+});
+
 describe('gemsElsewhere', () => {
   it('grows with the maze, up to a most for the board', () => {
-    expect(gemsElsewhere(100, 5)).toBe(18);
-    expect(gemsElsewhere(3000, 10)).toBe(240);
+    expect(gemsElsewhere(100, 1, 5)).toBe(13);
+    expect(gemsElsewhere(3000, 0.7, 10)).toBe(190);
+  });
+
+  it('is less at a quicker pace, but no more at a slower one', () => {
+    expect(gemsElsewhere(100, 0.7, 5)).toBe(9);
+    expect(gemsElsewhere(100, 2, 5)).toBe(13);
   });
 });
 
@@ -236,6 +308,6 @@ describe('gemsAlong', () => {
     expect(gemsAlong(0, 200)).toBe(0);
     expect(gemsAlong(100, 200)).toBe(18);
     expect(gemsAlong(200, 200)).toBe(35);
-    expect(gemsAlong(3200, 3200)).toBe(84);
+    expect(gemsAlong(3200, 3200)).toBe(80);
   });
 });

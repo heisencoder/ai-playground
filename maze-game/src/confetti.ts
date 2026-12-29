@@ -2,8 +2,9 @@ import { centered, HALF_TURN } from './math';
 import {
   cssColor,
   EXIT_COLOR,
-  GEM_COLOR,
+  SAPPHIRE_COLOR,
   PLAYER_COLOR,
+  RUBY_COLOR,
   START_COLOR,
 } from './palette';
 import type { Rng } from './rng';
@@ -21,7 +22,8 @@ export interface Particle {
 
 const COLORS = [
   cssColor(PLAYER_COLOR),
-  cssColor(GEM_COLOR),
+  cssColor(SAPPHIRE_COLOR),
+  cssColor(RUBY_COLOR),
   cssColor(EXIT_COLOR),
   cssColor(START_COLOR),
   '#c79bff',

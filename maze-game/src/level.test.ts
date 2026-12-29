@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createGame } from './game';
+import { createGame, gemsOfKind } from './game';
 import { buildGemLight } from './gemlight';
 import { buildLevels } from './level';
 import { isPlaced } from './maze';
@@ -26,13 +26,18 @@ describe('buildLevels', () => {
     expect(withExit[0].exitLight?.data.some((value) => value > 0)).toBe(true);
   });
 
-  it('lights each floor with its own gems', () => {
-    levels.forEach((level, floor) => {
-      const { gems } = state.floors[floor];
-      expect(gems.size).toBeGreaterThan(0);
-      expect(level.gemLight.data).toEqual(
-        buildGemLight(level.maze, level.map, gems).data,
-      );
-    });
-  });
+  it.each(['sapphire', 'ruby'] as const)(
+    'lights each floor with its own gems: %s',
+    (kind) => {
+      levels.forEach((level, floor) => {
+        const gems = gemsOfKind(state.floors[floor], kind);
+        expect(level.gemLight[kind].data.some((value) => value > 0)).toBe(
+          gems.length > 0,
+        );
+        expect(level.gemLight[kind].data).toEqual(
+          buildGemLight(level.maze, level.map, gems).data,
+        );
+      });
+    },
+  );
 });

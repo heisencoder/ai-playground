@@ -5,7 +5,8 @@ import {
   createGame,
   createGameFromFloors,
   defaultMaxPath,
-  gemsCollected,
+  gemsOfKind,
+  rubiesCollected,
   maxPathFor,
   step,
   type GameState,
@@ -26,8 +27,14 @@ import {
 
 import { emptyDecor } from './decor';
 import type { SecretDoor } from './secretdoors';
-import { buildMaze, type Opening, createGameFromMaze } from './testing';
-import { TORCH_GEM_BOOST, TORCH_MAX, TORCH_MIN, TORCH_START } from './torch';
+import { buildMaze, type Opening } from './testing';
+import {
+  GEM_BOOST,
+  lowestTorch,
+  TORCH_MAX,
+  TORCH_MIN,
+  TORCH_START,
+} from './torch';
 
 const CONFIG = { width: 10, height: 10, seed: 'test' };
 
@@ -89,7 +96,7 @@ describe('createGame', () => {
     expect(state.floors[0].maze.exit.y).toBe(0);
     expect(state.status).toBe('playing');
     expect(state.steps).toBe(0);
-    expect(gemsCollected(state)).toBe(0);
+    expect(rubiesCollected(state)).toBe(0);
     expect([...state.floors[0].visited].filter(Boolean)).toHaveLength(1);
   });
 
@@ -112,8 +119,8 @@ describe('createGame', () => {
 
   it('places gems away from the start', () => {
     const state = createGame(CONFIG);
-    expect(state.totalGems).toBeGreaterThan(0);
-    expect(state.floors[0].gems.size).toBe(state.totalGems);
+    expect(state.totalRubies).toBeGreaterThan(0);
+    expect(gemsOfKind(state.floors[0], 'ruby')).toHaveLength(state.totalRubies);
     expect(state.floors[0].gems.has(currentCell(state))).toBe(false);
   });
 });
@@ -168,19 +175,19 @@ describe('step', () => {
     expect(state.steps).toBe(2);
   });
 
-  it('collects each gem once', () => {
+  it.each(['sapphire', 'ruby'] as const)('collects each %s once', (kind) => {
     const state = createGame(CONFIG);
-    const [gem] = state.floors[0].gems;
+    const [gem] = gemsOfKind(state.floors[0], kind);
     const path = route(state.floors[0].maze, currentCell(state), gem);
     walk(state, path.slice(0, -1));
     face(state, path[path.length - 1]);
-    expect(step(state, 'forward')?.collectedGem).toBe(true);
+    expect(step(state, 'forward')?.collectedGem).toBe(kind);
     expect(state.floors[0].gems.has(gem)).toBe(false);
-    expect(gemsCollected(state)).toBeGreaterThanOrEqual(1);
-    const before = gemsCollected(state);
+    const before = rubiesCollected(state);
+    expect(before).toBeGreaterThanOrEqual(kind === 'ruby' ? 1 : 0);
     step(state, 'backward');
-    expect(step(state, 'forward')?.collectedGem).toBe(false);
-    expect(gemsCollected(state)).toBe(before);
+    expect(step(state, 'forward')?.collectedGem).toBeNull();
+    expect(rubiesCollected(state)).toBe(before);
   });
 
   it('escapes by walking north out of the exit cell', () => {
@@ -213,8 +220,11 @@ describe('step', () => {
 describe('torch', () => {
   const LENGTH = 9;
 
-  /** A straight corridor running north from the start, with one gem. */
-  function corridor(gemY: number): GameState {
+  /**
+   * A straight corridor running north from the start, with one gem, for a
+   * player who has explored enough for the torch to go down to its lowest.
+   */
+  function corridor(gemY: number, isRuby = false): GameState {
     const openings: Opening[] = [];
     for (let y = 1; y < LENGTH; y++) {
       openings.push([0, y, North]);
@@ -226,11 +236,14 @@ describe('torch', () => {
       { x: 0, y: LENGTH - 1 },
       { x: 0, y: 0 },
     );
-    return createGameFromMaze(
+    const gems = new Set([gemY]);
+    const rubies = new Set(isRuby ? gems : []);
+    const state = createGameFromFloors(
       { width: 1, height: LENGTH, seed: 'unused' },
-      maze,
-      new Set([gemY]),
+      [createFloor(maze, gems, [], emptyDecor(maze), [], [], rubies)],
     );
+    state.explored = 1000;
+    return state;
   }
 
   it('dims for a step into a new cell, but not into a visited one', () => {
@@ -267,8 +280,40 @@ describe('torch', () => {
     const state = corridor(LENGTH - 2);
     step(state, 'forward');
     expect(state.torch).toBeCloseTo(
-      TORCH_START - state.torchRates.perNewCell + TORCH_GEM_BOOST,
+      TORCH_START - state.torchRates.perNewCell + GEM_BOOST.sapphire,
     );
+  });
+
+  it('brightens more for a ruby', () => {
+    const state = corridor(LENGTH - 2, true);
+    state.torch = 3;
+    expect(step(state, 'forward')?.collectedGem).toBe('ruby');
+    expect(state.torch).toBeCloseTo(
+      3 - state.torchRates.perNewCell + GEM_BOOST.ruby,
+    );
+    expect(rubiesCollected(state)).toBe(1);
+  });
+
+  it('does not dim below where it starts until 30 new cells are explored', () => {
+    const state = corridor(0);
+    state.explored = 28;
+    step(state, 'forward');
+    burnTorch(state, 1e6);
+    expect(state.explored).toBe(29);
+    expect(state.torch).toBe(TORCH_START);
+    step(state, 'forward');
+    burnTorch(state, 1e6);
+    expect(state.explored).toBe(30);
+    expect(state.torch).toBe(TORCH_START - 1);
+    // Cells visited before do not count.
+    step(state, 'backward');
+    expect(state.explored).toBe(30);
+  });
+
+  it('has a minimum that comes down by one every 30 new cells, to one', () => {
+    const lowest = [0, 29, 30, 59, 60, 89, 90, 119, 120, 3000].map(lowestTorch);
+    expect(lowest).toEqual([5, 5, 4, 4, 3, 3, 2, 2, TORCH_MIN, TORCH_MIN]);
+    expect(TORCH_MIN).toBe(1);
   });
 
   it('never exceeds the maximum range', () => {

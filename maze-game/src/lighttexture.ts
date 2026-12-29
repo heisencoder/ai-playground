@@ -147,19 +147,19 @@ export function grown(region: SampleRegion, image: LightImage): SampleRegion {
   };
 }
 
+/** The one channel of an image that packLight makes. */
+export const CHANNEL_PACKED = 0;
+
 /**
  * One light map packed into an RGBA image of its own, prepared for the
  * shaders as `writeLightChannel` does: red holds the light, green and blue
- * the lowest and highest height it reaches.
+ * the lowest and highest height it reaches. All three share the bytes of
+ * `data`, so writing to `CHANNEL_PACKED` again updates them together.
  */
-export function packLight(light: LightMap, map: TileMap): Uint8Array {
+export function packLight(light: LightMap, map: TileMap): LightImage {
   const image = createLightImage(map);
-  writeLightChannel(image, 0, light, map);
-  const packed = new Uint8Array(image.data.length);
-  for (let texel = 0; texel < packed.length; texel += LIGHT_CHANNELS) {
-    packed[texel] = image.data[texel];
-    packed[texel + 1] = image.low[texel];
-    packed[texel + 2] = image.high[texel];
-  }
+  const { data } = image;
+  const packed = { ...image, low: data.subarray(1), high: data.subarray(2) };
+  writeLightChannel(packed, CHANNEL_PACKED, light, map);
   return packed;
 }

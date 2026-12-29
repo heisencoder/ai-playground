@@ -6,7 +6,8 @@ export type Rgb = readonly [number, number, number];
 export const BYTE_MAX = 255;
 
 /** Colors that the view, the maps and the confetti share. */
-export const GEM_COLOR: Rgb = [90, 220, 255];
+export const SAPPHIRE_COLOR: Rgb = [90, 220, 255];
+export const RUBY_COLOR: Rgb = [255, 40, 70];
 export const EXIT_COLOR: Rgb = [70, 255, 170];
 export const PLAYER_COLOR: Rgb = [255, 196, 90];
 export const START_COLOR: Rgb = [255, 107, 139];

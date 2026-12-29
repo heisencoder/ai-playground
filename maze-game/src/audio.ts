@@ -1,3 +1,5 @@
+import type { GemKind } from './torch';
+
 type Wave = OscillatorType;
 
 interface Tone {
@@ -58,7 +60,7 @@ export class Sound {
     });
   }
 
-  gem(): void {
+  gem(kind: GemKind): void {
     this.play({ frequency: 880, duration: 0.09, wave: 'sine', volume: 0.14 });
     this.play({
       frequency: 1318.5,
@@ -67,6 +69,15 @@ export class Sound {
       volume: 0.14,
       delay: 0.07,
     });
+    if (kind === 'ruby') {
+      this.play({
+        frequency: 1760,
+        duration: 0.3,
+        wave: 'sine',
+        volume: 0.14,
+        delay: 0.14,
+      });
+    }
   }
 
   win(): void {
