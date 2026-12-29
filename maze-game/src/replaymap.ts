@@ -1,7 +1,8 @@
 import type { SecretDoor } from './secretdoors';
 import {
   cssColor,
-  GEM_COLOR,
+  RUBY_COLOR,
+  SAPPHIRE_COLOR,
   mixColors,
   PLAYER_COLOR,
   type Rgb,
@@ -112,6 +113,8 @@ export interface ReplayFloor {
   readonly secrets?: readonly SecretDoor[];
   /** The cells of all its gems, collected or not. */
   readonly gems?: readonly number[];
+  /** Those of them that are rubies. */
+  readonly rubies?: ReadonlySet<number>;
 }
 
 /** Walls, secret doors, gems and stairways the player never saw. */
@@ -119,9 +122,10 @@ const UNSEEN_GRAY: Rgb = [85, 83, 90];
 export const UNSEEN_WALL = cssColor(UNSEEN_GRAY);
 /** How far the color of an unseen gem is from its own toward gray. */
 const UNSEEN_GEM_GRAYNESS = 0.7;
-export const UNSEEN_GEM = cssColor(
-  mixColors(GEM_COLOR, UNSEEN_GRAY, UNSEEN_GEM_GRAYNESS),
-);
+const unseenGem = (color: Rgb): string =>
+  cssColor(mixColors(color, UNSEEN_GRAY, UNSEEN_GEM_GRAYNESS));
+export const UNSEEN_SAPPHIRE = unseenGem(SAPPHIRE_COLOR);
+export const UNSEEN_RUBY = unseenGem(RUBY_COLOR);
 const UNSEEN_STAIRS = '#4a4440';
 const LABEL_PX = 13;
 const LABEL_COLOR = 'rgba(232, 228, 220, 0.6)';
@@ -207,7 +211,7 @@ function drawFloorBackdrop(
  */
 function drawFloorProgress(
   ctx: CanvasRenderingContext2D,
-  { maze, seen, gems = [] }: ReplayFloor,
+  { maze, seen, gems = [], rubies }: ReplayFloor,
   points: readonly ReplayPoint[],
   position: number,
   scale: number,
@@ -221,7 +225,14 @@ function drawFloorProgress(
   // Gems and markers go on top of the route so they are never hidden by it.
   for (const index of gems) {
     const found = seen?.features[index] !== 0;
-    ctx.fillStyle = found ? MAP_COLORS.gem : UNSEEN_GEM;
+    ctx.fillStyle =
+      rubies?.has(index) === true
+        ? found
+          ? MAP_COLORS.ruby
+          : UNSEEN_RUBY
+        : found
+          ? MAP_COLORS.sapphire
+          : UNSEEN_SAPPHIRE;
     drawDot(
       ctx,
       (index % maze.width) + 0.5,

@@ -48,10 +48,13 @@ import {
 import { placeGems } from './gems';
 import { createRng } from './rng';
 import {
+  boostOf,
   clampTorch,
+  GEM_BOOST,
+  type GemKind,
+  lowestTorch,
   paceFor,
   torchCells,
-  TORCH_GEM_BOOST,
   torchRatesFor,
   TORCH_START,
   type TorchRates,
@@ -114,6 +117,8 @@ export interface FloorState {
   readonly gems: Set<number>;
   /** Cell indices of all the gems there were at the start. */
   readonly allGems: readonly number[];
+  /** Those of all the gems that are rubies; the others are sapphires. */
+  readonly rubies: ReadonlySet<number>;
   /** 1 for every cell the player has stood on. */
   readonly visited: Uint8Array;
   /** Everything the player has seen so far; drives the map. */
@@ -137,7 +142,10 @@ export interface GameState {
   pose: Pose;
   status: GameStatus;
   steps: number;
-  readonly totalGems: number;
+  /** How many rubies there were at the start: only they count at the end. */
+  readonly totalRubies: number;
+  /** Cells the player has walked into for the first time. */
+  explored: number;
   /**
    * The starting pose followed by the pose after every move and turn, in
    * order; drives the replay shown after escaping.
@@ -161,9 +169,12 @@ export function currentFloor(state: GameState): FloorState {
   return state.floors[floorOf(state.pose)];
 }
 
-/** Gems that have not been collected yet, on all floors. */
-export function gemsLeft(state: GameState): number {
-  return state.floors.reduce((sum, floor) => sum + floor.gems.size, 0);
+/** The gems of one kind on a floor that have not been collected yet. */
+export function gemsOfKind(
+  { gems, rubies }: Pick<FloorState, 'gems' | 'rubies'>,
+  kind: GemKind,
+): number[] {
+  return [...gems].filter((cell) => rubies.has(cell) === (kind === 'ruby'));
 }
 
 /** What happened as a result of one input; drives animation and sound. */
@@ -175,7 +186,8 @@ export interface StepEvent {
   readonly moveDir: Direction;
   /** Clockwise quarter turns for turn events (-1 or 1), otherwise 0. */
   readonly turn: number;
-  readonly collectedGem: boolean;
+  /** The kind of gem that was picked up, if any. */
+  readonly collectedGem: GemKind | null;
   /** Whether a move took the player into a cell for the first time. */
   readonly firstVisit: boolean;
   /** Whether a move took the player through a secret door not yet open. */
@@ -229,11 +241,13 @@ export function createFloor(
   decor: Decor = emptyDecor(maze),
   rooms: readonly Room[] = [],
   secrets: SecretDoor[] = [],
+  rubies: ReadonlySet<number> = new Set(),
 ): FloorState {
   return {
     maze,
     gems,
     allGems: [...gems],
+    rubies,
     visited: new Uint8Array(maze.width * maze.height),
     seen: createKnowledge(maze),
     wallTorches,
@@ -285,7 +299,9 @@ export function createGameFromFloors(
     dir: North,
     floor: startFloor,
   };
-  const totalGems = floors.reduce((sum, floor) => sum + floor.gems.size, 0);
+  const count = (of: (floor: FloorState) => number): number =>
+    floors.reduce((sum, floor) => sum + of(floor), 0);
+  const totalRubies = count(({ rubies }) => rubies.size);
   const state: GameState = {
     config,
     floors,
@@ -293,12 +309,16 @@ export function createGameFromFloors(
     pose,
     status: 'playing',
     steps: 0,
-    totalGems,
+    totalRubies,
+    explored: 0,
     history: [pose],
     torch: TORCH_START,
     torchRates: torchRatesFor(
       maze.width * maze.height * floors.length,
-      totalGems,
+      boostOf(
+        count(({ gems }) => gems.size),
+        totalRubies,
+      ),
       paceFor(maze.width, maze.height),
     ),
   };
@@ -357,7 +377,7 @@ export function createGame(config: GameConfig): GameState {
     // Separate generators, so that one floor does not change another, and
     // torches do not change a seed's maze or gems.
     const tag = index === 0 ? '' : `:${index}`;
-    const gems = gemsByFloor[index];
+    const { all: gems } = gemsByFloor[index];
     const wallTorches = placeWallTorches(
       carved,
       createRng(`${config.seed}:torches${tag}`),
@@ -415,7 +435,15 @@ export function createGame(config: GameConfig): GameState {
   );
   const floors = furnished.map(
     ({ maze, gems, wallTorches, decor, rooms }, index) =>
-      createFloor(maze, gems, wallTorches, decor, rooms, secrets[index]),
+      createFloor(
+        maze,
+        gems,
+        wallTorches,
+        decor,
+        rooms,
+        secrets[index],
+        gemsByFloor[index].rubies,
+      ),
   );
   return createGameFromFloors(config, floors, stairs);
 }
@@ -430,7 +458,7 @@ function turn(state: GameState, quarterTurns: number): StepEvent {
     to,
     moveDir: from.dir,
     turn: quarterTurns,
-    collectedGem: false,
+    collectedGem: null,
     firstVisit: false,
   };
 }
@@ -441,7 +469,7 @@ function travel(state: GameState, moveDir: Direction): StepEvent {
     from,
     moveDir,
     turn: 0,
-    collectedGem: false,
+    collectedGem: null,
     firstVisit: false,
   };
   const { maze, secrets } = currentFloor(state);
@@ -474,15 +502,21 @@ function travel(state: GameState, moveDir: Direction): StepEvent {
   const arrived = state.floors[floorOf(to)];
   const firstVisit = arrived.visited[index] === 0;
   const cost = firstVisit ? state.torchRates.perNewCell : 0;
-  const collectedGem = arrived.gems.delete(index);
+  const collectedGem: GemKind | null = !arrived.gems.delete(index)
+    ? null
+    : arrived.rubies.has(index)
+      ? 'ruby'
+      : 'sapphire';
   state.pose = to;
   state.steps += 1;
   // A stairway is the same place on both floors.
   for (const floor of isShaft(maze, to.x, to.y) ? state.floors : [arrived]) {
     floor.visited[index] = 1;
   }
+  state.explored += firstVisit ? 1 : 0;
   state.torch = clampTorch(
-    clampTorch(state.torch - cost) + (collectedGem ? TORCH_GEM_BOOST : 0),
+    clampTorch(state.torch - cost, lowestTorch(state.explored)) +
+      (collectedGem === null ? 0 : GEM_BOOST[collectedGem]),
   );
   return { ...base, kind: 'move', to, collectedGem, firstVisit, openedDoor };
 }
@@ -521,10 +555,14 @@ export function burnTorch(state: GameState, seconds: number): void {
   if (state.status === 'playing') {
     state.torch = clampTorch(
       state.torch - state.torchRates.perSecond * seconds,
+      lowestTorch(state.explored),
     );
   }
 }
 
-export function gemsCollected(state: GameState): number {
-  return state.totalGems - gemsLeft(state);
+export function rubiesCollected(state: GameState): number {
+  return state.floors.reduce(
+    (sum, floor) => sum - gemsOfKind(floor, 'ruby').length,
+    state.totalRubies,
+  );
 }

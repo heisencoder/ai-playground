@@ -1,6 +1,6 @@
 import { maxSecretDoors } from './secretdoors';
 import { MAX_SIZE } from './settings';
-import { EXIT_COLOR, GEM_COLOR, unitColor } from './palette';
+import { EXIT_COLOR, unitColor } from './palette';
 import { DECAL_COUNT, EDGE_FADE } from './decals';
 import {
   EXIT_DOOR_STYLE,
@@ -35,7 +35,8 @@ const WALL_TORCH_TINT = [1.15, 0.8, 0.45];
 /** How much of the wall-torch light is lost where the player's is at full. */
 const WALL_TORCH_OVERLAP = 0.6;
 /** Color of gem light at the gem, as a multiplier on the surface color. */
-const GEM_LIGHT_TINT = [0.2, 0.42, 0.78];
+const SAPPHIRE_LIGHT_TINT = [0.2, 0.42, 0.78];
+const RUBY_LIGHT_TINT = [1.1, 0.14, 0.2];
 /** Color of glowing-moss light, as a multiplier on the surface color. */
 const MOSS_LIGHT_TINT = [0.58, 0.55, 0.19];
 /**
@@ -45,7 +46,6 @@ const MOSS_LIGHT_TINT = [0.58, 0.55, 0.19];
  */
 const MOSS_GLOW = [1.2, 1.2, 0.7];
 const EXIT_GLOW = unitColor(EXIT_COLOR);
-const GEM_GLOW = unitColor(GEM_COLOR);
 const FLAME_COLOR = unitColor([255, 160, 50]);
 const FLAME_CORE = unitColor([255, 244, 180]);
 const FLAME_TIP = unitColor([226, 78, 28]);
@@ -115,6 +115,8 @@ const LIGHTING_GLSL = /* glsl */ `
   uniform sampler2D uLightHigh;
   /** Light of the chandeliers, and the heights it reaches: packLight. */
   uniform sampler2D uChandelierLight;
+  /** Light of the rubies, packed the same way. */
+  uniform sampler2D uRubyLight;
   uniform vec2 uLightSize;
   uniform vec3 uEye;
   /** Where the player holds the torch, and how strong it is. */
@@ -151,9 +153,22 @@ const LIGHTING_GLSL = /* glsl */ `
       mix(${f(GRAZING_LIGHT)}, 1.0, facing);
   }
 
+  /** Light at this pixel from an image that packLight made. */
+  float packedLight(vec3 texel) {
+    return texel.r *
+      max(smoothstep(texel.g, texel.g + ${f(LIGHT_EDGE)}, vWorld.y),
+        step(texel.g, 0.004)) *
+      max(1.0 - smoothstep(texel.b - ${f(LIGHT_EDGE)}, texel.b, vWorld.y),
+        step(0.996, texel.b));
+  }
+
+  /** Light of the rubies at this pixel, once fixedLights has run. */
+  float rubyLight = 0.0;
+
   /**
    * Fixed lights at this pixel: wall torches or chandeliers (whichever is
-   * brighter here), gems, moss and the exit.
+   * brighter here), sapphires, moss and the exit. Sets rubyLight as well,
+   * for which there is no room in the vector.
    */
   vec4 fixedLights(vec3 normal) {
     vec2 at = (vWorld.xz + normal.xz * ${f(SURFACE_NUDGE)}) / uLightSize;
@@ -169,13 +184,8 @@ const LIGHTING_GLSL = /* glsl */ `
       max(1.0 - smoothstep(high - ${f(LIGHT_EDGE)}, high, height),
         step(vec4(0.996), high));
     vec4 light = texture2D(uLight, at) * reached;
-    vec3 candles = texture2D(uChandelierLight, at).rgb;
-    float shone =
-      max(smoothstep(candles.g, candles.g + ${f(LIGHT_EDGE)}, vWorld.y),
-        step(candles.g, 0.004)) *
-      max(1.0 - smoothstep(candles.b - ${f(LIGHT_EDGE)}, candles.b, vWorld.y),
-        step(0.996, candles.b));
-    light.r = max(light.r, candles.r * shone);
+    light.r = max(light.r, packedLight(texture2D(uChandelierLight, at).rgb));
+    rubyLight = packedLight(texture2D(uRubyLight, at).rgb);
     return light;
   }
 
@@ -188,7 +198,8 @@ const LIGHTING_GLSL = /* glsl */ `
       (1.0 - ${f(WALL_TORCH_OVERLAP)} * torch);
     return vec3(torch) +
       ${vec3(WALL_TORCH_TINT)} * warm +
-      ${vec3(GEM_LIGHT_TINT)} * fixedLight.g +
+      ${vec3(SAPPHIRE_LIGHT_TINT)} * fixedLight.g +
+      ${vec3(RUBY_LIGHT_TINT)} * rubyLight +
       ${vec3(MOSS_LIGHT_TINT)} * fixedLight.b * uPulse.y;
   }
 
@@ -811,7 +822,7 @@ export const COBWEB_FRAGMENT = /* glsl */ `
       float warm = fixedLight.r * uPulse.x *
         (1.0 - ${f(WALL_TORCH_OVERLAP)} * torch);
       float own = vShadow > ${f(COBWEB_SHADOW_TORCH - 0.5)} ? warm : torch;
-      float all = torch + warm + 0.5 * (fixedLight.g + fixedLight.b) +
+      float all = torch + warm + 0.5 * (fixedLight.g + rubyLight + fixedLight.b) +
         fixedLight.a + 0.02;
       gl_FragColor = vec4(
         vec3(0.0),
@@ -830,6 +841,7 @@ export const COBWEB_FRAGMENT = /* glsl */ `
 export const GEM_VERTEX = PLAIN_VERTEX;
 
 export const GEM_FRAGMENT = /* glsl */ `
+  uniform vec3 uGemColor;
   ${LIGHTING_GLSL}
   void main() {
     // The gem is faceted: each triangle has its own normal.
@@ -841,7 +853,7 @@ export const GEM_FRAGMENT = /* glsl */ `
     float level =
       (0.3 + 0.45 * facing + 0.25 * (0.5 + 0.5 * normal.y)) * light;
     float sparkle = pow(facing, 24.0) * 0.5;
-    gl_FragColor = vec4(${vec3(GEM_GLOW)} * level + sparkle, 1.0);
+    gl_FragColor = vec4(uGemColor * level + sparkle, 1.0);
   }
 `;
 

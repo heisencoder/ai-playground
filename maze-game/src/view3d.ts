@@ -18,6 +18,7 @@ import {
 import { ResourcePool } from './gpu';
 import type { Level } from './level';
 import type { SampleRegion } from './lightmap';
+import type { GemKind } from './torch';
 import {
   mossPulse,
   torchFlicker,
@@ -35,11 +36,13 @@ export interface Frame {
   /** The floor the player is on. */
   readonly floor: number;
   /**
-   * For each floor: cell indices of the gems still there, cells walked,
+   * For each floor: cell indices of the gems still there and of the
+   * rubies there were at the start, cells walked,
    * and which secret doors the player has been through.
    */
   readonly floors: readonly {
     readonly gems: ReadonlySet<number>;
+    readonly rubies: ReadonlySet<number>;
     readonly visited: Uint8Array;
     readonly secrets: readonly { found: boolean }[];
   }[];
@@ -116,11 +119,11 @@ export class MazeView {
   }
 
   /**
-   * Shows the light from the gems of a floor again, after it has changed
+   * Shows the light from one kind of gem of a floor again, after it has changed
    * within `region`.
    */
-  refreshGemLight(floor: number, region: SampleRegion): void {
-    this.floors.at(floor)?.refreshGemLight(region);
+  refreshGemLight(floor: number, kind: GemKind, region: SampleRegion): void {
+    this.floors.at(floor)?.refreshGemLight(kind, region);
   }
 
   /** Sets the size of the drawing in CSS pixels. */
@@ -195,7 +198,7 @@ export class MazeView {
           ? arrival
           : null;
       floor.syncVisited(frame.floors[index].visited, arriving);
-      floor.syncGems(frame.floors[index].gems, time);
+      floor.syncGems(frame.floors[index], time);
       floor.syncSecrets(frame.floors[index].secrets, elapsed);
       this.renderer.render(floor.scene, this.camera);
       if (index === this.floors.length - 1) {

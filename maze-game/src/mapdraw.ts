@@ -2,7 +2,8 @@ import type { SecretDoor } from './secretdoors';
 import {
   cssColor,
   EXIT_COLOR,
-  GEM_COLOR,
+  RUBY_COLOR,
+  SAPPHIRE_COLOR,
   PLAYER_COLOR,
   START_COLOR,
 } from './palette';
@@ -14,7 +15,8 @@ import { DX, DY, type Direction } from './maze';
 export const MAP_COLORS = {
   background: 'rgba(8, 10, 18, 0.72)',
   wall: '#e8e4dc',
-  gem: cssColor(GEM_COLOR),
+  sapphire: cssColor(SAPPHIRE_COLOR),
+  ruby: cssColor(RUBY_COLOR),
   exit: cssColor(EXIT_COLOR),
   player: cssColor(PLAYER_COLOR),
   start: cssColor(START_COLOR),

@@ -1,10 +1,35 @@
 /** Torch range, in cells lit ahead of the player. */
 export const TORCH_START = 5;
-/** At the minimum only the cell the player stands in is lit. */
-export const TORCH_MIN = 0;
+/** The lowest it gets, once the player has explored for a while. */
+export const TORCH_MIN = 1;
 export const TORCH_MAX = 10;
-/** Range gained by picking up a gem. */
-export const TORCH_GEM_BOOST = 1;
+/** New cells explored for each cell that the lowest range comes down. */
+const CELLS_PER_LOWER_MIN = 30;
+
+export type GemKind = 'sapphire' | 'ruby';
+
+/** Range gained by picking up a gem of each kind. */
+export const GEM_BOOST: Readonly<Record<GemKind, number>> = {
+  sapphire: 1,
+  ruby: 5,
+};
+
+/** Range gained by picking up a number of gems, `rubies` of them rubies. */
+export function boostOf(gems: number, rubies: number): number {
+  return (gems - rubies) * GEM_BOOST.sapphire + rubies * GEM_BOOST.ruby;
+}
+
+/**
+ * The lowest range of the torch once the player has walked into a number of
+ * new cells. It starts at the range that the torch starts with, so that
+ * beginners have time to get used to the game.
+ */
+export function lowestTorch(explored: number): number {
+  return Math.max(
+    TORCH_MIN,
+    TORCH_START - Math.floor(explored / CELLS_PER_LOWER_MIN),
+  );
+}
 
 /**
  * How long a step takes a player, turns included, on boards of some sizes:
@@ -14,7 +39,6 @@ const PACES: readonly { readonly size: number; readonly seconds: number }[] = [
   { size: 10, seconds: 2 },
   { size: 20, seconds: 1 },
   { size: 30, seconds: 0.7 },
-  { size: 40, seconds: 0.5 },
 ];
 
 /**
@@ -43,11 +67,12 @@ export function paceFor(width: number, height: number): number {
  *
  * Measured on a player who explores at random at that pace, walking out of
  * each dead end again, until the exit is found: with this value the torch
- * lights about four to five cells on average, and on boards from 20x20 on it
- * is below one cell for about 4% to 8% of the time. A larger value makes it
- * brighter, with less time in the dark.
+ * lights a little over five cells on average. On boards from 20x20 on with
+ * two floors it is within a cell of its minimum for about 11% to 16% of the
+ * time, and on 10x10 hardly ever, as the lowest range is higher at first. A
+ * larger value makes it brighter, with less time near the minimum.
  */
-const STEPS_PER_CELL = 1.8;
+const STEPS_PER_CELL = 1.9;
 /** Share of the loss of a step into a new cell that is for the new cell. */
 const NEW_CELL_SHARE = 1 / 7;
 
@@ -63,23 +88,24 @@ export interface TorchRates {
 }
 
 /**
- * Dimming rates for a board with some cells and gems, on all floors, meant
- * for a pace in seconds per step.
+ * Dimming rates for a board with some cells on all floors, with gems that
+ * add up to `boost` (see boostOf), meant for a pace in seconds per step.
  */
 export function torchRatesFor(
   cells: number,
-  gems: number,
+  boost: number,
   pace: number,
 ): TorchRates {
-  const lossPerStep = (gems * TORCH_GEM_BOOST) / (cells * STEPS_PER_CELL);
+  const lossPerStep = boost / (cells * STEPS_PER_CELL);
   return {
     perSecond: (lossPerStep * (1 - NEW_CELL_SHARE)) / pace,
     perNewCell: lossPerStep * NEW_CELL_SHARE,
   };
 }
 
-export function clampTorch(range: number): number {
-  return Math.min(TORCH_MAX, Math.max(TORCH_MIN, range));
+/** Keeps a range within what the torch can have: see lowestTorch. */
+export function clampTorch(range: number, lowest = TORCH_MIN): number {
+  return Math.min(TORCH_MAX, Math.max(lowest, range));
 }
 
 /** Whole cells of corridor the torch lights well enough to map. */

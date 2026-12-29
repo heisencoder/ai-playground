@@ -98,19 +98,22 @@ Features:
   of the maze, so that about as many are in view along a wrong way as along
   the way out. Up to 20×20 nearly every dead end off that way has a gem.
   Larger boards have relatively fewer, since the players there are expected
-  to be quicker: at most 150. A gem casts a blue light that fills its own
-  cell and spills into the cells next to it, until it is picked up.
+  to be quicker: about 150 on 30×30 with two floors, and at most 200. Nine in
+  ten are blue sapphires and the others red rubies. A gem casts a light of
+  its color that fills its own cell and spills into the cells next to it,
+  until it is picked up.
 - A torch that dims. It starts by lighting five cells ahead and loses range
   with time and with every step into a cell you have not visited. Turns, and
-  steps into cells you have visited, cost only the time they take. Each gem
-  adds one cell of range, up to ten. At the minimum the torch is dim and
-  lights only the cell you stand in, including the wall straight ahead. The
-  rates follow from the gems and the size of the board, and from the pace
-  that a board of that size is meant for: 2 seconds a step on 10×10, 1 on
-  20×20, 0.7 on 30×30 and 0.5 on 40×40. A player who explores at that pace has
-  about four to five cells of range on average, and is nearly in the dark now
-  and then on the larger boards. Fewer wrong turns or a quicker pace make it
-  brighter. The HUD shows the current range.
+  steps into cells you have visited, cost only the time they take. A
+  sapphire adds one cell of range and a ruby five, up to ten. The torch does
+  not go below five cells until you have explored 30 new cells. That minimum
+  comes down by one for every 30 more, to one cell after 120. The rates
+  follow from the gems and the size of the board, and from the pace that a
+  board of that size is meant for: 2 seconds a step on 10×10, 1 on 20×20, and
+  0.7 on 30×30 and larger. A player who explores at that pace has a little
+  over five cells of range on average, and on the larger boards is within a
+  cell of the minimum for 11% to 16% of the time. Fewer wrong turns or a
+  quicker pace make it brighter. The HUD shows the current range.
 - Torches mounted on the walls by a stem, with a flickering flame, mostly
   in long hallways, each lighting two cells around it where there is a
   clear line of sight. One hangs in the cell where you start; they stand
@@ -198,7 +201,7 @@ Features:
 - The "You escaped" screen fits its window without scrolling: the map takes
   the room that the results leave. It draws only when something on it
   changes, and the 3D view behind it is not drawn at all.
-- Up to three stars per run: escaping, collecting every gem, and beating the
+- Up to three stars per run: escaping, collecting every ruby, and beating the
   par time (1.2 s per cell).
 - A full-screen map of every floor, side by side (one above the other on a
   tall screen); the small map shows the floor you are on. Stairways are

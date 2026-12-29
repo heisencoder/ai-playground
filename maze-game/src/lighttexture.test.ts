@@ -262,7 +262,7 @@ describe('packLight', () => {
     const light = buildTorchLight(map, [{ x: 0, y: 1, dir: East }]);
     const image = createLightImage(map);
     writeLightChannel(image, CHANNEL_WALL_TORCH, light, map);
-    const packed = packLight(light, map);
+    const packed = packLight(light, map).data;
     expect(packed).toHaveLength(image.data.length);
     for (let i = 0; i < packed.length; i += LIGHT_CHANNELS) {
       if (
