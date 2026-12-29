@@ -34,6 +34,9 @@ Features:
 
 - Board size from 4×4 to 40×40 (default 10×10), set in the menu or with
   `?size=`.
+- Hallways that tend to run straight: half of the time a passage goes straight
+  on where it can, and the other half it takes any open direction at random,
+  straight on included.
 - A way out of about the same length for every maze with the same settings.
   The median number of steps from the south edge to the north edge was
   measured for a range of sizes, one floor and two, and max path lengths, and
