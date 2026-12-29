@@ -20,7 +20,14 @@ import {
   sideIndex,
 } from './maze';
 import { generateMaze } from './carve';
-import { emptyDecor, placeDecor, type Decor, type WallSpot } from './decor';
+import {
+  emptyDecor,
+  placeDecor,
+  type Decor,
+  type DecorOptions,
+  type WallSpot,
+} from './decor';
+import { EndView, portalWindows, roomsWithoutDeadAreas } from './endview';
 import {
   floorAfterMove,
   FLOOR_COUNT,
@@ -54,6 +61,7 @@ import {
   type Knowledge,
   type Sight,
 } from './visibility';
+import { Walks } from './walks';
 import { placeWallTorches, type WallTorch } from './walltorch';
 
 export type Action = 'forward' | 'backward' | 'turnLeft' | 'turnRight';
@@ -343,7 +351,7 @@ export function createGame(config: GameConfig): GameState {
     stairs,
     createRng(`${config.seed}:gems`),
   );
-  const furnished = mazes.map((carved, index) => {
+  const lights = mazes.map((carved, index) => {
     // Separate generators, so that one floor does not change another, and
     // torches do not change a seed's maze or gems.
     const tag = index === 0 ? '' : `:${index}`;
@@ -361,15 +369,40 @@ export function createGame(config: GameConfig): GameState {
         ...wallTorches.map(({ x, y }) => cellIndex(carved, x, y)),
       ]),
     );
-    const maze = openRooms(carved, rooms);
+    return { gems, wallTorches, rooms };
+  });
+  const walksOf = (floors: readonly Maze[]): Walks =>
+    new Walks(floors, (x, y, floor) => floorAfterMove(stairs, x, y, floor));
+  const roomsByFloor = roomsWithoutDeadAreas(
+    mazes,
+    lights.map(({ rooms }) => rooms),
+    walksOf,
+  );
+  const opened = mazes.map((carved, index) =>
+    openRooms(carved, roomsByFloor[index]),
+  );
+  const view = new EndView(opened, walksOf(opened));
+  const furnished = opened.map((maze, index) => {
+    const tag = index === 0 ? '' : `:${index}`;
+    const { gems, wallTorches } = lights[index];
+    const rooms = roomsByFloor[index];
+    const options: DecorOptions = {
+      rooms,
+      ...(isPlaced(maze.exit) && {
+        windows: portalWindows(maze, view, wallTorches),
+        allowsGrilles: (grilles) => view.allowsGrilles(grilles),
+      }),
+      ...(index === LOWER && {
+        mossFactor: LOWER_FLOOR_MOSS,
+        tallDoors: stairFeet(stairs),
+      }),
+    };
     const decor = placeDecor(
       maze,
       createRng(`${config.seed}:decor${tag}`),
       wallTorches,
       gems,
-      index === LOWER
-        ? { rooms, mossFactor: LOWER_FLOOR_MOSS, tallDoors: stairFeet(stairs) }
-        : { rooms },
+      options,
     );
     return { maze, gems, wallTorches, decor, rooms };
   });

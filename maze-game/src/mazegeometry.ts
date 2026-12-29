@@ -30,6 +30,7 @@ import {
   openingArc,
   openingShape,
   openingTop,
+  PORTAL_RECESS,
 } from './doorframe';
 import { FLOOR_DROP, stairRun, type Stairway } from './floors';
 import { DX, DY, East, North, South, West, type Maze } from './maze';
@@ -1025,8 +1026,6 @@ export function buildStairGeometries(stairs: readonly Stairway[]): {
   };
 }
 
-/** How far the exit portal is set back into its door frame. */
-export const PORTAL_RECESS = 0.09;
 /** How far the portal reaches past the opening of its frame. */
 const PORTAL_MARGIN = 0.03;
 

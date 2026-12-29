@@ -45,6 +45,11 @@ Features:
   the maze is carved again, up to two more times; that happens to fewer than
   3% of mazes. Rooms are made after that, and each one on the way can shorten
   it by two steps.
+- No dead areas: a part of the maze that can only be reached from the
+  hallway in which the exit portal is in view is closed off from it, and
+  opened to a part that does not see the portal. So whatever there is to
+  explore comes before you see the way out. A wall is not taken out for a
+  room where that would make a dead area.
 - Two floors, one under the other, joined by stairways (on by default; turn it
   off in the menu or with `?floors=1`). The floors are one maze: apart from
   the ways across a room, there is one route between any two cells, so each
@@ -142,7 +147,11 @@ Features:
 - Walls you can see through but not walk through: a doorway or a window closed
   with iron bars. They are placed mostly where a gem, a wall torch, a
   chandelier or glowing moss is in view through them, and the light of those
-  passes through into the cell on the other side.
+  passes through into the cell on the other side. The walls to the south,
+  east and west of the cell in front of the exit portal always get one, so
+  that the portal can be seen from outside, unless that wall belongs to a
+  stairway or has a torch, or the hallway that would then see the portal has
+  side passages that lead nowhere else: that would be a new dead area.
 - Light passes a doorway or a barred opening only through the opening
   itself: between its sides, above its sill and under its top. A window
   throws a patch of light on the wall across from it and leaves the floor
@@ -220,6 +229,7 @@ Individual scripts: `format`, `format:check`, `lint`, `typecheck`, `test`,
 | `src/carve.ts`        | Maze generation (depth-first backtracker)             |
 | `src/walks.ts`        | Distances and routes through a maze, on all floors    |
 | `src/wayout.ts`       | Median way out; picks the start and the exit          |
+| `src/endview.ts`      | Where the portal is in view from; removes dead areas  |
 | `src/gems.ts`         | How many gems there are, and where                    |
 | `src/game.ts`         | Game rules: movement, gems, torch, escaping           |
 | `src/torch.ts`        | Torch range limits and dimming rates                  |

@@ -108,6 +108,17 @@ export function openWall(
   );
 }
 
+/** Puts a wall between a cell and the one on its `dir` side. */
+export function closeWall(
+  maze: Maze,
+  x: number,
+  y: number,
+  dir: Direction,
+): void {
+  maze.walls[cellIndex(maze, x, y)] |= 1 << dir;
+  maze.walls[cellIndex(maze, x + DX[dir], y + DY[dir])] |= 1 << opposite(dir);
+}
+
 /** True when stepping in `dir` from the given cell leaves the maze. */
 export function isExitMove(
   maze: Maze,

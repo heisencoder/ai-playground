@@ -152,14 +152,17 @@ describe('chooseEnds', () => {
 
 describe('carveFitting', () => {
   /** Carves mazes that turn out as given, and counts them. */
-  function carver(results: readonly { off: number; fits: boolean }[]): {
+  function carver(
+    results: readonly { off: number; fits: boolean; settled?: boolean }[],
+  ): {
     count: () => number;
     off: number;
   } {
     let count = 0;
-    const { ends } = carveFitting(() => ({
-      ends: { start: 0, exit: 1, ...results[count++] },
-    }));
+    const { ends } = carveFitting(() => {
+      const { settled = true, ...ends } = results[count++];
+      return { ends, settled };
+    });
     return { count: () => count, off: ends.off };
   }
 
@@ -174,6 +177,17 @@ describe('carveFitting', () => {
     ]);
     expect(run.count()).toBe(2);
     expect(run.off).toBe(9);
+  });
+
+  it('carves on past the usual attempts until one has no dead area', () => {
+    const run = carver([
+      { off: 0, fits: true, settled: false },
+      { off: 1, fits: true, settled: false },
+      { off: 2, fits: false, settled: false },
+      { off: 8, fits: false },
+    ]);
+    expect(run.count()).toBe(4);
+    expect(run.off).toBe(8);
   });
 
   it('uses the closest when none of them fits', () => {
