@@ -7,6 +7,7 @@ import {
   opposite,
   type Maze,
 } from './maze';
+import { settleEnds } from './endview';
 import { randomInt, shuffle, type Rng } from './rng';
 import { Walks } from './walks';
 import { carveFitting, chooseEnds, medianWayOut } from './wayout';
@@ -86,7 +87,7 @@ function carveWalls(
 /**
  * Generates a perfect maze: see carveWalls. The way from its start to its
  * exit is about as long as the median for its size and `maxPath`: see
- * chooseEnds and carveFitting.
+ * chooseEnds and carveFitting. It has no dead areas: see settleEnds.
  */
 export function generateMaze(
   width: number,
@@ -103,18 +104,15 @@ export function generateMaze(
     throw new RangeError(`Invalid maze size: ${width}x${height}`);
   }
   const median = medianWayOut(width, height, 1, maxPath);
-  const { maze, walks, ends } = carveFitting(() => {
+  const { mazes } = carveFitting(() => {
     const walls = carveWalls(width, height, rng, maxPath);
     const maze: Maze = { width, height, walls, start: NOWHERE, exit: NOWHERE };
     const walks = new Walks([maze]);
     const row = (y: number): number[] =>
       Array.from({ length: width }, (_, x) => walks.place(0, x, y));
     const ends = chooseEnds(walks, row(height - 1), row(0), median, rng);
-    return { maze, walks, ends };
+    const walksOf = (mazes: readonly Maze[]): Walks => new Walks(mazes);
+    return { ends, ...settleEnds([maze], walksOf, ends, rng) };
   });
-  return {
-    ...maze,
-    start: walks.cellAt(ends.start),
-    exit: walks.cellAt(ends.exit),
-  };
+  return mazes[0];
 }

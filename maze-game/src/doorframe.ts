@@ -45,6 +45,8 @@ export const GRILLE_STYLES: readonly number[] = [
 ];
 /** The style of the frame around the exit portal. */
 export const EXIT_DOOR_STYLE = DOOR_ARCH;
+/** How far the exit portal is set back into its door frame. */
+export const PORTAL_RECESS = 0.09;
 
 /** What a stone of an opening is made of. */
 export const MATERIAL_BRICK = 0;
