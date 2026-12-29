@@ -32,6 +32,7 @@ import {
   floorAfterMove,
   FLOOR_COUNT,
   generateBuilding,
+  landingsOf,
   LOWER,
   MIN_STAIR_SIZE,
   STAIR_CELLS,
@@ -47,6 +48,7 @@ import {
 } from './rooms';
 import { placeGems } from './gems';
 import { createRng } from './rng';
+import { roomsBesideHalls } from './stairhalls';
 import {
   boostOf,
   clampTorch,
@@ -397,7 +399,12 @@ export function createGame(config: GameConfig): GameState {
     new Walks(floors, (x, y, floor) => floorAfterMove(stairs, x, y, floor));
   const roomsByFloor = roomsWithoutDeadAreas(
     mazes,
-    lights.map(({ rooms }) => rooms),
+    roomsBesideHalls(
+      mazes,
+      lights.map(({ rooms }) => rooms),
+      landingsOf(stairs, walksOf(mazes)),
+      walksOf,
+    ),
     walksOf,
   );
   const opened = mazes.map((carved, index) =>

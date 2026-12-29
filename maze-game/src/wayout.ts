@@ -88,7 +88,7 @@ export const TOO_SHORT = 0.9;
 export const TOO_LONG = 1.2;
 /** How many mazes are carved, at most, to get one of a fitting length. */
 export const CARVE_ATTEMPTS = 3;
-/** How many are carved, at most, to get one free of dead areas. */
+/** How many are carved, at most, to get one that is settled: see Carved. */
 export const SETTLE_ATTEMPTS = 20;
 
 /** A dead end that can be seen from the way out. */
@@ -220,14 +220,17 @@ export function chooseEnds(
 /** A maze that has been carved, as far as it matters to carveFitting. */
 export interface Carved {
   readonly ends: Pick<Ends, 'off' | 'fits'>;
-  /** Whether it is free of dead areas: see settleEnds. */
+  /**
+   * Whether it is free of dead areas (see settleEnds), with hallways that
+   * are long enough at its stairways (see lengthenHalls).
+   */
   readonly settled: boolean;
 }
 
 /**
  * Carves a maze, and carves again, up to `CARVE_ATTEMPTS` in all, while it
  * is too short or too long, and up to `SETTLE_ATTEMPTS` while every one so
- * far has a dead area. If none fits, the closest of those without is used.
+ * far is not settled. If none fits, the closest of those settled is used.
  */
 export function carveFitting<T extends Carved>(carve: () => T): T {
   let best = carve();
