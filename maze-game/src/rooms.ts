@@ -30,7 +30,7 @@ export interface Room {
 /** Cells along each side of a room. */
 const ROOM_CELLS = 2;
 /** Chance of a room where one fits. */
-const ROOM_CHANCE = 0.15;
+const ROOM_CHANCE = 0.25;
 /** Share of the rooms that get a chandelier, where they are far enough apart. */
 const CHANDELIER_SHARE = 0.5;
 /**
