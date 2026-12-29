@@ -28,10 +28,14 @@ holding a key does not repeat, so release and press again to keep going.
 Presses made during an animation are buffered. On touch devices, on-screen
 buttons replace the keyboard: in a row at the bottom when the screen is
 upright, and when it is on its side, forward and backward at the left and
-the two turns at the right.
+the two turns at the right. Starting or resuming a maze there also hides the
+browser's address bar by going to full screen, where the browser allows it
+(Safari on iPhone does not); the ⛶ button turns that off and on.
 
 Features:
 
+- A menu with the board size and the number of floors, and a second page,
+  "Advanced options", with the seed and the max path length.
 - Board size from 4×4 to 40×40 (default 10×10), set in the menu or with
   `?size=`.
 - Hallways that tend to run straight: half of the time a passage goes straight
@@ -97,7 +101,7 @@ Features:
   a doorway, with six small candles that each flicker on their own. All of
   them together give as much light as one wall torch. The light of no two
   chandeliers overlaps.
-- Max path length, set in the menu or with `?path=`: how many cells a
+- Max path length, set in the advanced options or with `?path=`: how many cells a
   passage grows before the maze branches off from somewhere else. It is
   twice the square root of the board size unless set (13 on 40×40); smaller values give shorter passages with more
   junctions and dead ends, and a shorter way out.
@@ -276,6 +280,7 @@ Individual scripts: `format`, `format:check`, `lint`, `typecheck`, `test`,
 | `src/floorscene.ts`   | The three.js scene of one floor, and the stairs       |
 | `src/view3d.ts`       | Renderer, camera and per-frame updates                |
 | `src/camera.ts`       | Animation between grid poses                          |
+| `src/fullscreen.ts`   | Full screen on phones and tablets                     |
 | `src/input.ts`        | Key mapping and input buffering                       |
 | `src/settings.ts`     | Size/seed parsing, best times, time formatting        |
 | `src/score.ts`        | Par time and star rating                              |
@@ -289,7 +294,7 @@ Individual scripts: `format`, `format:check`, `lint`, `typecheck`, `test`,
 The logic modules, including the mesh builders and the light image, are
 covered by Vitest unit tests (`src/*.test.ts`). The shaders and the WebGL
 drawing in `view3d.ts` and `floorscene.ts`, the DOM wiring in `main.ts`,
-`hud.ts` and `replayview.ts`, the
+`hud.ts`, `fullscreen.ts` and `replayview.ts`, the
 canvas map drawing, and audio are not unit tested.
 
 ## Deployment
