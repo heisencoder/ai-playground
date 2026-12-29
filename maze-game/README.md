@@ -34,6 +34,9 @@ Features:
 
 - Board size from 4×4 to 40×40 (default 10×10), set in the menu or with
   `?size=`.
+- Hallways that tend to run straight: half of the time a passage goes straight
+  on where it can, and the other half it takes any open direction at random,
+  straight on included.
 - A way out of about the same length for every maze with the same settings.
   The median number of steps from the south edge to the north edge was
   measured for a range of sizes, one floor and two, and max path lengths, and
@@ -120,7 +123,7 @@ Features:
   board of that size is meant for: 2 seconds a step on 10×10, 1 on 20×20, and
   0.7 on 30×30 and larger. A player who explores at that pace has a little
   over five cells of range on average, and on the larger boards is within a
-  cell of the minimum for 11% to 16% of the time. Fewer wrong turns or a
+  cell of the minimum for 14% to 18% of the time. Fewer wrong turns or a
   quicker pace make it brighter. The HUD shows the current range.
 - Torches mounted on the walls by a stem, with a flickering flame, mostly
   in long hallways, each lighting two cells around it where there is a

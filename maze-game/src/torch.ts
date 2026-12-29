@@ -68,7 +68,7 @@ export function paceFor(width: number, height: number): number {
  * Measured on a player who explores at random at that pace, walking out of
  * each dead end again, until the exit is found: with this value the torch
  * lights a little over five cells on average. On boards from 20x20 on with
- * two floors it is within a cell of its minimum for about 11% to 16% of the
+ * two floors it is within a cell of its minimum for about 14% to 18% of the
  * time, and on 10x10 hardly ever, as the lowest range is higher at first. A
  * larger value makes it brighter, with less time near the minimum.
  */

@@ -5,10 +5,11 @@ import {
   DY,
   NOWHERE,
   opposite,
+  type Direction,
   type Maze,
 } from './maze';
 import { settleEnds } from './endview';
-import { randomInt, shuffle, type Rng } from './rng';
+import { randomInt, type Rng } from './rng';
 import { Walks } from './walks';
 import { carveFitting, chooseEnds, medianWayOut } from './wayout';
 
@@ -28,12 +29,36 @@ export function carveFrom(
   return run >= maxPath ? randomInt(rng, count) : count - 1;
 }
 
+/** Share of the time that a passage goes straight on without a random pick. */
+export const STRAIGHT_SHARE = 0.5;
+
+/**
+ * Which of the `ways` that are open from a cell a passage takes. If one of
+ * them goes on in the direction `ahead` that the cell was entered in, it is
+ * taken for `STRAIGHT_SHARE` of the time. The rest of the time, any of them
+ * is picked at random, the one straight on included. `ahead` is undefined for
+ * the cell that carving starts from. The result is undefined where no way is
+ * open.
+ */
+export function chooseWay<T extends { readonly dir: Direction }>(
+  ways: readonly T[],
+  ahead: Direction | undefined,
+  rng: Rng,
+): T | undefined {
+  const straight = ways.find(({ dir }) => dir === ahead);
+  if (straight !== undefined && rng() < STRAIGHT_SHARE) {
+    return straight;
+  }
+  return ways[randomInt(rng, ways.length)];
+}
+
 /**
  * Carves a perfect maze (exactly one path between any two cells) using an
  * iterative depth-first backtracker. A passage that has grown `maxPath`
  * cells without a dead end is left where it is, and carving goes on from
  * a cell picked at random among those already reached: the smaller
- * `maxPath`, the shorter the passages and the more often they branch.
+ * `maxPath`, the shorter the passages and the more often they branch. Which
+ * way a passage goes from a cell is up to chooseWay.
  */
 function carveWalls(
   width: number,
@@ -46,6 +71,8 @@ function carveWalls(
   const first = randomInt(rng, width * height);
   const active: number[] = [first];
   visited[first] = 1;
+  /** The direction in which each cell was entered. */
+  const headings = new Map<number, Direction>();
   let run = 0;
 
   while (active.length > 0) {
@@ -56,29 +83,31 @@ function carveWalls(
     const current = active[at];
     const x = current % width;
     const y = Math.floor(current / width);
-    let carved = false;
-    for (const dir of shuffle(rng, [...DIRECTIONS])) {
+    const ways = DIRECTIONS.flatMap((dir) => {
       const nx = x + DX[dir];
       const ny = y + DY[dir];
-      if (nx < 0 || ny < 0 || nx >= width || ny >= height) {
-        continue;
-      }
       const next = ny * width + nx;
-      if (visited[next] !== 0) {
-        continue;
-      }
-      walls[current] &= ~(1 << dir);
-      walls[next] &= ~(1 << opposite(dir));
-      visited[next] = 1;
-      active.push(next);
-      run++;
-      carved = true;
-      break;
-    }
-    if (!carved) {
+      return nx < 0 ||
+        ny < 0 ||
+        nx >= width ||
+        ny >= height ||
+        visited[next] !== 0
+        ? []
+        : [{ next, dir }];
+    });
+    const way = chooseWay(ways, headings.get(current), rng);
+    if (way === undefined) {
       active.splice(at, 1);
       run = 0;
+      continue;
     }
+    const { next, dir } = way;
+    walls[current] &= ~(1 << dir);
+    walls[next] &= ~(1 << opposite(dir));
+    visited[next] = 1;
+    headings.set(next, dir);
+    active.push(next);
+    run++;
   }
 
   return walls;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { generateMaze } from './carve';
+import { chooseWay, generateMaze } from './carve';
 import {
   DIRECTIONS,
   DX,
@@ -8,13 +8,16 @@ import {
   hasWall,
   inBounds,
   isExitMove,
+  isShaft,
   North,
   opposite,
   rotate,
   South,
   West,
+  type Direction,
   type Maze,
 } from './maze';
+import { generateBuilding } from './floors';
 import { createRng } from './rng';
 import { shortestPathLength } from './testing';
 import { Walks } from './walks';
@@ -85,6 +88,30 @@ describe('generateMaze', () => {
     expect(short).toBeGreaterThan(medium * 1.5);
   });
 
+  it.each([1, 2])('runs straight on more often than not, floors: %i', (n) => {
+    let straight = 0;
+    let total = 0;
+    for (let i = 0; i < 5; i++) {
+      const rng = createRng(`straight${i}`);
+      const mazes =
+        n === 1
+          ? [generateMaze(20, 20, rng, 9)]
+          : generateBuilding(20, 20, rng, 9).floors;
+      for (const maze of mazes) {
+        for (let cell = 0; cell < maze.walls.length; cell++) {
+          const at = [cell % 20, Math.floor(cell / 20)] as const;
+          const open = DIRECTIONS.filter((dir) => !hasWall(maze, ...at, dir));
+          if (open.length === 2 && !isShaft(maze, ...at)) {
+            total++;
+            straight += open[1] === opposite(open[0]) ? 1 : 0;
+          }
+        }
+      }
+    }
+    // It is about 0.41 for a carver with no preference for straight on.
+    expect(straight / total).toBeGreaterThan(0.5);
+  });
+
   it('is not changed by a limit that no passage reaches', () => {
     const plain = generateMaze(12, 12, createRng('same'));
     const limited = generateMaze(12, 12, createRng('same'), 12 * 12);
@@ -131,6 +158,50 @@ describe('generateMaze', () => {
   it('rejects invalid sizes', () => {
     expect(() => generateMaze(0, 5, createRng('x'))).toThrow(RangeError);
     expect(() => generateMaze(3.5, 5, createRng('x'))).toThrow(RangeError);
+  });
+});
+
+describe('chooseWay', () => {
+  const ways = DIRECTIONS.filter((dir) => dir !== South).map((dir) => ({
+    dir,
+  }));
+
+  /** How often each direction is taken, as a share of many picks. */
+  function shares(ahead: Direction | undefined): number[] {
+    const rng = createRng('ways');
+    const picks = 6000;
+    const counts = DIRECTIONS.map(() => 0);
+    for (let i = 0; i < picks; i++) {
+      const way = chooseWay(ways, ahead, rng);
+      if (way !== undefined) {
+        counts[way.dir]++;
+      }
+    }
+    return counts.map((count) => count / picks);
+  }
+
+  it('goes straight on half of the time, and at random otherwise', () => {
+    const [north, east, south, west] = shares(North);
+    expect(north).toBeCloseTo(1 / 2 + 1 / 6, 1);
+    expect(east).toBeCloseTo(1 / 6, 1);
+    expect(south).toBe(0);
+    expect(west).toBeCloseTo(1 / 6, 1);
+  });
+
+  it.each<Direction | undefined>([South, undefined])(
+    'picks evenly when straight on (%s) is not open',
+    (ahead) => {
+      const [north, east, , west] = shares(ahead);
+      for (const share of [north, east, west]) {
+        expect(share).toBeCloseTo(1 / 3, 1);
+      }
+    },
+  );
+
+  it('takes none where none is open', () => {
+    const none: typeof ways = [];
+    const way = chooseWay(none, North, createRng('none'));
+    expect(way).toBeUndefined();
   });
 });
 

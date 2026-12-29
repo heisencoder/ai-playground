@@ -54,9 +54,9 @@ function wayOut(size: number, floors: number, seed: string): number {
 
 describe('medianWayOut', () => {
   it('gives the measured values', () => {
-    expect(medianWayOut(10, 10, 1, 6)).toBeCloseTo(27);
-    expect(medianWayOut(10, 10, 2, 6)).toBeCloseTo(45);
-    expect(medianWayOut(40, 40, 2, 100)).toBeCloseTo(560);
+    expect(medianWayOut(10, 10, 1, 6)).toBeCloseTo(24);
+    expect(medianWayOut(10, 10, 2, 6)).toBeCloseTo(39);
+    expect(medianWayOut(40, 40, 2, 100)).toBeCloseTo(445);
   });
 
   it('grows with the size and the longest passage, in between as well', () => {
@@ -82,7 +82,7 @@ describe('medianWayOut', () => {
 
   it('is defined for boards smaller and larger than those measured', () => {
     expect(medianWayOut(2, 2, 1, 6)).toBeCloseTo(3);
-    expect(medianWayOut(80, 80, 1, 6)).toBeCloseTo(2 * 179);
+    expect(medianWayOut(80, 80, 1, 6)).toBeCloseTo(2 * 138);
   });
 });
 

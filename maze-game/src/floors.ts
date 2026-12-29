@@ -1,4 +1,4 @@
-import { carveFrom } from './carve';
+import { carveFrom, chooseWay } from './carve';
 import {
   DIRECTIONS,
   DX,
@@ -154,30 +154,33 @@ function node(plan: Plan, floor: number, x: number, y: number): number {
   return floor * plan.width * plan.height + y * plan.width + x;
 }
 
-/** For each landing node, the node at the other end of its stairway. */
-function landingLinks(plan: Plan): Map<number, number> {
-  const links = new Map<number, number>();
+/** A node that can be reached from another, and the direction to it. */
+interface Way {
+  readonly next: number;
+  readonly dir: Direction;
+}
+
+/** For each landing node, the way to the other end of its stairway. */
+function landingLinks(plan: Plan): Map<number, Way> {
+  const links = new Map<number, Way>();
   for (const stair of plan.stairs) {
     const low = lowerLanding(stair);
     const top = node(plan, UPPER, stair.x, stair.y);
     const bottom = node(plan, LOWER, low.x, low.y);
-    links.set(top, bottom);
-    links.set(bottom, top);
+    links.set(top, { next: bottom, dir: stair.dir });
+    links.set(bottom, { next: top, dir: opposite(stair.dir) });
   }
   return links;
 }
 
 /** The nodes one step from a node on its own floor. */
-function flatNeighbors(
-  plan: Plan,
-  current: number,
-): { next: number; dir: Direction }[] {
+function flatNeighbors(plan: Plan, current: number): Way[] {
   const cells = plan.width * plan.height;
   const floor = Math.floor(current / cells);
   const cell = current % cells;
   const x = cell % plan.width;
   const y = Math.floor(cell / plan.width);
-  const result: { next: number; dir: Direction }[] = [];
+  const result: Way[] = [];
   for (const dir of DIRECTIONS) {
     const nx = x + DX[dir];
     const ny = y + DY[dir];
@@ -205,7 +208,7 @@ function connected(plan: Plan): boolean {
     const nexts = flatNeighbors(plan, current).map(({ next }) => next);
     const link = links.get(current);
     if (link !== undefined) {
-      nexts.push(link);
+      nexts.push(link.next);
     }
     for (const next of nexts) {
       if (seen[next] === 0) {
@@ -278,7 +281,8 @@ function placeStairs(plan: Plan, count: number, rng: Rng): void {
  * branching off wherever a passage reaches `maxPath` (see generateMaze).
  * A landing and the landing at the other end of its stairway are always
  * reached one right after the other, so every stairway is on the one
- * route to some part of the maze.
+ * route to some part of the maze. Off a stairway, straight on is the
+ * direction in which it was walked: see chooseWay.
  */
 function carve(
   plan: Plan,
@@ -296,13 +300,18 @@ function carve(
     }
   }
   const active: number[] = [];
+  /** The direction in which each cell was entered. */
+  const headings = new Map<number, Direction>();
   /** Reaches a cell, and with a landing the one at the stairway's other end. */
-  const reach = (cell: number): void => {
+  const reach = (cell: number, heading?: Direction): void => {
     visited[cell] = 1;
+    if (heading !== undefined) {
+      headings.set(cell, heading);
+    }
     active.push(cell);
     const link = links.get(cell);
-    if (link !== undefined && visited[link] === 0) {
-      reach(link);
+    if (link !== undefined && visited[link.next] === 0) {
+      reach(link.next, link.dir);
     }
   };
   reach(open[randomInt(rng, open.length)]);
@@ -313,23 +322,21 @@ function carve(
       run = 0;
     }
     const current = active[at];
-    let carved = false;
-    for (const { next, dir } of shuffle(rng, flatNeighbors(plan, current))) {
-      if (visited[next] !== 0) {
-        continue;
-      }
-      const floor = Math.floor(current / cells);
-      walls[floor][current % cells] &= ~(1 << dir);
-      walls[floor][next % cells] &= ~(1 << opposite(dir));
-      reach(next);
-      run++;
-      carved = true;
-      break;
-    }
-    if (!carved) {
+    const ways = flatNeighbors(plan, current).filter(
+      ({ next }) => visited[next] === 0,
+    );
+    const way = chooseWay(ways, headings.get(current), rng);
+    if (way === undefined) {
       active.splice(at, 1);
       run = 0;
+      continue;
     }
+    const { next, dir } = way;
+    const floor = Math.floor(current / cells);
+    walls[floor][current % cells] &= ~(1 << dir);
+    walls[floor][next % cells] &= ~(1 << opposite(dir));
+    reach(next, dir);
+    run++;
   }
 }
 
