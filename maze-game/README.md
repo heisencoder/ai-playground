@@ -237,6 +237,15 @@ Features:
   moves and turns with you. It can mark north with a red N, for a player
   with a compass; there is no compass in the game yet.
 - Best time per board size and number of floors, kept in `localStorage`.
+- A run that goes on after the page is left, by the back button, by closing
+  the tab or by a reload: it is kept in `localStorage` with every step, and
+  the page goes straight back into it, with the clock and the torch stopped
+  until the first key or button. A finished run comes back with its results
+  and replay. One run is kept, the last one played. An address that names
+  another maze opens that one instead, and the stored run is replaced only
+  once that maze is started or walked in. What is stored is the settings of
+  the maze and the player's actions with their times, so a run is lost if an
+  update of the game makes a different maze from the same seed.
 - "Next level" grows the board by one cell per side.
 - Four color themes, chosen by the seed, and synthesized sound effects.
 
@@ -297,6 +306,7 @@ Individual scripts: `format`, `format:check`, `lint`, `typecheck`, `test`,
 | `src/fullscreen.ts`   | Full screen on phones and tablets                     |
 | `src/input.ts`        | Key mapping and input buffering                       |
 | `src/settings.ts`     | Size/seed parsing, best times, time formatting        |
+| `src/savedrun.ts`     | Stores the run being played, and brings it back       |
 | `src/score.ts`        | Par time and star rating                              |
 | `src/minimap.ts`      | Map overlay and full-screen map                       |
 | `src/floors.ts`       | Two-floor maze generation, stairways, footing         |
