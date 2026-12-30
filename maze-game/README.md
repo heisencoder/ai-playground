@@ -32,6 +32,10 @@ the two turns at the right. Starting or resuming a maze there also hides the
 browser's address bar by going to full screen, where the browser allows it
 (Safari on iPhone does not); the ⛶ button turns that off and on.
 
+While the game loads, a splash screen covers the page. It stays up with a
+message if the game cannot run: when JavaScript is turned off, when the game's
+script does not load, or when the browser has no WebGL 2.
+
 Features:
 
 - A menu with the board size and the number of floors, and a second page,
