@@ -1,6 +1,6 @@
 import { clamp01, easeInOut } from './math';
 import { DIRECTIONS, hasWall, type Direction, type Maze } from './maze';
-import { shuffle, type Rng } from './rng';
+import type { Rng } from './rng';
 import type { Walks } from './walks';
 
 /** What a chest may hold. */
@@ -55,6 +55,28 @@ export function keyCount(size: number): number {
   return Math.round(size / SIZE_PER_KEY);
 }
 
+/** Boards up to the first of these sizes are small, from the second large. */
+const SMALL_SIZE = 10;
+const LARGE_SIZE = 30;
+/**
+ * How far from the start the compass may be on small and on large boards, as
+ * a share of the median way out.
+ */
+const COMPASS_SHARE_SMALL = 1 / 2;
+const COMPASS_SHARE_LARGE = 1 / 4;
+
+/**
+ * The most steps from the start to the compass, if a dead end allows it, on
+ * a board of a size with the given median way out. The share of that way
+ * goes down evenly between small and large boards.
+ */
+export function compassReach(size: number, median: number): number {
+  const large = clamp01((size - SMALL_SIZE) / (LARGE_SIZE - SMALL_SIZE));
+  const share =
+    COMPASS_SHARE_SMALL + (COMPASS_SHARE_LARGE - COMPASS_SHARE_SMALL) * large;
+  return Math.round(median * share);
+}
+
 /** The chest in a cell, if there is one. */
 export function chestAt(
   chests: readonly Chest[],
@@ -75,9 +97,11 @@ export interface PlacedChest {
  * shortest way from the start to the exit.
  *
  * The map of each of the `floors` is in the dead end of that floor that is
- * the longest walk from the main path. The compass and the keys go one after
- * another where the walk to the main path or to a chest already placed,
- * whichever is shorter, is longest. Which of them is where is random.
+ * the longest walk from the main path. The compass is in one picked at
+ * random among those at most `reach` steps from the start, or in the nearest
+ * to it if there are none, however close to the main path that is. Then the
+ * keys go one after another where the walk to the main path or to a chest
+ * already placed, whichever is shorter, is longest.
  *
  * One dead end is always left for a gem, so on the smallest boards there may
  * be fewer chests than that.
@@ -87,6 +111,7 @@ export function placeChests(
   route: readonly number[],
   floors: number,
   keys: number,
+  reach: number,
   rng: Rng,
 ): PlacedChest[] {
   const onRoute = new Set(route);
@@ -122,24 +147,26 @@ export function placeChests(
     .slice(0, Math.max(0, free.size - 1));
   maps.forEach(claim);
 
-  const others: number[] = [];
-  while (others.length < keys + 1 && free.size > 1) {
-    const place = farthest(free);
-    if (place === undefined) {
-      break;
+  const chests: PlacedChest[] = maps.map((place) => ({ place, item: 'map' }));
+  const put = (item: Item, place: number | undefined): void => {
+    if (place !== undefined) {
+      claim(place);
+      chests.push({ place, item });
     }
-    claim(place);
-    others.push(place);
-  }
+  };
   // Where there is not room for all of them, the compass comes first.
-  const items: Item[] = others.map((_, index) =>
-    index === 0 ? 'compass' : 'key',
-  );
-  shuffle(rng, items);
-  return [
-    ...maps.map((place) => ({ place, item: 'map' as const })),
-    ...others.map((place, index) => ({ place, item: items[index] })),
-  ];
+  if (free.size > 1) {
+    const fromStart = walks.from(route[0]);
+    const byDistance = [...free].sort(
+      (one, other) => fromStart[one] - fromStart[other],
+    );
+    const near = byDistance.filter((end) => fromStart[end] <= reach);
+    put('compass', near[Math.floor(rng() * near.length)] ?? byDistance[0]);
+  }
+  for (let key = 0; key < keys && free.size > 1; key++) {
+    put('key', farthest(free));
+  }
+  return chests;
 }
 
 /** The chest on a floor in a dead end, facing the way in. */

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CHEST_LID_SHARE,
   chestIn,
+  compassReach,
   itemRise,
   keyCount,
   lidOpening,
@@ -48,23 +49,43 @@ describe('placeChests', () => {
   const endOf = (tooth: number, length: number): number =>
     length * 9 + 2 * tooth + 1;
 
-  it('puts the map farthest from the main path, then spreads the rest', () => {
-    const chests = placeChests(comb(), route, 1, 1, createRng('a'));
-    expect(chests[0]).toEqual({ place: endOf(2, 4), item: 'map' });
-    expect(chests.slice(1).map(({ place }) => place)).toEqual([
-      endOf(3, 3),
-      endOf(0, 2),
-    ]);
-    expect(chests.map(({ item }) => item).sort()).toEqual([
-      'compass',
-      'key',
-      'map',
+  it('puts the map farthest from the main path, then spreads the keys', () => {
+    // Only the first side passage ends within 3 steps of the start.
+    const chests = placeChests(comb(), route, 1, 1, 3, createRng('a'));
+    expect(chests).toEqual([
+      { place: endOf(2, 4), item: 'map' },
+      { place: endOf(0, 2), item: 'compass' },
+      { place: endOf(3, 3), item: 'key' },
     ]);
   });
 
+  it('puts the compass anywhere within reach of the start', () => {
+    // The ends are 3, 4, 9 and 10 steps away. The map takes the third.
+    const placesOf = (reach: number): Set<number> =>
+      new Set(
+        Array.from(
+          { length: 20 },
+          (_, seed) =>
+            placeChests(comb(), route, 1, 0, reach, createRng(`${seed}`))[1]
+              .place,
+        ),
+      );
+    expect(placesOf(4)).toEqual(new Set([endOf(0, 2), endOf(1, 1)]));
+    // With none in reach, it is in the nearest.
+    expect(placesOf(2)).toEqual(new Set([endOf(0, 2)]));
+  });
+
   it('leaves a dead end for a gem', () => {
-    const chests = placeChests(comb(), route, 1, 9, createRng('a'));
+    const chests = placeChests(comb(), route, 1, 9, 3, createRng('a'));
     expect(chests).toHaveLength(3);
+  });
+});
+
+describe('compassReach', () => {
+  it('is half the median way out on small boards, a quarter on large', () => {
+    expect([4, 10, 20, 30, 40].map((size) => compassReach(size, 80))).toEqual([
+      40, 40, 30, 20, 20,
+    ]);
   });
 });
 

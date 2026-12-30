@@ -119,14 +119,16 @@ Features:
     longest walk from the main path. It adds everything on that floor that
     you have not seen to your maps, in darker colors, but for the secret
     doors.
-  - A compass, one for each maze. Once you have it, your heading is shown
-    and the maps mark north.
+  - A compass, one for each maze, close to the start: in a dead end within
+    about half of the median way out up to 10×10, a quarter from 30×30 and in
+    between on the sizes between, or else in the nearest one. Once you have
+    it, your heading is shown and the maps mark north.
   - Keys: a tenth of the board size, rounded (1 on 10×10, 4 on 40×40). A key
     opens one locked door, which is a doorway closed with bars and a square
     iron lock, for good: walk into the door and both fade away in a second.
     Barred windows stay shut.
 
-  The compass and the keys go where the walk to the main path or to the
+  The keys go where the walk to the main path or to the
   nearest other chest, whichever is shorter, is longest. The smallest boards
   may not have dead ends enough for every chest, since one is always left for
   a gem. No secret or locked door leads into a dead end with a chest.
@@ -196,19 +198,23 @@ Features:
   on a slant where they meet an arch, and mortar fills what is left. Doorways
   do not block movement or light. The exit portal stands inside a stone arch
   of its own.
-- Walls you can see through but not walk through, unless you have a key and it
-  is a doorway: a doorway or a window closed with iron bars. They are placed mostly where a gem, a wall torch, a
-  chandelier or glowing moss is in view through them, and the light of those
-  passes through into the cell on the other side. The walls to the south,
-  east and west of the cell in front of the exit portal always get one, so
-  that the portal can be seen from outside, unless that wall belongs to a
-  stairway or has a torch, or the hallway that would then see the portal has
-  side passages that lead nowhere else: that would be a new dead area.
-- Locked doors never shorten the way out: a barred doorway that would make the
-  way from the start to the exit shorter if it were open becomes a barred
-  window, or a plain wall where there is no style of window left that is not
-  in use nearby. That is mostly around the exit. The others are judged with
-  every secret door and every locked door kept before them open.
+- Walls you can see through but not walk through: a window or a doorway closed
+  with iron bars. A key opens a doorway but not a window. Light passes
+  through them into the cell on the other side.
+- Locked doors, the barred doorways, link corridors that are otherwise far
+  apart: the walk around each is at least the board size, even with every
+  secret door and every other locked door open, so no two save the same walk.
+  All of them together, secret doors included, make the way from the start to
+  the exit no shorter, and none is in a wall of the cell in front of the exit
+  portal. There is at least one for each key: where too few walls save a walk
+  that long, some save a shorter one, and on the smallest boards a key that
+  would open nothing is left out.
+- Barred windows are placed mostly where a gem, a wall torch, a chandelier or
+  glowing moss is in view through them. The walls to the south, east and west
+  of the cell in front of the exit portal always get one, so that the portal
+  can be seen from outside, unless that wall belongs to a stairway or has a
+  torch, or the hallway that would then see the portal has side passages that
+  lead nowhere else: that would be a new dead area.
 - Light passes a doorway or a barred opening only through the opening
   itself: between its sides, above its sill and under its top. A window
   throws a patch of light on the wall across from it and leaves the floor
@@ -317,6 +323,7 @@ Individual scripts: `format`, `format:check`, `lint`, `typecheck`, `test`,
 | `src/itemmeshes.ts`   | Meshes for the map, the compass and the key           |
 | `src/itemart.ts`      | The drawing on the map and the dial of the compass    |
 | `src/craft.ts`        | Builds chests and items from blocks, turned parts     |
+| `src/shortcuts.ts`    | Finds the walls that would save the longest walks     |
 | `src/walltorch.ts`    | Wall torch placement; light of torches, chandeliers   |
 | `src/falloff.ts`      | Inverse-square light falloff and the fog that ends it |
 | `src/lightmap.ts`     | Occluded light maps for fixed lights, with blending   |

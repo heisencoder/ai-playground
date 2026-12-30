@@ -27,7 +27,7 @@ import {
   placeDecor,
   type Decor,
 } from './decor';
-import { DOOR_STYLES, GRILLE_STYLES } from './doorframe';
+import { DOOR_STYLES, GRILLE_STYLES, WINDOW_STYLES } from './doorframe';
 import { createGame } from './game';
 import {
   DIRECTIONS,
@@ -515,7 +515,7 @@ describe('barred openings', () => {
     expect(count).toBeGreaterThan(40);
   });
 
-  it('mostly have a gem or a light in view through them', () => {
+  it('are windows mostly where a gem or a light is in view through them', () => {
     let withView = 0;
     let total = 0;
     let wallsWithView = 0;
@@ -543,7 +543,9 @@ describe('barred openings', () => {
               inViewThrough(maze, lit, nx, ny, opposite(dir));
             walls++;
             wallsWithView += view ? 1 : 0;
-            if (decor.grilles[sideIndex(maze, x, y, dir)] !== 0) {
+            // Locked doors are placed by the walks they save instead.
+            const style = decor.grilles[sideIndex(maze, x, y, dir)];
+            if (WINDOW_STYLES.includes(style)) {
               total++;
               withView += view ? 1 : 0;
             }
