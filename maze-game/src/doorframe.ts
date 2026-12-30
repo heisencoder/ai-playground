@@ -35,13 +35,18 @@ export const DOOR_STYLES: readonly number[] = [
 ];
 /** The styles of the doorway at the foot of a stairway. */
 export const TALL_DOOR_STYLES: readonly number[] = [DOOR_TALL_ARCH];
-/** The styles of barred openings in walls. */
-export const GRILLE_STYLES: readonly number[] = [
-  WINDOW_SQUARE,
-  WINDOW_ARCH,
+/** The styles of barred windows. */
+export const WINDOW_STYLES: readonly number[] = [WINDOW_SQUARE, WINDOW_ARCH];
+/** The styles of locked doors: doorways closed with bars. */
+export const LOCKED_DOOR_STYLES: readonly number[] = [
   DOOR_ARCH,
   DOOR_SQUARE,
   DOOR_POINTED,
+];
+/** The styles of barred openings in walls. */
+export const GRILLE_STYLES: readonly number[] = [
+  ...WINDOW_STYLES,
+  ...LOCKED_DOOR_STYLES,
 ];
 /** Whether an opening reaches the floor: a doorway, and not a window. */
 export function isDoorStyle(style: number): boolean {

@@ -1,8 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { emptyDecor } from './decor';
+import type { Chest, Item } from './chests';
+import { cobwebsOf, emptyDecor } from './decor';
 import { DOOR_ARCH, isDoorStyle, WINDOW_ARCH } from './doorframe';
 import { floorAfterMove } from './floors';
-import { createFloor, createGame, createGameFromFloors, step } from './game';
+import {
+  createFloor,
+  createGame,
+  createGameFromFloors,
+  step,
+  type GameState,
+} from './game';
 import { isLockedDoor } from './lockeddoors';
 import {
   DX,
@@ -11,12 +18,13 @@ import {
   hasWall,
   inBounds,
   isPlaced,
+  isShaft,
+  opposite,
   sideIndex,
   South,
   West,
 } from './maze';
-import type { GameState } from './game';
-import type { Chest, Item } from './chests';
+import type { InnerWall } from './shortcuts';
 import { buildMaze } from './testing';
 import { Walks } from './walks';
 
@@ -97,63 +105,165 @@ describe('a locked door', () => {
   });
 });
 
-describe('the locked doors of a game', () => {
+const SIZE = 20;
+const FLOORS = [1, 2];
+
+const GAMES: readonly GameState[] = FLOORS.flatMap((floors) =>
+  Array.from({ length: 6 }, (_, index) =>
+    createGame({ width: SIZE, height: SIZE, seed: `locked${index}`, floors }),
+  ),
+);
+
+/** The locked doors of a game, on all its floors. */
+function lockedDoors({ floors }: GameState): InnerWall[] {
+  const doors: InnerWall[] = [];
+  floors.forEach(({ maze, decor }, floor) => {
+    for (let y = 0; y < maze.height; y++) {
+      for (let x = 0; x < maze.width; x++) {
+        for (const dir of [East, South] as const) {
+          if (isLockedDoor(maze, decor, x, y, dir)) {
+            doors.push({ floor, x, y, dir });
+          }
+        }
+      }
+    }
+  });
+  return doors;
+}
+
+function secretDoors({ floors }: GameState): InnerWall[] {
+  return floors.flatMap(({ secrets }, floor) =>
+    secrets.map(({ x, y, dir }) => ({ floor, x, y, dir })),
+  );
+}
+
+/** The ways through a maze with some of its doors open. */
+function walksWith(
+  { floors, stairs }: GameState,
+  doors: readonly InnerWall[],
+): Walks {
+  const walks = new Walks(
+    floors.map(({ maze }) => maze),
+    (x, y, floor) => floorAfterMove(stairs, x, y, floor),
+  );
+  for (const { floor, x, y, dir } of doors) {
+    walks.open(floor, x, y, dir);
+  }
+  return walks;
+}
+
+function sidesOf(walks: Walks, { floor, x, y, dir }: InnerWall): number[] {
+  return [
+    walks.place(floor, x, y),
+    walks.place(floor, x + DX[dir], y + DY[dir]),
+  ];
+}
+
+function wayOut({ floors }: GameState, walks: Walks): number {
+  const [start, exit] = (['start', 'exit'] as const).map((end) => {
+    const floor = floors.findIndex(({ maze }) => isPlaced(maze[end]));
+    const { x, y } = floors[floor].maze[end];
+    return walks.place(floor, x, y);
+  });
+  return walks.from(start)[exit];
+}
+
+describe('placeLockedDoors', () => {
+  it('places some in every maze', () => {
+    for (const state of GAMES) {
+      expect(lockedDoors(state).length).toBeGreaterThan(0);
+    }
+  });
+
   it.each([
-    [10, 1],
-    [20, 2],
+    [5, 1, 60],
+    [6, 1, 40],
+    [6, 2, 20],
+    [10, 1, 20],
+    [30, 1, 3],
   ])(
-    'make no way out shorter, and lead to no chest: %i cells, %i floors',
-    (size, floors) => {
-      let doors = 0;
-      for (let index = 0; index < 8; index++) {
+    'places at least one for each key: %i cells, %i floors',
+    (size, floors, count) => {
+      for (let index = 0; index < count; index++) {
         const state = createGame({
           width: size,
           height: size,
-          seed: `lock${index}`,
+          // The seed k3 has no wall for a locked door at 5 cells.
+          seed: `k${index}`,
           floors,
         });
-        const walks = new Walks(
-          state.floors.map(({ maze }) => maze),
-          (x, y, floor) => floorAfterMove(state.stairs, x, y, floor),
+        const keys = state.floors.flatMap(({ chests }) =>
+          chests.filter(({ item }) => item === 'key'),
         );
-        const placeOf = (end: 'start' | 'exit'): number => {
-          const floor = state.floors.findIndex(({ maze }) =>
-            isPlaced(maze[end]),
-          );
-          const { x, y } = state.floors[floor].maze[end];
-          return walks.place(floor, x, y);
-        };
-        const wayOut = (): number =>
-          walks.from(placeOf('start'))[placeOf('exit')];
-        const before = wayOut();
-        state.floors.forEach(({ maze, decor, secrets, chests }, floor) => {
-          for (const { x, y, dir } of secrets) {
-            walks.open(floor, x, y, dir);
-          }
-          const chestCells = new Set(chests.map(({ x, y }) => `${x},${y}`));
-          for (let y = 0; y < size; y++) {
-            for (let x = 0; x < size; x++) {
-              for (const dir of [East, South] as const) {
-                const to = { x: x + DX[dir], y: y + DY[dir] };
-                if (
-                  !inBounds(maze, to.x, to.y) ||
-                  !isLockedDoor(maze, decor, x, y, dir)
-                ) {
-                  continue;
-                }
-                doors++;
-                walks.open(floor, x, y, dir);
-                expect(chestCells.has(`${x},${y}`)).toBe(false);
-                expect(chestCells.has(`${to.x},${to.y}`)).toBe(false);
-              }
-            }
-          }
-        });
-        expect(wayOut()).toBe(before);
+        expect(lockedDoors(state).length).toBeGreaterThanOrEqual(keys.length);
       }
-      expect(doors).toBeGreaterThan(0);
     },
   );
+
+  it('gives the same doors for the same seed', () => {
+    const [first] = GAMES;
+    expect(lockedDoors(createGame(first.config))).toEqual(lockedDoors(first));
+  });
+
+  it('saves a long walk with every door, all the others being open', () => {
+    for (const state of GAMES) {
+      const locked = lockedDoors(state);
+      const secret = secretDoors(state);
+      for (const door of locked) {
+        const others = locked.filter((other) => other !== door);
+        const walks = walksWith(state, [...secret, ...others]);
+        const [here, beyond] = sidesOf(walks, door);
+        expect(walks.from(here)[beyond]).toBeGreaterThanOrEqual(SIZE);
+      }
+    }
+  });
+
+  it('makes the way out no shorter with every door open', () => {
+    for (const state of GAMES) {
+      const doors = [...secretDoors(state), ...lockedDoors(state)];
+      expect(wayOut(state, walksWith(state, doors))).toBe(
+        wayOut(state, walksWith(state, [])),
+      );
+    }
+  });
+
+  it('gives no cell two doors, locked or secret', () => {
+    for (const state of GAMES) {
+      const walks = walksWith(state, []);
+      const cells = [...secretDoors(state), ...lockedDoors(state)].flatMap(
+        (door) => sidesOf(walks, door),
+      );
+      expect(new Set(cells).size).toBe(cells.length);
+    }
+  });
+
+  it('uses only free walls between two cells, away from the exit and chests', () => {
+    for (const state of GAMES) {
+      for (const { floor, x, y, dir } of lockedDoors(state)) {
+        const { maze, decor, wallTorches, chests } = state.floors[floor];
+        const to = { x: x + DX[dir], y: y + DY[dir] };
+        expect(inBounds(maze, to.x, to.y)).toBe(true);
+        expect(hasWall(maze, x, y, dir)).toBe(true);
+        const corners = cobwebsOf(maze, decor).map(({ spot, corner }) =>
+          sideIndex(maze, spot.x, spot.y, corner),
+        );
+        for (const face of [
+          { x, y, dir },
+          { ...to, dir: opposite(dir) },
+        ]) {
+          const side = sideIndex(maze, face.x, face.y, face.dir);
+          expect(isShaft(maze, face.x, face.y)).toBe(false);
+          expect({ x: face.x, y: face.y }).not.toEqual(maze.exit);
+          expect(chests).not.toContainEqual(
+            expect.objectContaining({ x: face.x, y: face.y }),
+          );
+          expect(decor.walls[side]).toBe(0);
+          expect(corners).not.toContain(side);
+          expect(wallTorches).not.toContainEqual(expect.objectContaining(face));
+        }
+      }
+    }
+  });
 });
 
 describe('isDoorStyle', () => {

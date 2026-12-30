@@ -1,5 +1,5 @@
 import { categoryOf, patternsOf, type DecalCategory } from './decals';
-import { DOOR_STYLES, GRILLE_STYLES, TALL_DOOR_STYLES } from './doorframe';
+import { DOOR_STYLES, TALL_DOOR_STYLES, WINDOW_STYLES } from './doorframe';
 import { buildLightMap, type LightMap } from './lightmap';
 import {
   cellIndex,
@@ -231,7 +231,7 @@ export function forNeighborhood(
  * Picks at random one of `options` that is not among the values that
  * `taken` holds for the sides of the given cells; null if all are in use.
  */
-function pickUnused(
+export function pickUnused(
   rng: Rng,
   options: readonly number[],
   taken: Uint8Array,
@@ -353,10 +353,11 @@ export function inViewThrough(
 }
 
 /**
- * Puts barred openings in walls between two cells: mostly where a gem, a
+ * Puts barred windows in walls between two cells: mostly where a gem, a
  * wall torch or glowing moss is in view through one, from either side.
  * Walls that carry a torch, a decal or a cobweb are left whole. The
- * windows asked for come first.
+ * windows asked for come first. Locked doors are placed later: see
+ * lockeddoors.ts.
  */
 function placeGrilles(
   maze: Maze,
@@ -390,7 +391,7 @@ function placeGrilles(
     const cells: number[] = [];
     forNeighborhood(maze, x, y, (cell) => cells.push(cell));
     forNeighborhood(maze, nx, ny, (cell) => cells.push(cell));
-    const style = pickUnused(rng, GRILLE_STYLES, decor.grilles, cells);
+    const style = pickUnused(rng, WINDOW_STYLES, decor.grilles, cells);
     if (style === null) {
       unplaced++;
       return;
@@ -409,6 +410,8 @@ function placeGrilles(
     }
   };
   windows.forEach(place);
+  const withView: WallSpot[] = [];
+  const withoutView: WallSpot[] = [];
   for (let y = 0; y < maze.height; y++) {
     for (let x = 0; x < maze.width; x++) {
       for (const dir of [East, South] as const) {
@@ -435,10 +438,13 @@ function placeGrilles(
         ) {
           continue;
         }
-        place({ x, y, dir });
+        (view ? withView : withoutView).push({ x, y, dir });
       }
     }
   }
+  // With so few styles, those with something to show get theirs first.
+  withView.forEach(place);
+  withoutView.forEach(place);
   return unplaced;
 }
 

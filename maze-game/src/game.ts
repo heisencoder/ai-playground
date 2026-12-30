@@ -8,7 +8,7 @@ import {
 } from './chests';
 import {
   isLockedDoor,
-  limitLockedDoors,
+  placeLockedDoors,
   removeBars,
   type UnlockedDoor,
 } from './lockeddoors';
@@ -517,9 +517,24 @@ export function createGame(config: GameConfig): GameState {
     stairs,
     createRng(`${config.seed}:secrets`),
   );
-  limitLockedDoors(
-    furnished.map((floor, index) => ({ ...floor, secrets: secrets[index] })),
+  const keys = chestPlaces.filter(({ item }) => item === 'key').length;
+  const lockedDoors = placeLockedDoors(
+    furnished.map((floor, index) => ({
+      ...floor,
+      secrets: secrets[index],
+      ...(isPlaced(floor.maze.exit) && {
+        allowsGrilles: (grilles: Uint8Array) => view.allowsGrilles(grilles),
+      }),
+    })),
     stairs,
+    keys,
+    createRng(`${config.seed}:locks`),
+  );
+  // On the smallest boards there may be no wall for a locked door. A key
+  // that would open nothing is left out, with its chest.
+  let spareKeys = keys - lockedDoors;
+  const keptChests = chestsByFloor.map((chests) =>
+    chests.filter(({ item }) => item !== 'key' || spareKeys-- <= 0),
   );
   const floors = furnished.map(
     ({ maze, gems, wallTorches, decor, rooms }, index) =>
@@ -531,7 +546,7 @@ export function createGame(config: GameConfig): GameState {
         rooms,
         secrets[index],
         gemsByFloor[index].rubies,
-        chestsByFloor[index],
+        keptChests[index],
       ),
   );
   return createGameFromFloors(config, floors, stairs);

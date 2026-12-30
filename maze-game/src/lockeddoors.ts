@@ -1,23 +1,24 @@
-import { forNeighborhood, type Decor } from './decor';
-import { GRILLE_STYLES, isDoorStyle } from './doorframe';
-import { floorAfterMove, type Stairway } from './floors';
 import {
-  cellIndex,
+  cobwebsOf,
+  forNeighborhood,
+  pickUnused,
+  type Decor,
+  type DecorOptions,
+} from './decor';
+import { isDoorStyle, LOCKED_DOOR_STYLES } from './doorframe';
+import type { Stairway } from './floors';
+import {
   DX,
   DY,
-  East,
   hasWall,
-  inBounds,
-  isPlaced,
   opposite,
   sideIndex,
-  SIDES,
-  South,
   type Direction,
   type Maze,
 } from './maze';
-import type { SecretDoor } from './secretdoors';
-import { Walks } from './walks';
+import type { Rng } from './rng';
+import { isBare, type SecretDoor, type SecretFloor } from './secretdoors';
+import { Shortcuts, type InnerWall } from './shortcuts';
 
 /**
  * Locked doors: doorways closed with iron bars. A key opens one for good.
@@ -75,144 +76,116 @@ export function removeBars(
   }
 }
 
-const WINDOW_STYLES = GRILLE_STYLES.filter((style) => !isDoorStyle(style));
-
 /**
- * Makes a locked door a window, of a style that is not in use in the same
- * or a neighboring cell. If both are, it becomes a plain wall, unless it
- * `mustShow` what is behind it: then the windows of the style that is used
- * less there become plain walls instead.
+ * A wall becomes a locked door only if the walk around it is at least this
+ * many times the size of the board, with every other door open.
  */
-function makeWindow(
-  maze: Maze,
-  { grilles }: Decor,
-  { x, y, dir }: UnlockedDoor,
-  mustShow: boolean,
-): void {
-  const own = bothSides(maze, x, y, dir);
-  const nearby = new Set<number>();
-  for (const cell of [
-    { x, y },
-    { x: x + DX[dir], y: y + DY[dir] },
-  ]) {
-    forNeighborhood(maze, cell.x, cell.y, (index) => {
-      for (let side = 0; side < SIDES; side++) {
-        nearby.add(index * SIDES + side);
-      }
-    });
-  }
-  const { x: exitX, y: exitY } = maze.exit;
-  const isShowing = (side: number): boolean => {
-    const cell = Math.floor(side / SIDES);
-    const cellX = cell % maze.width;
-    const cellY = Math.floor(cell / maze.width);
-    const to = side % SIDES;
-    return (
-      (cellX === exitX && cellY === exitY) ||
-      (cellX + DX[to] === exitX && cellY + DY[to] === exitY)
-    );
-  };
-  // The windows that show the portal are not given up for one another.
-  const [{ style, sides }] = WINDOW_STYLES.map((option) => {
-    const used = [...nearby].filter((side) => grilles[side] === option);
-    const cost = used.reduce(
-      (sum, side) => sum + (isShowing(side) ? nearby.size : 1),
-      0,
-    );
-    return { style: option, sides: used, cost };
-  }).sort((one, other) => one.cost - other.cost);
-  if (sides.length > 0 && !mustShow) {
-    own.forEach((side) => (grilles[side] = 0));
-    return;
-  }
-  for (const side of sides) {
-    const cell = Math.floor(side / SIDES);
-    const from = { x: cell % maze.width, y: Math.floor(cell / maze.width) };
-    for (const face of bothSides(
-      maze,
-      from.x,
-      from.y,
-      (side % SIDES) as Direction,
-    )) {
-      grilles[face] = 0;
-    }
-  }
-  own.forEach((side) => (grilles[side] = style));
-}
+const MIN_DETOUR_PER_SIZE = 1;
+/**
+ * The same in steps, for a maze that would otherwise have fewer locked doors
+ * than keys. No walk around a wall is shorter than this.
+ */
+const MIN_DETOUR = 3;
 
-/** One floor as the choice of its locked doors needs to know it. */
-export interface LockedFloor {
-  readonly maze: Maze;
-  readonly decor: Decor;
+/** One floor as the placing of locked doors needs to know it. */
+export interface LockedFloor extends SecretFloor {
   readonly secrets: readonly SecretDoor[];
-  /** Cells that no door may lead into: dead ends with a chest. */
-  readonly closed: ReadonlySet<number>;
+  readonly allowsGrilles?: DecorOptions['allowsGrilles'];
 }
 
 /**
- * Turns the locked doors that would let a player with keys skip part of the
- * way out into windows. So the way from the start to the exit is no shorter
- * with all of those that are left open, and every secret door as well. Most
- * of those changed are around the exit. Those into the `closed` cells
- * become windows too.
+ * Puts the locked doors into a maze: doorways closed with bars, which can be
+ * seen through (see Decor.grilles, which this changes). Each goes in a plain
+ * wall or takes the place of a barred window.
+ *
+ * They are chosen as the secret doors are, once those are in place: where
+ * they save the longest walks, each measured with every secret door and
+ * every earlier locked door open. So no two doors of either kind link the
+ * same corridors, and opening them all makes the way from the start to the
+ * exit no shorter. None is in a wall of the exit cell, whose windows show
+ * the portal, nor in one of a dead end with a chest, and none gives a view
+ * of the portal that would make a dead area.
+ *
+ * There are as many as save a walk of `MIN_DETOUR_PER_SIZE` times the size
+ * of the board. If those are fewer than the `keys` in the maze, more that
+ * save shorter walks are added. Returns how many there are: still fewer than
+ * the keys only if no other wall can have one.
  */
-export function limitLockedDoors(
+export function placeLockedDoors(
   floors: readonly LockedFloor[],
   stairs: readonly Stairway[],
-): void {
+  keys: number,
+  rng: Rng,
+): number {
   const mazes = floors.map(({ maze }) => maze);
-  const walks = new Walks(mazes, (x, y, floor) =>
-    floorAfterMove(stairs, x, y, floor),
+  const [{ width, height }] = mazes;
+  // A cobweb also hangs on the wall around the corner from its own.
+  const webbed = floors.map(
+    ({ maze, decor }) =>
+      new Set(
+        cobwebsOf(maze, decor).map(({ spot, corner }) =>
+          sideIndex(maze, spot.x, spot.y, corner),
+        ),
+      ),
   );
+  const facesOf = ({ floor, x, y, dir }: InnerWall): [number, number] =>
+    bothSides(mazes[floor], x, y, dir);
+  const isAtExit = (floor: number, x: number, y: number): boolean =>
+    x === mazes[floor].exit.x && y === mazes[floor].exit.y;
+  const isFree = (
+    floor: number,
+    x: number,
+    y: number,
+    dir: InnerWall['dir'],
+  ): boolean =>
+    isBare(floors[floor], x, y, dir) &&
+    !facesOf({ floor, x, y, dir }).some((face) => webbed[floor].has(face)) &&
+    !isAtExit(floor, x, y) &&
+    !isAtExit(floor, x + DX[dir], y + DY[dir]);
+  const shortcuts = new Shortcuts(mazes, stairs, isFree);
   floors.forEach(({ secrets }, floor) => {
     for (const { x, y, dir } of secrets) {
-      walks.open(floor, x, y, dir);
+      shortcuts.open({ floor, x, y, dir });
     }
   });
-  const placeOf = (end: 'start' | 'exit'): number => {
-    const floor = mazes.findIndex((maze) => isPlaced(maze[end]));
-    return walks.place(floor, mazes[floor][end].x, mazes[floor][end].y);
+
+  /** Bars a wall in a style not used nearby, if it can be. */
+  const bar = (wall: InnerWall): boolean => {
+    const { maze, decor, allowsGrilles = () => true } = floors[wall.floor];
+    const { grilles } = decor;
+    const { x, y, dir } = wall;
+    const cells: number[] = [];
+    forNeighborhood(maze, x, y, (cell) => cells.push(cell));
+    forNeighborhood(maze, x + DX[dir], y + DY[dir], (cell) => cells.push(cell));
+    const style = pickUnused(rng, LOCKED_DOOR_STYLES, grilles, cells);
+    if (style === null) {
+      return false;
+    }
+    const faces = facesOf(wall);
+    const [before] = faces.map((face) => grilles[face]);
+    faces.forEach((face) => (grilles[face] = style));
+    if (before === 0 && !allowsGrilles(grilles)) {
+      faces.forEach((face) => (grilles[face] = before));
+      return false;
+    }
+    return true;
   };
-  const exit = placeOf('exit');
-  const start = placeOf('start');
-  let fromStart = walks.from(start);
-  let fromExit = walks.from(exit);
-  const wayOut = fromStart[exit];
-  floors.forEach(({ maze, decor, closed }, floor) => {
-    for (let y = 0; y < maze.height; y++) {
-      for (let x = 0; x < maze.width; x++) {
-        for (const dir of [East, South] as const) {
-          const toX = x + DX[dir];
-          const toY = y + DY[dir];
-          if (
-            !inBounds(maze, toX, toY) ||
-            !isLockedDoor(maze, decor, x, y, dir)
-          ) {
-            continue;
-          }
-          const a = walks.place(floor, x, y);
-          const b = walks.place(floor, toX, toY);
-          const through =
-            Math.min(fromStart[a] + fromExit[b], fromStart[b] + fromExit[a]) +
-            1;
-          if (
-            through < wayOut ||
-            closed.has(cellIndex(maze, x, y)) ||
-            closed.has(cellIndex(maze, toX, toY))
-          ) {
-            const isAtExit = [
-              { x, y },
-              { x: toX, y: toY },
-            ].some((cell) => cell.x === maze.exit.x && cell.y === maze.exit.y);
-            makeWindow(maze, decor, { x, y, dir }, isAtExit);
-            continue;
-          }
-          // The next ones are judged with this one open.
-          walks.open(floor, x, y, dir);
-          fromStart = walks.from(start);
-          fromExit = walks.from(exit);
-        }
-      }
+
+  const long = MIN_DETOUR_PER_SIZE * Math.max(width, height);
+  const refused = new Set<InnerWall>();
+  const isLeft = (wall: InnerWall): boolean => !refused.has(wall);
+  for (let doors = 0; ;) {
+    const wall =
+      shortcuts.pick(rng, long, isLeft) ??
+      (doors < keys ? shortcuts.pick(rng, MIN_DETOUR, isLeft) : null);
+    if (wall === null) {
+      return doors;
     }
-  });
+    if (bar(wall)) {
+      shortcuts.open(wall);
+      doors++;
+    } else {
+      refused.add(wall);
+    }
+  }
 }
