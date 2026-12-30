@@ -1,10 +1,11 @@
 import {
   buildChestBody,
   buildChestLid,
-  buildItems,
   CHEST_DEPTH,
   CHEST_HEIGHT,
 } from './chestmeshes';
+import { createItemArt, ITEM_ART_SIZE } from './itemart';
+import { buildItems } from './itemmeshes';
 import { itemRise, lidOpening, type Chest } from './chests';
 import { UNLOCK_SECONDS, type UnlockedDoor } from './lockeddoors';
 import { FULL_TURN } from './math';
@@ -90,6 +91,8 @@ import {
   BRICK_VERTEX,
   COBWEB_FRAGMENT,
   COBWEB_VERTEX,
+  CRAFTED_FRAGMENT,
+  CRAFTED_VERTEX,
   DECAL_GROWN,
   DECAL_PAINTED,
   FLAME_FRAGMENT,
@@ -175,6 +178,8 @@ export class SharedArt {
   readonly decals: DataArrayTexture;
   readonly cracks: DataArrayTexture;
   readonly cobwebs: DataArrayTexture;
+  /** The pictures on the items: see itemart.ts. */
+  readonly itemArt: DataArrayTexture;
   /** Color of each decal, and in the fourth part the light it gives off. */
   readonly decalColors: Vector4[];
   /** How each decal is drawn: see uDecalDraw in the shaders. */
@@ -206,6 +211,11 @@ export class SharedArt {
       createCobwebs().map(toBytes),
       COBWEB_SIZE,
       COBWEB_SIZE,
+    );
+    this.itemArt = layeredTexture(
+      createItemArt().map(toBytes),
+      ITEM_ART_SIZE,
+      ITEM_ART_SIZE,
     );
 
     this.decalColors = decals.map((decal) => {
@@ -306,6 +316,8 @@ export class FloorScene {
     { length: UNLOCKED_SLOTS },
     () => new Vector3(),
   );
+  /** Which way the wall-torch light comes from. */
+  private readonly torchDirection: IUniform<Texture>;
   private readonly chests: { chest: Chest; group: Group; lid: Mesh }[];
   /** What is coming out of a chest. */
   private readonly item: Mesh;
@@ -374,12 +386,24 @@ export class FloorScene {
       ruby: gemMaterial(RUBY_COLOR),
     };
 
+    this.torchDirection = {
+      value: this.pool.own(
+        dataTexture(
+          buildTorchDirections(
+            level.torchLight,
+            level.wallTorches,
+            level.chandelierLight,
+            level.chandeliers,
+          ),
+          level.torchLight.columns,
+          level.torchLight.rows,
+          RGBAFormat,
+        ),
+      ),
+    };
     this.chunks = this.buildWalls(grid);
     this.chests = this.buildChests();
-    this.item = new Mesh(
-      art.items.map,
-      this.lit(SOLID_VERTEX, SOLID_FRAGMENT, {}, { GLOWING: '' }),
-    );
+    this.item = new Mesh(art.items.map, this.crafted({ GLOWING: '' }));
     this.item.visible = false;
     this.scene.add(this.item);
     // The stairways pass through the floor of every floor but the lowest,
@@ -404,6 +428,19 @@ export class FloorScene {
         fragmentShader,
         defines,
       }),
+    );
+  }
+
+  /** The material of the chests and of the items in them. */
+  private crafted(defines: Record<string, string> = {}): ShaderMaterial {
+    return this.lit(
+      CRAFTED_VERTEX,
+      CRAFTED_FRAGMENT,
+      {
+        uItemArt: { value: this.art.itemArt },
+        uTorchDirection: this.torchDirection,
+      },
+      defines,
     );
   }
 
@@ -433,23 +470,9 @@ export class FloorScene {
    */
   private buildWalls(grid: ChunkGrid): ChunkMeshes[] {
     const { art, level } = this;
-    const { maze, map, decor, palette, wallTorches, chandeliers, secrets } =
-      level;
-    const directions = this.pool.own(
-      dataTexture(
-        buildTorchDirections(
-          level.torchLight,
-          wallTorches,
-          level.chandelierLight,
-          chandeliers,
-        ),
-        level.torchLight.columns,
-        level.torchLight.rows,
-        RGBAFormat,
-      ),
-    );
+    const { maze, map, decor, palette, wallTorches, secrets } = level;
     const wallUniforms = {
-      uTorchDirection: { value: directions },
+      uTorchDirection: this.torchDirection,
       uWallColor: { value: colorVector(palette.wall) },
       uDecals: { value: art.decals },
       uCracks: { value: art.cracks },
@@ -482,7 +505,7 @@ export class FloorScene {
     // Drawn after the walls they hang in front of, and blended over them.
     const cobwebMaterial = this.lit(COBWEB_VERTEX, COBWEB_FRAGMENT, {
       uCobwebs: { value: art.cobwebs },
-      uTorchDirection: { value: directions },
+      uTorchDirection: this.torchDirection,
       uTorchSway: art.torchSway,
       uFlameSway: art.flameSway,
     });
@@ -596,7 +619,7 @@ export class FloorScene {
   /** The chests, each against the wall that faces the way in. */
   private buildChests(): { chest: Chest; group: Group; lid: Mesh }[] {
     const { art } = this;
-    const material = this.lit(SOLID_VERTEX, SOLID_FRAGMENT, {});
+    const material = this.crafted();
     return this.level.chests.map((chest) => {
       const group = new Group();
       const lid = new Mesh(art.chestLid, material);

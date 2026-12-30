@@ -112,8 +112,9 @@ Features:
   way from the start to the exit, and with its front to the way in. The first
   step up to one takes two seconds: its lid opens in the first, and in the
   second an item comes out, rises to eye level and is yours. Each kind has its
-  own sound. The chest stays open and holds nothing more. There are three
-  kinds of items:
+  own sound. The chest stays open and holds nothing more. Chests are made of
+  the same timber as the wooden doorways, with straps of beaten iron and a
+  brass lock. There are three kinds of items:
   - A map, one for each floor, in the dead end of that floor that is the
     longest walk from the main path. It adds everything on that floor that
     you have not seen to your maps, in darker colors, but for the secret
@@ -292,7 +293,10 @@ Individual scripts: `format`, `format:check`, `lint`, `typecheck`, `test`,
 | `src/secretdoors.ts`  | Secret doors: which walls, to shorten long walks back |
 | `src/lockeddoors.ts`  | Locked doors: which barred doorways stay, and keys    |
 | `src/chests.ts`       | Treasure chests: where, with what, and how they open  |
-| `src/chestmeshes.ts`  | Meshes for the chests and the items in them           |
+| `src/chestmeshes.ts`  | Meshes for the chests                                 |
+| `src/itemmeshes.ts`   | Meshes for the map, the compass and the key           |
+| `src/itemart.ts`      | The drawing on the map and the dial of the compass    |
+| `src/craft.ts`        | Builds chests and items from blocks, turned parts     |
 | `src/walltorch.ts`    | Wall torch placement; light of torches, chandeliers   |
 | `src/falloff.ts`      | Inverse-square light falloff and the fog that ends it |
 | `src/lightmap.ts`     | Occluded light maps for fixed lights, with blending   |
@@ -310,7 +314,7 @@ Individual scripts: `format`, `format:check`, `lint`, `typecheck`, `test`,
 | `src/meshbuilder.ts`  | Collects quads and triangles into one mesh            |
 | `src/mazegeometry.ts` | Meshes for walls, floor, bars, lights and cobwebs     |
 | `src/textures.ts`     | The plain bond of the bricks, and the cracks over it  |
-| `src/shaders.ts`      | GLSL for lighting, walls, floor, gems, flames, portal |
+| `src/shaders.ts`      | GLSL for lighting, walls, chests, gems, flames, etc.  |
 | `src/level.ts`        | The tile map and fixed lights of each floor           |
 | `src/gpu.ts`          | Texture helpers, and disposal of GPU resources        |
 | `src/floorscene.ts`   | The three.js scene of one floor, and the stairs       |
