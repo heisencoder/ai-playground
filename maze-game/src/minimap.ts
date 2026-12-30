@@ -12,7 +12,7 @@ import {
   sideIndex,
   type Direction,
 } from './maze';
-import { FULL_TURN, QUARTER_TURN } from './math';
+import { QUARTER_TURN } from './math';
 import { createRng, randomInt } from './rng';
 import { chandelierRooms, roomCells } from './rooms';
 import {
@@ -45,8 +45,21 @@ const NORTH_PX = 16;
 const NORTH_EDGE_PX = 4;
 /** From the middle of the letter to the edge of the small map. */
 const NORTH_INSET_PX = 12;
-/** The disc behind it on the full-screen map, which the readouts show through. */
-const NORTH_DISC_PX = 11;
+/**
+ * The N of the full-screen map and the arrow beside it, in the top right
+ * corner. They fit in the margin, which no floor reaches.
+ */
+const NORTH_SIGN = {
+  /** From the right edge of the map to the middle of the arrow. */
+  arrowInset: 20,
+  /** From the middle of the arrow to the middle of the letter. */
+  letterGap: 20,
+  /** Half the length of the arrow, and half the width of its head. */
+  arrowReach: 10,
+  headWidth: 5,
+  headLength: 8,
+  lineWidth: 2.5,
+} as const;
 const FLOOR_SEEN = 'rgba(255, 255, 255, 0.1)';
 const FLOOR_VISITED = 'rgba(255, 255, 255, 0.22)';
 const TORCH_RADIUS = 0.14;
@@ -239,13 +252,12 @@ export function northMark(
   return { x: x * stretch, y: y * stretch };
 }
 
-/** Draws the N at `reach` from the origin, the center of the map. */
-function drawNorth(
+/** Draws an N with its middle at a point. */
+function drawNorthLetter(
   ctx: CanvasRenderingContext2D,
-  turn: number,
-  reach: number,
+  x: number,
+  y: number,
 ): void {
-  const { x, y } = northMark(turn, reach);
   ctx.font = `bold ${NORTH_PX}px system-ui, sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -255,6 +267,37 @@ function drawNorth(
   ctx.strokeText(NORTH_LETTER, x, y);
   ctx.fillStyle = NORTH_COLOR;
   ctx.fillText(NORTH_LETTER, x, y);
+}
+
+/** Draws the N of the full-screen map, and an arrow that points north. */
+function drawNorthSign(
+  ctx: CanvasRenderingContext2D,
+  turn: number,
+  widthPx: number,
+): void {
+  const { arrowInset, letterGap, arrowReach, headWidth, headLength } =
+    NORTH_SIGN;
+  const x = widthPx - arrowInset;
+  const y = FULL_MARGIN / 2;
+  drawNorthLetter(ctx, x - letterGap, y);
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(turn);
+  ctx.strokeStyle = NORTH_COLOR;
+  ctx.fillStyle = NORTH_COLOR;
+  ctx.lineWidth = NORTH_SIGN.lineWidth;
+  ctx.lineCap = 'butt';
+  ctx.beginPath();
+  ctx.moveTo(0, arrowReach);
+  ctx.lineTo(0, headLength - arrowReach);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(0, -arrowReach);
+  ctx.lineTo(headWidth, headLength - arrowReach);
+  ctx.lineTo(-headWidth, headLength - arrowReach);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
 }
 
 /**
@@ -283,7 +326,8 @@ export function drawMinimap(
   drawFloorMap(ctx, state, floorOf(state.pose), scale, camera, turn);
   ctx.restore();
   if (hasCompass) {
-    drawNorth(ctx, turn, sizePx / 2 - NORTH_INSET_PX);
+    const { x, y } = northMark(turn, sizePx / 2 - NORTH_INSET_PX);
+    drawNorthLetter(ctx, x, y);
   }
   ctx.restore();
 }
@@ -366,23 +410,17 @@ export function drawFullMap(
     if (state.floors.length > 1) {
       ctx.fillStyle = floor === here ? MAP_COLORS.player : LABEL_COLOR;
       ctx.font = `${LABEL_PX}px system-ui, sans-serif`;
-      // In the corner, clear of an N in the middle of the side.
-      ctx.textAlign = 'left';
+      ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
-      ctx.fillText(floorName(floor), 0, maze.height * scale + LABEL_GAP_PX);
+      ctx.fillText(
+        floorName(floor),
+        (maze.width * scale) / 2,
+        maze.height * scale + LABEL_GAP_PX,
+      );
     }
     const centerX = (maze.width * scale) / 2;
     const centerY = (maze.height * scale) / 2;
     ctx.translate(centerX, centerY);
-    if (hasCompass) {
-      const reach = centerY + NORTH_INSET_PX;
-      const { x, y } = northMark(turn, reach);
-      ctx.fillStyle = NORTH_EDGE_COLOR;
-      ctx.beginPath();
-      ctx.arc(x, y, NORTH_DISC_PX, 0, FULL_TURN);
-      ctx.fill();
-      drawNorth(ctx, turn, reach);
-    }
     ctx.rotate(turn);
     ctx.translate(-centerX, -centerY);
     drawFloorMap(
@@ -395,4 +433,7 @@ export function drawFullMap(
     );
     ctx.restore();
   });
+  if (hasCompass) {
+    drawNorthSign(ctx, turn, widthPx);
+  }
 }
