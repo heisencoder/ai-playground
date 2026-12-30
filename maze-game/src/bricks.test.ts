@@ -11,6 +11,7 @@ import {
   POST,
   SECRET_DOOR_COURSES,
   SECRET_DOOR_DEPTH,
+  SECRET_DOOR_EXTRA_DEPTH,
   type Brick,
 } from './bricks';
 import { EPSILON } from './math';
@@ -576,7 +577,13 @@ describe('patternOrigin', () => {
 describe('the panel of a secret door', () => {
   const maze = buildMaze(2, 2, [], { x: 0, y: 1 }, { x: 1, y: 0 });
   const map = buildTileMap(maze);
-  const door: SecretDoor = { x: 0, y: 0, dir: East, found: false };
+  const door: SecretDoor = {
+    x: 0,
+    y: 0,
+    dir: East,
+    fartherBeyond: false,
+    found: false,
+  };
   const { bricks, holes } = layBricks(maze, map, emptyDecor(maze), [door]);
   const sunk = bricks.filter((brick) => brick.sink > 0);
   const middle = (tileStart(2) + tileEnd(2)) / 2;
@@ -613,7 +620,9 @@ describe('the panel of a secret door', () => {
     expect(plugs).toHaveLength(SECRET_DOOR_COURSES);
     for (const plug of plugs) {
       // Behind the faces of the bricks, and between those beside the panel.
-      expect(plug.min[0]).toBeCloseTo(tileStart(2) + CORE_INSET);
+      expect(plug.min[0]).toBeCloseTo(
+        tileStart(2) + CORE_INSET + SECRET_DOOR_EXTRA_DEPTH,
+      );
       expect(plug.max[0]).toBeCloseTo(tileEnd(2) - CORE_INSET);
       for (const brick of bricks.filter(
         (other) =>
@@ -643,15 +652,38 @@ describe('the panel of a secret door', () => {
     });
   });
 
-  it('is set back by about the mortar, and never behind it', () => {
-    for (const brick of sunk) {
-      expect(brick.sink).toBeLessThanOrEqual(SECRET_DOOR_DEPTH);
-      expect(brick.sink).toBeGreaterThan(SECRET_DOOR_DEPTH / 2);
-      // Both faces still stand out of the mortar.
-      expect(brick.min[0] + brick.sink).toBeLessThan(tileStart(2) + CORE_INSET);
-      expect(brick.max[0] - brick.sink).toBeGreaterThan(
-        tileEnd(2) - CORE_INSET,
-      );
+  it('is set back twice as far on the side further from the main path', () => {
+    for (const dir of [East, South] as const) {
+      const across = dir === East ? 0 : 2;
+      for (const fartherBeyond of [false, true]) {
+        const work = layBricks(maze, map, emptyDecor(maze), [
+          { x: 0, y: 0, dir, fartherBeyond, found: false },
+        ]);
+        const taken = work.bricks.filter((brick) => brick.secret === 1);
+        const [plug] = taken.filter((brick) => brick.plug);
+        for (const brick of taken.filter((other) => !other.plug)) {
+          // How far the bricks and the mortar are behind the wall's face.
+          const depths = [
+            brick.min[across] + brick.sink - tileStart(2),
+            tileEnd(2) - brick.max[across] + brick.sink,
+          ];
+          const mortar = [
+            plug.min[across] - tileStart(2),
+            tileEnd(2) - plug.max[across],
+          ];
+          const [far, near] = fartherBeyond ? [1, 0] : [0, 1];
+          expect(depths[near]).toBeGreaterThan(SECRET_DOOR_DEPTH / 2);
+          expect(depths[near]).toBeLessThan(CORE_INSET);
+          expect(depths[far]).toBeGreaterThan(
+            SECRET_DOOR_DEPTH / 2 + SECRET_DOOR_EXTRA_DEPTH,
+          );
+          // Both faces still stand out of the mortar.
+          expect(depths[near]).toBeLessThan(mortar[near]);
+          expect(depths[far]).toBeLessThan(mortar[far]);
+          expect(mortar[near]).toBeCloseTo(CORE_INSET);
+          expect(mortar[far]).toBeCloseTo(CORE_INSET + SECRET_DOOR_EXTRA_DEPTH);
+        }
+      }
     }
   });
 });

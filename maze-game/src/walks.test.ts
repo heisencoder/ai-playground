@@ -22,6 +22,12 @@ describe('Walks', () => {
     expect(walks.nextTo(1).sort()).toEqual([0, 2]);
   });
 
+  it('measures from the nearest of several places', () => {
+    const walks = new Walks([maze]);
+    expect([...walks.fromNearest([0, 2])]).toEqual([0, 1, 0]);
+    expect([...walks.fromNearest([])]).toEqual([-1, -1, -1]);
+  });
+
   it('finds no route where there is none', () => {
     const closed = buildMaze(2, 1, [], { x: 0, y: 0 }, { x: 1, y: 0 });
     expect(new Walks([closed]).route(0, 1)).toEqual([]);

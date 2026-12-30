@@ -81,6 +81,9 @@ Features:
 - Secret doors: walls that can be walked through. Each looks like any
   other wall but for a panel in the middle of it, two or three bricks wide
   and six high, set back by the width of the mortar and a shade darker.
+  On the side that is further from the main path (the shortest way from the
+  start to the exit) it is set back twice as far, so that a door is easier
+  to see from where it helps the most.
   Walking through one opens it for good: the bricks of the panel fade away
   in about a second and leave a hole with toothed sides, which is an
   opening like any other from then on. A floor has at most the square root
