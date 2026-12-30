@@ -1,4 +1,5 @@
 import { burnTorch, step, type Action, type GameState } from './game';
+import { DIRECTIONS } from './maze';
 import {
   DEFAULT_FLOORS,
   MAX_PATH,
@@ -107,6 +108,8 @@ export interface SavedRun {
   readonly log: string;
   readonly elapsedMs: number;
   readonly progress: string;
+  /** See `GameState.mapTurn`: opening the map is not in the log. */
+  readonly mapTurn: number | null;
 }
 
 /** Stores a run in place of the one stored before. */
@@ -122,6 +125,7 @@ export function saveRun(
     log: log.toString(),
     elapsedMs: Math.round(elapsedMs),
     progress: progressOf(state),
+    mapTurn: state.mapTurn,
   };
   try {
     store.setItem(RUN_KEY, JSON.stringify({ version: RUN_VERSION, ...saved }));
@@ -156,17 +160,22 @@ export function loadRun(store: KeyValueStore): SavedRun | null {
     if (typeof value !== 'object' || value === null) {
       return null;
     }
-    const { version, config, log, elapsedMs, progress } = value as Record<
-      string,
-      unknown
-    >;
+    const { version, config, log, elapsedMs, progress, mapTurn } =
+      value as Record<string, unknown>;
     return version === RUN_VERSION &&
       isRunConfig(config) &&
       typeof log === 'string' &&
       LOG_PATTERN.test(log) &&
       isWhole(elapsedMs, 0, Number.MAX_SAFE_INTEGER) &&
       typeof progress === 'string'
-      ? { config, log, elapsedMs, progress }
+      ? {
+          config,
+          log,
+          elapsedMs,
+          progress,
+          // Runs stored by an earlier version of the game have none.
+          mapTurn: isWhole(mapTurn, 0, DIRECTIONS.length - 1) ? mapTurn : null,
+        }
       : null;
   } catch {
     return null;
@@ -209,5 +218,6 @@ export function replayRun(state: GameState, saved: SavedRun): boolean {
     }
   }
   burnUntil(saved.elapsedMs);
+  state.mapTurn = saved.mapTurn;
   return progressOf(state) === saved.progress;
 }

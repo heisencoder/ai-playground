@@ -104,6 +104,16 @@ describe('saveRun and replayRun', () => {
     expectSame(resumed, state);
   });
 
+  it('bring back which way up the full-screen map is', () => {
+    const store = memoryStore();
+    const state = newGame(CONFIG);
+    state.mapTurn = 3;
+    saveRun(store, CONFIG, state, new RunLog(), 0);
+    const resumed = newGame(CONFIG);
+    expect(replayRun(resumed, stored(store))).toBe(true);
+    expect(resumed.mapTurn).toBe(3);
+  });
+
   it('can store a run that was resumed', () => {
     const store = memoryStore();
     const state = newGame(CONFIG);
@@ -180,6 +190,9 @@ describe('loadRun', () => {
     const load = (text: string): SavedRun | null =>
       loadRun({ getItem: () => text, setItem: () => undefined });
     expect(load(JSON.stringify(good))).not.toBeNull();
+    for (const mapTurn of [undefined, 4, 'up']) {
+      expect(load(JSON.stringify({ ...good, mapTurn }))?.mapTurn).toBeNull();
+    }
     expect(load('{')).toBeNull();
     for (const change of [
       { version: 2 },
@@ -202,6 +215,7 @@ describe('isRunFor', () => {
     log: '',
     elapsedMs: 0,
     progress: '',
+    mapTurn: null,
   };
 
   it('takes a plain address and that of the same maze', () => {
