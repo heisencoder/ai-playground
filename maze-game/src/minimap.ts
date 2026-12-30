@@ -12,7 +12,8 @@ import {
   sideIndex,
   type Direction,
 } from './maze';
-import { QUARTER_TURN } from './math';
+import { FULL_TURN, QUARTER_TURN } from './math';
+import { createRng, randomInt } from './rng';
 import { chandelierRooms, roomCells } from './rooms';
 import {
   drawArrow,
@@ -35,15 +36,17 @@ import { worldToCell } from './world';
 
 /** Cells across the small map, whatever the size of the board. */
 const MINIMAP_CELLS = 10.7;
-/** The letter at the north edge of the small map, for a player with a compass. */
+/** The letter at the north edge of a map, for a player with a compass. */
 const NORTH_LETTER = 'N';
 const NORTH_COLOR = '#ff3b3b';
 const NORTH_EDGE_COLOR = '#10131c';
 const NORTH_PX = 16;
 /** Width of the dark edge around the letter. */
 const NORTH_EDGE_PX = 4;
-/** From the middle of the letter to the edge of the map. */
+/** From the middle of the letter to the edge of the small map. */
 const NORTH_INSET_PX = 12;
+/** The disc behind it on the full-screen map, which the readouts show through. */
+const NORTH_DISC_PX = 11;
 const FLOOR_SEEN = 'rgba(255, 255, 255, 0.1)';
 const FLOOR_VISITED = 'rgba(255, 255, 255, 0.22)';
 const TORCH_RADIUS = 0.14;
@@ -236,13 +239,13 @@ export function northMark(
   return { x: x * stretch, y: y * stretch };
 }
 
-/** Draws the N, with the origin at the center of the map. */
+/** Draws the N at `reach` from the origin, the center of the map. */
 function drawNorth(
   ctx: CanvasRenderingContext2D,
   turn: number,
-  sizePx: number,
+  reach: number,
 ): void {
-  const { x, y } = northMark(turn, sizePx / 2 - NORTH_INSET_PX);
+  const { x, y } = northMark(turn, reach);
   ctx.font = `bold ${NORTH_PX}px system-ui, sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -280,17 +283,22 @@ export function drawMinimap(
   drawFloorMap(ctx, state, floorOf(state.pose), scale, camera, turn);
   ctx.restore();
   if (hasCompass) {
-    drawNorth(ctx, turn, sizePx);
+    drawNorth(ctx, turn, sizePx / 2 - NORTH_INSET_PX);
   }
   ctx.restore();
 }
 
 /**
- * How much to shrink a square turned by `turn` so that it stays inside the
- * same square unturned: 1 at every quarter turn, and least halfway between.
+ * Settles which way up the full-screen map is when it is first opened, and
+ * returns its quarter turns. A player with a compass by then has north at
+ * the top. For any other it is up to the seed, so as not to tell them where
+ * north is.
  */
-export function turnedFit(turn: number): number {
-  return 1 / (Math.abs(Math.cos(turn)) + Math.abs(Math.sin(turn)));
+export function settleMapTurn(state: GameState, hasCompass: boolean): number {
+  state.mapTurn ??= hasCompass
+    ? 0
+    : randomInt(createRng(`${state.config.seed}:map`), DIRECTIONS.length);
+  return state.mapTurn;
 }
 
 /** Where each floor goes on a full-screen map of the given size. */
@@ -327,9 +335,9 @@ export function fullMapLayout(
 }
 
 /**
- * Draws every floor, over the whole screen. North is up for a player with a
- * compass. Otherwise it would give north away, so each floor turns about
- * its center to keep the player facing up.
+ * Draws every floor, over the whole screen, each turned about its center by
+ * the quarter turns of the run's map. Only a player with a compass is shown
+ * where north is.
  */
 export function drawFullMap(
   ctx: CanvasRenderingContext2D,
@@ -341,8 +349,7 @@ export function drawFullMap(
 ): void {
   const { maze } = currentFloor(state);
   const here = floorOf(state.pose);
-  const turn = hasCompass ? 0 : headingUpTurn(camera.angle);
-  const fit = turnedFit(turn);
+  const turn = settleMapTurn(state, hasCompass) * QUARTER_TURN;
   const { scale, origins } = fullMapLayout(
     widthPx,
     heightPx,
@@ -359,19 +366,24 @@ export function drawFullMap(
     if (state.floors.length > 1) {
       ctx.fillStyle = floor === here ? MAP_COLORS.player : LABEL_COLOR;
       ctx.font = `${LABEL_PX}px system-ui, sans-serif`;
-      ctx.textAlign = 'center';
+      // In the corner, clear of an N in the middle of the side.
+      ctx.textAlign = 'left';
       ctx.textBaseline = 'top';
-      ctx.fillText(
-        floorName(floor),
-        (maze.width * scale) / 2,
-        maze.height * scale + LABEL_GAP_PX,
-      );
+      ctx.fillText(floorName(floor), 0, maze.height * scale + LABEL_GAP_PX);
     }
     const centerX = (maze.width * scale) / 2;
     const centerY = (maze.height * scale) / 2;
     ctx.translate(centerX, centerY);
+    if (hasCompass) {
+      const reach = centerY + NORTH_INSET_PX;
+      const { x, y } = northMark(turn, reach);
+      ctx.fillStyle = NORTH_EDGE_COLOR;
+      ctx.beginPath();
+      ctx.arc(x, y, NORTH_DISC_PX, 0, FULL_TURN);
+      ctx.fill();
+      drawNorth(ctx, turn, reach);
+    }
     ctx.rotate(turn);
-    ctx.scale(fit, fit);
     ctx.translate(-centerX, -centerY);
     drawFloorMap(
       ctx,

@@ -159,6 +159,11 @@ export interface GameState {
    */
   torch: number;
   readonly torchRates: TorchRates;
+  /**
+   * Quarter turns of the full-screen map, clockwise, which stay the same for
+   * the whole run. Null until the player first opens that map.
+   */
+  mapTurn: number | null;
 }
 
 /** The floor a pose is on. */
@@ -313,6 +318,7 @@ export function createGameFromFloors(
     steps: 0,
     totalRubies,
     explored: 0,
+    mapTurn: null,
     history: [pose],
     torch: TORCH_START,
     torchRates: torchRatesFor(

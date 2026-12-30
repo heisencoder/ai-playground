@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { directionAngle } from './camera';
-import { DIRECTIONS, East, North, South, West, type Direction } from './maze';
-import { fullMapLayout, headingUpTurn, northMark, turnedFit } from './minimap';
+import { createGame, type GameState } from './game';
+import { East, North, South, West, type Direction } from './maze';
+import {
+  fullMapLayout,
+  headingUpTurn,
+  northMark,
+  settleMapTurn,
+} from './minimap';
 
 describe('fullMapLayout', () => {
   const COLUMNS = 10;
@@ -61,14 +67,29 @@ describe('northMark', () => {
   });
 });
 
-describe('turnedFit', () => {
-  it('leaves a map alone at a quarter turn', () => {
-    for (const dir of DIRECTIONS) {
-      expect(turnedFit(headingUpTurn(directionAngle(dir)))).toBeCloseTo(1);
+describe('settleMapTurn', () => {
+  const game = (seed: string): GameState =>
+    createGame({ width: 5, height: 5, seed });
+
+  it('puts north at the top if the compass was found first', () => {
+    for (const seed of ['a', 'b', 'c', 'd']) {
+      expect(settleMapTurn(game(seed), true)).toBe(0);
     }
   });
 
-  it('fits the diagonal of a map in its width halfway through a turn', () => {
-    expect(turnedFit(Math.PI / 4)).toBeCloseTo(Math.SQRT1_2);
+  it('is different from run to run without a compass', () => {
+    const turns = new Set<number>();
+    for (let run = 0; run < 40; run++) {
+      turns.add(settleMapTurn(game(`run${run}`), false));
+    }
+    expect([...turns].sort()).toEqual([0, 1, 2, 3]);
+  });
+
+  it('stays the same once the compass is found', () => {
+    for (let run = 0; run < 10; run++) {
+      const state = game(`run${run}`);
+      const turn = settleMapTurn(state, false);
+      expect(settleMapTurn(state, true)).toBe(turn);
+    }
   });
 });
