@@ -1,6 +1,10 @@
 export const DEFAULT_SIZE = 10;
-export const MIN_SIZE = 2;
+/** A stairway and its two landings need four cells in a row. */
+export const MIN_SIZE = 4;
+export const DEFAULT_FLOORS = 2;
 export const MAX_SIZE = 40;
+/** The longest passage that can be asked for: every cell of the largest board. */
+export const MAX_PATH = MAX_SIZE * MAX_SIZE * DEFAULT_FLOORS;
 
 const MAX_SEED_LENGTH = 32;
 const BEST_KEY_PREFIX = 'maze-game:best:';
@@ -32,28 +36,74 @@ export function parseSeed(raw: string | null | undefined): string | null {
   return seed === '' ? null : seed;
 }
 
+/** Parses a number of floors: 1 or 2, two unless one is asked for. */
+export function parseFloors(raw: string | null | undefined): number {
+  return (raw ?? '').trim() === '1' ? 1 : DEFAULT_FLOORS;
+}
+
+/**
+ * Parses the longest a passage may grow before the maze branches; null
+ * when none is given, which leaves it to the game (see defaultMaxPath).
+ */
+export function parseMaxPath(raw: string | null | undefined): number | null {
+  if (raw === null || raw === undefined || raw.trim() === '') {
+    return null;
+  }
+  const value = Number(raw);
+  if (!Number.isFinite(value)) {
+    return null;
+  }
+  return Math.min(MAX_PATH, Math.max(1, Math.round(value)));
+}
+
 export interface QueryConfig {
   readonly size: number;
   readonly seed: string | null;
+  readonly floors: number;
+  /** Longest passage before the maze branches; null for the default. */
+  readonly maxPath: number | null;
 }
 
-/** Reads `?size=..&seed=..` from a URL query string. */
+/** Reads `?size=..&seed=..&floors=..&path=..` from a URL query string. */
 export function readQuery(search: string): QueryConfig {
   const params = new URLSearchParams(search);
   return {
     size: parseSize(params.get('size')),
     seed: parseSeed(params.get('seed')),
+    floors: parseFloors(params.get('floors')),
+    maxPath: parseMaxPath(params.get('path')),
   };
 }
 
-export function buildQuery(size: number, seed: string): string {
-  return `?${new URLSearchParams({ size: String(size), seed }).toString()}`;
+export function buildQuery(
+  size: number,
+  seed: string,
+  floors = DEFAULT_FLOORS,
+  maxPath: number | null = null,
+): string {
+  const params = new URLSearchParams({ size: String(size), seed });
+  if (floors !== DEFAULT_FLOORS) {
+    params.set('floors', String(floors));
+  }
+  if (maxPath !== null) {
+    params.set('path', String(maxPath));
+  }
+  return `?${params.toString()}`;
+}
+
+/** Best times are kept apart for boards with one floor and with two. */
+function bestKey(size: number, floors: number): string {
+  return `${BEST_KEY_PREFIX}${size}${floors === 1 ? '' : `:${floors}`}`;
 }
 
 /** Best escape time in milliseconds for a board size, if one is recorded. */
-export function loadBest(store: KeyValueStore, size: number): number | null {
+export function loadBest(
+  store: KeyValueStore,
+  size: number,
+  floors = 1,
+): number | null {
   try {
-    const value = Number(store.getItem(`${BEST_KEY_PREFIX}${size}`));
+    const value = Number(store.getItem(bestKey(size, floors)));
     return Number.isFinite(value) && value > 0 ? value : null;
   } catch {
     return null;
@@ -65,13 +115,14 @@ export function saveBest(
   store: KeyValueStore,
   size: number,
   elapsedMs: number,
+  floors = 1,
 ): boolean {
-  const best = loadBest(store, size);
+  const best = loadBest(store, size, floors);
   if (best !== null && best <= elapsedMs) {
     return false;
   }
   try {
-    store.setItem(`${BEST_KEY_PREFIX}${size}`, String(Math.round(elapsedMs)));
+    store.setItem(bestKey(size, floors), String(Math.round(elapsedMs)));
   } catch {
     // Storage may be unavailable (private mode); the result still counts.
   }

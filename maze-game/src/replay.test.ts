@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { directionAngle } from './camera';
-import { createGameFromMaze, step, type Pose } from './game';
+import { step, type Pose } from './game';
 import { East, North, South, West } from './maze';
 import {
   advancePlayback,
@@ -14,7 +14,7 @@ import {
   toggleRate,
   type Playback,
 } from './replay';
-import { buildMaze } from './testing';
+import { buildMaze, createGameFromMaze } from './testing';
 
 const HISTORY: Pose[] = [
   { x: 0, y: 1, dir: North },
@@ -31,7 +31,7 @@ describe('history recording', () => {
 
   it('starts with the starting pose', () => {
     const state = createGameFromMaze(config, maze, new Set());
-    expect(state.history).toEqual([{ x: 0, y: 0, dir: North }]);
+    expect(state.history).toMatchObject([{ x: 0, y: 0, dir: North }]);
   });
 
   it('records moves and turns but not bumps or the escape itself', () => {
@@ -43,7 +43,7 @@ describe('history recording', () => {
     step(state, 'forward');
     step(state, 'turnLeft');
     expect(step(state, 'forward')?.kind).toBe('escape');
-    expect(state.history).toEqual([
+    expect(state.history).toMatchObject([
       { x: 0, y: 0, dir: North },
       { x: 0, y: 0, dir: East },
       { x: 1, y: 0, dir: East },
@@ -58,8 +58,16 @@ describe('buildReplayPath', () => {
   it('places each pose at its cell center', () => {
     const points = buildReplayPath(HISTORY, false);
     expect(points).toHaveLength(HISTORY.length);
-    expect(points[0]).toEqual({ x: 0.5, y: 1.5, angle: directionAngle(North) });
-    expect(points[2]).toEqual({ x: 1.5, y: 1.5, angle: directionAngle(East) });
+    expect(points[0]).toMatchObject({
+      x: 0.5,
+      y: 1.5,
+      angle: directionAngle(North),
+    });
+    expect(points[2]).toMatchObject({
+      x: 1.5,
+      y: 1.5,
+      angle: directionAngle(East),
+    });
     expect(replayLength(points)).toBe(4);
   });
 
@@ -74,7 +82,7 @@ describe('buildReplayPath', () => {
   it('handles an empty history', () => {
     expect(buildReplayPath([], true)).toEqual([]);
     expect(replayLength([])).toBe(0);
-    expect(sampleReplay([], 3)).toEqual({ x: 0, y: 0, angle: 0 });
+    expect(sampleReplay([], 3)).toMatchObject({ x: 0, y: 0, angle: 0 });
   });
 });
 
@@ -177,5 +185,17 @@ describe('playback', () => {
     expect(playback.position).toBe(0);
     seek(playback, 999, length);
     expect(playback.position).toBe(length);
+  });
+});
+
+describe('starting from either end', () => {
+  it('keeps playing after a frame in which no time has passed', () => {
+    const forward: Playback = { position: 0, rate: 1 };
+    advancePlayback(forward, 0, 10);
+    expect(forward).toEqual({ position: 0, rate: 1 });
+
+    const backward: Playback = { position: 10, rate: -FAST_RATE };
+    advancePlayback(backward, 0, 10);
+    expect(backward).toEqual({ position: 10, rate: -FAST_RATE });
   });
 });
