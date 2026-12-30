@@ -169,6 +169,16 @@ button.primary {
 }
 
 /*
+ * Chrome on Android shows how to leave full screen in a notice over the
+ * bottom of the page. On an upright phone the buttons go above it.
+ */
+@media (pointer: coarse) and (orientation: portrait) {
+  #touch {
+    bottom: 120px;
+  }
+}
+
+/*
  * A phone on its side is held in both hands: forward and backward go under
  * the left thumb, turning under the right.
  */
@@ -549,12 +559,13 @@ input {
     font-size: 12px;
   }
 
+  /* All four on one line on a phone 360 pixels wide. */
   .summary .buttons {
-    gap: 8px;
+    gap: 6px;
     margin-top: 10px;
   }
 
   .summary .buttons button {
-    padding: 6px 10px;
+    padding: 6px 8px;
   }
 }

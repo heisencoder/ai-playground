@@ -26,11 +26,13 @@ generated in code.
 Each move or turn is animated over 100 ms. One key press is one action:
 holding a key does not repeat, so release and press again to keep going.
 Presses made during an animation are buffered. On touch devices, on-screen
-buttons replace the keyboard: in a row at the bottom when the screen is
-upright, and when it is on its side, forward and backward at the left and
-the two turns at the right. Starting or resuming a maze there also hides the
-browser's address bar by going to full screen, where the browser allows it
-(Safari on iPhone does not); the ⛶ button turns that off and on.
+buttons replace the keyboard: in a row near the bottom when the screen is
+upright (above the notice Chrome shows there about leaving full screen), and
+when it is on its side, forward and backward at the left and the two turns at
+the right. Starting or resuming a maze there also hides the browser's address
+bar by going to full screen, where the browser allows it (Safari on iPhone
+does not); the ⛶ button turns that off and on, during play and on the "You
+escaped" screen.
 
 While the game loads, a splash screen covers the page. It stays up with a
 message if the game cannot run: when JavaScript is turned off, when the game's
