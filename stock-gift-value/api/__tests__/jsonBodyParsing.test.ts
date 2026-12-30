@@ -4,7 +4,7 @@
  *
  * server.ts calls app.listen() at import time, so the middleware is exercised
  * directly here rather than by booting the real server. These tests pin the
- * body-parser behaviour that the endpoint depends on, so a future bump that
+ * body-parser behavior that the endpoint depends on, so a future bump that
  * changes parsing or error semantics fails loudly.
  */
 
