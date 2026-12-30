@@ -122,7 +122,7 @@ Features:
   - A compass, one for each maze. Your heading is shown once you have it.
   - Keys: a tenth of the board size, rounded (1 on 10×10, 4 on 40×40). A key
     opens one locked door, which is a doorway closed with bars and a square
-    lock in its middle, for good: walk into the door and both fade away in a
+    iron lock welded between the middle two, for good: walk into the door and both fade away in a
     second. Barred windows stay
     shut.
 

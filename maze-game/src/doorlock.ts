@@ -1,36 +1,51 @@
 import type { BufferGeometry } from 'three';
 import {
   Craft,
-  CRAFT_BRASS,
+  CRAFT_BARS,
   CRAFT_ENAMEL,
-  CRAFT_IRON,
   facing,
   movedTo,
   type Corner,
 } from './craft';
+import { DOOR_ARCH } from './doorframe';
+import {
+  BAR_HALF_WIDTH,
+  barSpacing,
+  CROSS_BAR_HALF_WIDTH,
+  CROSS_BAR_HEIGHTS,
+} from './mazegeometry';
 
 /** Locks: the one on a locked door, and the keyhole it shares with chests. */
 
-/** Height of the middle of the lock on a door. */
-export const DOOR_LOCK_HEIGHT = 0.4;
-/** Half the side of the square iron plate of a lock, and of its brass one. */
-const PLATE = 0.095;
-const FACE = 0.068;
-/** How far each stands out from the middle of the wall. */
-const PLATE_FRONT = 0.021;
-const FACE_FRONT = 0.031;
-const RIVET = 0.0085;
+/** The lock fills the gap between the two bars in the middle of a door. */
+const HALF_SIZE = barSpacing(DOOR_ARCH) / 2 - BAR_HALF_WIDTH + 0.001;
+/**
+ * Height of the middle of the lock: it rests on the lower bar across the
+ * door, low enough not to hide a gem in the cell behind.
+ */
+export const DOOR_LOCK_HEIGHT =
+  CROSS_BAR_HEIGHTS[0] + CROSS_BAR_HALF_WIDTH + HALF_SIZE - 0.001;
+/** How far it stands out from the middle of the wall, with its cover. */
+const CASE_FRONT = 0.016;
+const COVER_FRONT = 0.0195;
+const COVER_INSET = 0.009;
+/** The beads of the weld along the bars: how many, how large, how far out. */
+const BEADS = 9;
+const BEAD = 0.0062;
+const BEAD_FRONT = 0.007;
 /** How much larger its keyhole is than that of a chest. */
-const HOLE_SIZE = 3;
+const HOLE_SIZE = 1.7;
 
-/** Adds a keyhole with a ring around it, on a surface that faces +z. */
+/**
+ * Adds a keyhole on a surface that faces +z, with a ring around it of what
+ * the craft uses just then.
+ */
 export function addKeyhole(
   craft: Craft,
   y: number,
   z: number,
   size: number,
 ): void {
-  craft.use(CRAFT_BRASS);
   craft.ring(0.0115 * size, 0.0024 * size, facing([0, y, z], [0, 0, 1]));
   // A round hole with a slot under it.
   craft.use(CRAFT_ENAMEL, [14, 10, 8]);
@@ -61,20 +76,20 @@ export function addKeyhole(
 
 /**
  * The square lock of a door as seen from one side of it, around the origin:
- * a riveted iron plate over the bars, and a brass one with the keyhole.
+ * an iron case welded to the bars to its left and right.
  */
 export function buildDoorLock(): BufferGeometry {
-  const craft = new Craft();
-  craft.use(CRAFT_IRON);
-  craft.block([-PLATE, -PLATE, 0], [PLATE, PLATE, PLATE_FRONT], 0.004);
-  const corner = (PLATE + FACE) / 2;
-  for (const x of [-corner, corner]) {
-    for (const y of [-corner, corner]) {
-      craft.rivet([x, y, PLATE_FRONT], [0, 0, 1], RIVET);
+  const craft = new Craft().use(CRAFT_BARS);
+  const half = HALF_SIZE;
+  craft.block([-half, -half, 0], [half, half, CASE_FRONT], 0.003);
+  const cover = half - COVER_INSET;
+  craft.block([-cover, -cover, 0], [cover, cover, COVER_FRONT], 0.0025);
+  for (const side of [-1, 1]) {
+    for (let bead = 0; bead < BEADS; bead++) {
+      const y = ((bead + 0.5) / BEADS) * 2 * half - half;
+      craft.rivet([side * half, y, BEAD_FRONT], [0, 0, 1], BEAD);
     }
   }
-  craft.use(CRAFT_BRASS);
-  craft.block([-FACE, -FACE, 0], [FACE, FACE, FACE_FRONT], 0.005);
-  addKeyhole(craft, 0.008, FACE_FRONT, HOLE_SIZE);
+  addKeyhole(craft, 0.003, COVER_FRONT, HOLE_SIZE);
   return craft.build();
 }

@@ -25,6 +25,8 @@ export const CRAFT_PARCHMENT = 3;
 export const CRAFT_IVORY = 4;
 /** Smooth and shiny, in the color of the part. */
 export const CRAFT_ENAMEL = 5;
+/** The iron of bars and of the locks welded to them. */
+export const CRAFT_BARS = 6;
 
 const WHITE: Rgb = [255, 255, 255];
 /** No picture on a part: see `paint`. */
@@ -344,6 +346,19 @@ export class Craft {
         );
       }
     }
+  }
+
+  /** Adds a round bar from one point to another, with open ends. */
+  bar(from: Vec3, to: Vec3, radius: number): void {
+    const axis = sub(to, from);
+    this.lathe(
+      [
+        [radius, 0],
+        [radius, Math.hypot(...axis)],
+      ],
+      10,
+      facing(from, axis),
+    );
   }
 
   /** Adds the round head of a rivet on a surface that faces `axis`. */

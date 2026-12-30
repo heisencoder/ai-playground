@@ -321,6 +321,8 @@ export class FloorScene {
   /** Which way the wall-torch light comes from. */
   private readonly torchDirection: IUniform<Texture>;
   private readonly chests: { chest: Chest; group: Group; lid: Mesh }[];
+  /** The material of the bars and of the locks among them. */
+  private readonly barMaterial: ShaderMaterial;
   /** The locks of the locked doors, and the chunks each door is between. */
   private readonly locks: { group: Group; chunks: number[] }[];
   /** What is coming out of a chest. */
@@ -405,6 +407,10 @@ export class FloorScene {
         ),
       ),
     };
+    this.barMaterial = this.crafted(
+      { BARS: '' },
+      { uUnlocked: { value: this.unlocked } },
+    );
     this.chunks = this.buildWalls(grid);
     this.locks = this.buildLocks(grid);
     this.chests = this.buildChests();
@@ -499,12 +505,6 @@ export class FloorScene {
     const stoneMaterial = this.lit(BRICK_VERTEX, WALL_FRAGMENT, wallUniforms, {
       WHOLE: '',
     });
-    const barMaterial = this.lit(
-      SOLID_VERTEX,
-      SOLID_FRAGMENT,
-      { uUnlocked: { value: this.unlocked } },
-      { BARS: '' },
-    );
     const torchMaterial = this.lit(
       SOLID_VERTEX,
       SOLID_FRAGMENT,
@@ -544,7 +544,7 @@ export class FloorScene {
       this.addTo(
         meshes.solids,
         buildBarGeometry(maze, map, decor, region),
-        barMaterial,
+        this.barMaterial,
       );
       this.addTo(
         meshes.solids,
@@ -628,10 +628,6 @@ export class FloorScene {
   /** A lock in the middle of each locked door, on both of its sides. */
   private buildLocks(grid: ChunkGrid): { group: Group; chunks: number[] }[] {
     const { maze, decor } = this.level;
-    const material = this.crafted(
-      { BARS: '' },
-      { uUnlocked: { value: this.unlocked } },
-    );
     const locks: { group: Group; chunks: number[] }[] = [];
     for (let y = 0; y < maze.height; y++) {
       for (let x = 0; x < maze.width; x++) {
@@ -643,9 +639,9 @@ export class FloorScene {
             continue;
           }
           const group = new Group();
-          const back = new Mesh(this.art.doorLock, material);
+          const back = new Mesh(this.art.doorLock, this.barMaterial);
           back.rotation.y = HALF_TURN;
-          group.add(new Mesh(this.art.doorLock, material), back);
+          group.add(new Mesh(this.art.doorLock, this.barMaterial), back);
           group.position.set(
             cellCenter(x) + (DX[dir] * PERIOD) / 2,
             DOOR_LOCK_HEIGHT,

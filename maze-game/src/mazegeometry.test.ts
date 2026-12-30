@@ -21,6 +21,7 @@ import {
   buildCobwebGeometry,
   COBWEB_SHADOW_PLAYER,
   COBWEB_SHADOW_TORCH,
+  barSpacing,
   buildBarGeometry,
   buildFlameGeometry,
   buildPortalGeometry,
@@ -500,6 +501,15 @@ describe('buildBarGeometry', () => {
     expect(geometry.getAttribute('position').count).toBe(0);
   });
 
+  it('leaves a gap in the middle, where the lock of a door goes', () => {
+    for (const style of GRILLE_STYLES) {
+      const { left, right } = openingShape(style);
+      const gaps = (right - left) / barSpacing(style);
+      expect(gaps).toBeCloseTo(Math.round(gaps));
+      expect(Math.round(gaps) % 2).toBe(1);
+    }
+  });
+
   it('stands bars in the middle of the wall, across the open part', () => {
     for (const style of GRILLE_STYLES) {
       const geometry = build(style);
@@ -517,8 +527,10 @@ describe('buildBarGeometry', () => {
       expect(box?.max.z).toBeGreaterThan(z0 + shape.right);
       expect(box?.max.z).toBeLessThan(z0 + shape.right + 0.04);
       expect(box?.min.y).toBeLessThanOrEqual(shape.sill);
-      expect(box?.max.y).toBeGreaterThan(openingTop(style, 0.5));
-      expect(box?.max.y).toBeLessThan(openingTop(style, 0.5) + 0.04);
+      // The tallest bars are the two on either side of the middle.
+      const top = openingTop(style, 0.5 + barSpacing(style) / 2);
+      expect(box?.max.y).toBeGreaterThan(top);
+      expect(box?.max.y).toBeLessThan(top + 0.04);
       // Several upright bars and at least one across.
       const upright = faces(geometry).filter(
         (face) =>

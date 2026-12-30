@@ -23,6 +23,7 @@ import {
   wholeMap,
   type TileRegion,
 } from './chunks';
+import { Craft, CRAFT_BARS } from './craft';
 import { COBWEB_ANCHORS, COBWEB_HUB } from './decals';
 import { cobwebsOf, DECAL_FLIP, DECAL_KIND_MASK, type Decor } from './decor';
 import {
@@ -117,14 +118,28 @@ const IRON_COLOR: Rgb = [74, 63, 54];
 const WAX_COLOR: Rgb = [196, 174, 134];
 
 /** The bars of barred openings: sizes in world units. */
-const BAR_HALF_WIDTH = 0.011;
-const CROSS_BAR_HALF_WIDTH = 0.013;
+export const BAR_HALF_WIDTH = 0.011;
+export const CROSS_BAR_HALF_WIDTH = 0.013;
 const BAR_SPACING = 0.1;
 /** Heights at which bars cross an opening, where it is open there. */
-const CROSS_BAR_HEIGHTS: readonly number[] = [0.22, 0.56];
+export const CROSS_BAR_HEIGHTS: readonly number[] = [0.2, 0.56];
 /** How far a bar runs on into the stone around its opening. */
 const BAR_SEAT = 0.012;
-const BAR_COLOR: Rgb = [58, 56, 62];
+
+/**
+ * How many gaps the upright bars split an opening of a width into. It is
+ * odd, so that there is a gap and not a bar in the middle, where the lock
+ * of a door goes.
+ */
+function barGaps(width: number): number {
+  return 2 * Math.floor(width / BAR_SPACING / 2) + 1;
+}
+
+/** Distance between the middles of the upright bars of an opening. */
+export function barSpacing(style: number): number {
+  const { left, right } = openingShape(style);
+  return (right - left) / barGaps(right - left);
+}
 
 /**
  * How far, as a share of its bevel, a corner of a brick's face is drawn in
@@ -1130,8 +1145,8 @@ export function addBar(
 
 /**
  * The iron bars of every barred opening: upright ones from its bottom to
- * its top, and one or two across it. Attribute: `color`. With `region`,
- * only the bars in those tiles.
+ * its top, and one or two across it, for the CRAFTED shaders. With
+ * `region`, only the bars in those tiles.
  */
 export function buildBarGeometry(
   maze: Maze,
@@ -1139,7 +1154,7 @@ export function buildBarGeometry(
   decor: Decor,
   region: TileRegion = wholeMap(map),
 ): BufferGeometry {
-  const builder = new MeshBuilder();
+  const craft = new Craft().use(CRAFT_BARS);
   for (let tileY = region.y0; tileY < region.y1; tileY++) {
     for (let tileX = region.x0; tileX < region.x1; tileX++) {
       if (map.tiles[tileY * map.width + tileX] !== TILE_GRILLE) {
@@ -1158,15 +1173,13 @@ export function buildBarGeometry(
           : [across, h, start + u * CELL_SIZE];
       const { left, right, sill } = openingShape(style);
       const bottom = Math.max(0, sill - BAR_SEAT);
-      const count = Math.round((right - left) / BAR_SPACING);
+      const count = barGaps(right - left);
       for (let i = 1; i < count; i++) {
         const u = left + ((right - left) * i) / count;
-        addBar(
-          builder,
+        craft.bar(
           at(u, bottom),
           at(u, openingTop(style, u) + BAR_SEAT),
           BAR_HALF_WIDTH,
-          BAR_COLOR,
         );
       }
       for (const height of CROSS_BAR_HEIGHTS) {
@@ -1185,18 +1198,16 @@ export function buildBarGeometry(
           }
         }
         if (to - from > BAR_SPACING) {
-          addBar(
-            builder,
+          craft.bar(
             at(from - BAR_SEAT, height),
             at(to + BAR_SEAT, height),
             CROSS_BAR_HALF_WIDTH,
-            BAR_COLOR,
           );
         }
       }
     }
   }
-  return builder.build();
+  return craft.build();
 }
 
 /**

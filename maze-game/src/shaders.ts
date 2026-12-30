@@ -727,7 +727,7 @@ function nearClip(at: string): string {
 }
 
 /**
- * Torch bodies and the bars of barred openings: surfaces of one flat
+ * Torch bodies and chandeliers: surfaces of one flat
  * color. Define NEAR_CLIP for torches, which have a `pivot` attribute.
  */
 export const SOLID_VERTEX = /* glsl */ `
@@ -773,16 +773,10 @@ const UNLOCKED_GLSL = /* glsl */ `
   }
 `;
 
-/**
- * Define BARS for the bars of doors and windows, which fade away from doors
- * that are unlocked.
- */
 export const SOLID_FRAGMENT = /* glsl */ `
   varying vec3 vColor;
   ${LIGHTING_GLSL}
-  ${UNLOCKED_GLSL}
   void main() {
-    fadeUnlocked();
     vec3 normal = normalize(vNormal);
     vec4 fixedLight = fixedLights(normal);
     vec3 lit = surfaceLight(fixedLight, torchLight(normal));
@@ -813,7 +807,8 @@ export const CRAFTED_VERTEX = /* glsl */ `
 /**
  * Timber like that of the doorways, forged iron, brass, parchment, the dial
  * of a compass and enamel. Define GLOWING for the items, which can be seen
- * without any light, and BARS for the locks of doors, which fade away.
+ * without any light, and BARS for the bars of doors and windows and the
+ * locks of doors, which fade away from doors that are unlocked.
  */
 export const CRAFTED_FRAGMENT = /* glsl */ `
   varying vec3 vColor;
@@ -922,6 +917,16 @@ export const CRAFTED_FRAGMENT = /* glsl */ `
       // Under glass.
       shine = 0.5;
       gloss = 60.0;
+    } else if (material == 6) {
+      // Dull iron, mottled as finely as the bricks are. It goes by the
+      // place in the maze, so that a lock and its bars are of a piece.
+      vec2 spot = vec2(vWorld.x + vWorld.z, vWorld.y + 0.3 * vWorld.z);
+      color *= vec3(0.25, 0.243, 0.262) * (0.72 +
+        0.34 * noise(spot * 36.0) + 0.3 * grain(spot * 260.0));
+      // Its sides fall off into the dark, which shows that it is round.
+      color *= 0.55 + 0.55 * max(dot(normal, toEye), 0.0);
+      shine = 0.16;
+      gloss = 9.0;
     } else {
       shine = 0.8;
       gloss = 36.0;
