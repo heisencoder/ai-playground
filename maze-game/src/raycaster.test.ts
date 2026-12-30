@@ -1,12 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { castRay, createRayHit } from './raycaster';
+import { walkRay } from './raycaster';
 import {
   cellCenter,
-  PERIOD,
   TILE_EXIT,
+  TILE_GRILLE,
   TILE_OPEN,
   TILE_WALL,
-  WALL_THICKNESS,
   type TileMap,
 } from './world';
 
@@ -32,57 +31,64 @@ function room(): TileMap {
   return { width: 5, height: 5, tiles: Uint8Array.from(tiles) };
 }
 
-describe('castRay', () => {
+/** The tiles a ray enters, as [x, y] pairs. */
+function walk(
+  map: TileMap,
+  x: number,
+  y: number,
+  dirX: number,
+  dirY: number,
+): number[][] {
+  const tiles: number[][] = [];
+  walkRay(map, x, y, dirX, dirY, (tile) => {
+    tiles.push([tile % map.width, Math.floor(tile / map.width)]);
+  });
+  return tiles;
+}
+
+describe('walkRay', () => {
   const map = room();
-  const far = 2 * PERIOD;
   const x = cellCenter(0);
   const y = cellCenter(0);
 
-  it('measures the distance to walls on each axis', () => {
-    const hit = createRayHit();
-    castRay(map, x, y, 1, 0, hit);
-    expect(hit.kind).toBe(TILE_WALL);
-    expect(hit.side).toBe(0);
-    expect(hit.distance).toBeCloseTo(far - x);
-    expect(hit.wallPos).toBeCloseTo(y);
-    expect(hit.tileX).toBe(4);
-
-    castRay(map, x, y, -1, 0, hit);
-    expect(hit.distance).toBeCloseTo(x - WALL_THICKNESS);
-    expect(hit.tileX).toBe(0);
-
-    castRay(map, x, y, 0, 1, hit);
-    expect(hit.side).toBe(1);
-    expect(hit.distance).toBeCloseTo(far - y);
-    expect(hit.wallPos).toBeCloseTo(x);
+  it('visits every tile up to and including the wall it ends at', () => {
+    expect(walk(map, x, y, 1, 0)).toEqual([
+      [2, 1],
+      [3, 1],
+      [4, 1],
+    ]);
+    expect(walk(map, x, y, -1, 0)).toEqual([[0, 1]]);
+    expect(walk(map, x, y, 0, 1)).toEqual([
+      [1, 2],
+      [1, 3],
+      [1, 4],
+    ]);
   });
 
-  it('reports the exit tile', () => {
-    const hit = createRayHit();
-    castRay(map, x, y, 0, -1, hit);
-    expect(hit.kind).toBe(TILE_EXIT);
-    expect(hit.distance).toBeCloseTo(y - WALL_THICKNESS);
-    expect([hit.tileX, hit.tileY]).toEqual([1, 0]);
+  it('ends at the exit', () => {
+    expect(walk(map, x, y, 0, -1)).toEqual([[1, 0]]);
   });
 
-  it('scales distance by the direction length', () => {
-    const hit = createRayHit();
-    castRay(map, x, y, 2, 0, hit);
-    expect(hit.distance).toBeCloseTo((far - x) / 2);
+  it('follows a diagonal through the tiles it crosses', () => {
+    const tiles = walk(map, x, y, 1, 1);
+    expect(tiles).toContainEqual([2, 2]);
+    expect(tiles).toContainEqual([3, 3]);
+    const [lastX, lastY] = tiles[tiles.length - 1];
+    expect(map.tiles[lastY * map.width + lastX]).toBe(TILE_WALL);
   });
 
-  it('handles diagonal rays', () => {
-    const hit = createRayHit();
-    castRay(map, x, y, 1, 1, hit);
-    expect(hit.kind).toBe(TILE_WALL);
-    expect(hit.distance).toBeCloseTo(far - x);
+  it('passes a barred opening', () => {
+    const barred = room();
+    barred.tiles[1 * barred.width + 2] = TILE_GRILLE;
+    expect(walk(barred, x, y, 1, 0)).toHaveLength(3);
   });
 
-  it('reports a miss when the ray leaves the map', () => {
+  it('ends at the edge of the map when nothing stops it', () => {
     const open: TileMap = { width: 3, height: 3, tiles: new Uint8Array(9) };
-    const hit = createRayHit();
-    castRay(open, cellCenter(0), cellCenter(0), 1, 0.3, hit);
-    expect(hit.kind).toBe(TILE_OPEN);
-    expect(hit.distance).toBe(Infinity);
+    expect(walk(open, cellCenter(0), cellCenter(0), 1, 0)).toEqual([[2, 1]]);
+  });
+
+  it('goes nowhere without a direction', () => {
+    expect(walk(map, x, y, 0, 0)).toEqual([]);
   });
 });
