@@ -126,9 +126,10 @@ class App {
   private readonly pathInput = byId('path-input', HTMLInputElement);
   private readonly resumeButton = byId('btn-resume', HTMLButtonElement);
   private readonly soundButton = byId('btn-sound', HTMLButtonElement);
-  private readonly fullscreen = new Fullscreen(
+  private readonly fullscreen = new Fullscreen([
     byId('btn-fullscreen', HTMLButtonElement),
-  );
+    byId('btn-win-fullscreen', HTMLButtonElement),
+  ]);
   private readonly hud = new Hud();
   private readonly info = byId('info', HTMLDivElement);
 

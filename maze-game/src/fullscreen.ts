@@ -7,25 +7,33 @@ export class Fullscreen {
   /** Off once the player has left full screen with the button. */
   private wanted = true;
 
-  constructor(private readonly button: HTMLButtonElement) {
-    // Safari on iPhone has no full screen for pages: no button there.
-    button.hidden = !(
-      document.fullscreenEnabled && matchMedia('(pointer: coarse)').matches
-    );
-    button.addEventListener('click', () => {
-      this.wanted = document.fullscreenElement === null;
-      if (this.wanted) {
-        this.enter();
-      } else {
-        void document.exitFullscreen();
-      }
-    });
+  /** Safari on iPhone has no full screen for pages: no buttons there. */
+  private readonly available =
+    document.fullscreenEnabled && matchMedia('(pointer: coarse)').matches;
+
+  /** Every one of the buttons turns full screen off and on. */
+  constructor(buttons: readonly HTMLButtonElement[]) {
+    for (const button of buttons) {
+      button.hidden = !this.available;
+      button.addEventListener('click', () => {
+        this.toggle();
+      });
+    }
+  }
+
+  private toggle(): void {
+    this.wanted = document.fullscreenElement === null;
+    if (this.wanted) {
+      this.enter();
+    } else {
+      void document.exitFullscreen();
+    }
   }
 
   /** Call this from a tap. Does nothing on a computer. */
   enter(): void {
     if (
-      this.button.hidden ||
+      !this.available ||
       !this.wanted ||
       document.fullscreenElement !== null
     ) {
