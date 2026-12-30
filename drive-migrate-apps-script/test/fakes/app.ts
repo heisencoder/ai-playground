@@ -8,7 +8,7 @@
  *               that contains nothing but the fake services, exactly as the
  *               Apps Script runtime would load the pasted file.
  *
- * The same behavioural tests run against both.
+ * The same behavioral tests run against both.
  */
 
 import { readFileSync } from 'node:fs'

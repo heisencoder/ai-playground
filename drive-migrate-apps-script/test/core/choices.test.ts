@@ -135,7 +135,7 @@ describe('the Override column', () => {
     expect(harness.store.at(path).result).toContain(message)
   })
 
-  it('is honoured when changed after a row was skipped', () => {
+  it('is honored when changed after a row was skipped', () => {
     const scenario = buildScenario()
     const harness = harnessFor(scenario)
     harness.run('SCAN')

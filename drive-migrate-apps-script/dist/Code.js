@@ -2678,7 +2678,7 @@ var DriveMigrate = (() => {
       return;
     }
     const rescan = sheets.readItems().length === 0 || confirm(
-      "Scanning again rebuilds the Items sheet from what is in Drive now. Your Override values are kept. Progress is not lost: files already moved are no longer in the source, and copies and folders already made are recognised when you migrate. Scan again?"
+      "Scanning again rebuilds the Items sheet from what is in Drive now. Your Override values are kept. Progress is not lost: files already moved are no longer in the source, and copies and folders already made are recognized when you migrate. Scan again?"
     );
     if (rescan) {
       run("SCAN", "FRESH");
@@ -2700,7 +2700,7 @@ var DriveMigrate = (() => {
     const scope = filter === "" ? "" : ` under "${filter}"`;
     const question = `This will change Google Drive${scope}: up to ${count("MOVE")} file(s) moved, ${count("COPY")} copied, ${count("SHORTCUT")} shortcut(s) and ${count("CREATE_FOLDER")} folder(s) created. Nothing is deleted.
 
-Moved files leave the source folder for the shared drive, and the shared drive's organisation becomes their owner. Continue?`;
+Moved files leave the source folder for the shared drive, and the shared drive's organization becomes their owner. Continue?`;
     if (okToStart("EXECUTE", sheets) && confirm(question)) {
       run("EXECUTE", "FRESH");
     }

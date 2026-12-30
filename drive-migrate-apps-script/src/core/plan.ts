@@ -116,7 +116,7 @@ export function classify(item: Classifiable, config: Config): Decision {
   return fallbackForOthersFile(item, config.othersFiles)
 }
 
-/** Explains why an Override cell cannot be honoured, or '' when it can. */
+/** Explains why an Override cell cannot be honored, or '' when it can. */
 export function overrideProblem(item: Item): string {
   if (item.override === '') {
     return ''

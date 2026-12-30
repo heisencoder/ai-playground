@@ -40,7 +40,7 @@ file. The ways to keep history on someone else's file are:
 - ask the owner to transfer ownership to you (or to move the file in themselves)
   before you run the migration, then scan again; or
 - if you, the owner and the shared drive are all in the same Workspace
-  organisation and its admin allows editors to move files into shared drives, set
+  organization and its admin allows editors to move files into shared drives, set
   **Try to move files I don't own** to `Yes`.
 
 **Comments on copies.** The copy is made with Drive's `copyComments` option,
@@ -62,12 +62,12 @@ link back to the original.
 1. A manager of the shared drive adds you as **Content manager** or **Manager**.
 2. If you are signing in with a personal Gmail account, the shared drive's
    Workspace admin must allow external members, and must allow them to move
-   content in. Google's help says moves from outside the organisation may be
+   content in. Google's help says moves from outside the organization may be
    refused altogether. **Test this by hand first:** drag one file you own into
    the shared drive. If that is refused, no tool can move your files, and every
    file would have to be a copy (set **If moving my own file is refused** to
    `COPY`, or leave it on `FAIL` to see the refusals first).
-3. Moved and copied files count against the destination organisation's storage.
+3. Moved and copied files count against the destination organization's storage.
 
 ## Install
 
@@ -83,7 +83,7 @@ or credentials file.
    needs.
 4. Save, then reload the spreadsheet. A **Drive migration** menu appears.
 5. Choose **Drive migration → 1. Set up sheets**. The first time, Google asks you
-   to authorise the script. Because it is your own unpublished script you will
+   to authorize the script. Because it is your own unpublished script you will
    see "Google hasn't verified this app": choose **Advanced → Go to (project
    name)**.
 
@@ -137,7 +137,7 @@ Things to know while working with the sheet:
   sheet from what is in Drive now. Your Override values are kept, matched by
   file. Progress is rediscovered rather than remembered: moved files are no
   longer in the source, and copies, folders and shortcuts already made are
-  recognised and not made again.
+  recognized and not made again.
 - **Leave the _Items_ rows alone while a job is running.** Sorting or filtering
   is tolerated (rows are found again by ID before anything is written), but a
   deleted row stops the run with a message.
@@ -313,7 +313,7 @@ credentials). The tests therefore bring their own emulation, at two seams:
   throw, unformatted cells turn `007` into `7` and `=A1` into a formula, and
   writes are lost if the execution dies before a flush.
 
-Every behavioural test at the Apps Script level runs twice: once against the
+Every behavioral test at the Apps Script level runs twice: once against the
 TypeScript sources (for coverage), and once against the generated `dist/Code.js`
 loaded into a bare global scope containing only the fake services, the way the
 Apps Script runtime loads it.

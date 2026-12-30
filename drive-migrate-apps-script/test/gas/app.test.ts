@@ -162,7 +162,7 @@ describe.each<AppKind>(['sources', 'bundle'])(
         )
       })
 
-      it('does nothing if the confirmation is cancelled', () => {
+      it('does nothing if the confirmation is canceled', () => {
         const { app, scenario } = ready(kind)
         app.call('scanAndPlan')
         app.world.ui.nextAnswer = 'CANCEL'
@@ -194,7 +194,7 @@ describe.each<AppKind>(['sources', 'bundle'])(
     })
 
     describe('what a person can do to the sheet', () => {
-      it('honours an Override, however it is capitalised, and never overwrites it', () => {
+      it('honors an Override, however it is capitalized, and never overwrites it', () => {
         const { app, scenario } = ready(kind)
         app.call('scanAndPlan')
         typeItemCell(app, 'Team Files/Roadmap', 'Override', 'skip')

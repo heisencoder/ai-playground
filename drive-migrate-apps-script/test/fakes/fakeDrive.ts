@@ -1,6 +1,6 @@
 /**
  * An in-memory emulation of the Google Drive REST API v3, just deep enough to
- * be honest about the behaviour this tool depends on:
+ * be honest about the behavior this tool depends on:
  *
  *   - a move keeps the file's ID, revisions and comments; a copy gets a new ID,
  *     one revision, and only (optionally) the open comments of Docs files

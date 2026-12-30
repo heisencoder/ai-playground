@@ -3,7 +3,7 @@
  * SpreadsheetApp (sheets, ranges, the UI), UrlFetchApp, ScriptApp (OAuth token
  * and time-driven triggers), PropertiesService, LockService and Utilities.
  *
- * They emulate the behaviours that have bitten real scripts:
+ * They emulate the behaviors that have bitten real scripts:
  *
  *   - `getRange` outside the grid throws, as do `setValues` with the wrong shape
  *   - cells that are not formatted as plain text turn "007" into 7 and treat
@@ -587,8 +587,8 @@ export class GasWorld {
       throw new Error(`DNS error: ${url}`)
     }
     const method = (params.method ?? 'get').toUpperCase() as HttpMethod
-    const authorised = params.headers?.Authorization === `Bearer ${FAKE_TOKEN}`
-    const response = authorised
+    const authorized = params.headers?.Authorization === `Bearer ${FAKE_TOKEN}`
+    const response = authorized
       ? this.drive.handle({
           method,
           url,

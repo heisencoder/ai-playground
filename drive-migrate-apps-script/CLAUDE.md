@@ -50,7 +50,7 @@ change under `src/` or to `appsscript.json`.
 Tests are offline. `test/fakes/fakeDrive.ts` emulates the Drive REST API and
 `test/fakes/fakeGas.ts` the Apps Script services; `test/fakes/app.ts` runs the
 same scenarios against the sources and against the built `dist/Code.js`. When
-the tool starts depending on a new Drive or Sheets behaviour, teach the fake that
-behaviour (including how it fails) rather than stubbing around it.
+the tool starts depending on a new Drive or Sheets behavior, teach the fake that
+behavior (including how it fails) rather than stubbing around it.
 
 Nothing user-specific (emails, drive names, IDs) belongs in code or docs.

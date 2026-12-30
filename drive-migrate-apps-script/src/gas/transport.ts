@@ -7,7 +7,7 @@ const METHODS = { GET: 'get', POST: 'post', PATCH: 'patch' } as const
 const TIMEOUT_SECONDS = 120
 
 /**
- * Sends Drive API requests with `UrlFetchApp`, authorised as the person running
+ * Sends Drive API requests with `UrlFetchApp`, authorized as the person running
  * the script. `muteHttpExceptions` makes error responses come back as values,
  * so the client can read the status code and decide whether to retry. A request
  * that gets no response at all (DNS failure, timeout) still throws; that is
