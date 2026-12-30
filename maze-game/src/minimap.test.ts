@@ -73,7 +73,7 @@ describe('drawFloorMap', () => {
         [],
         emptyDecor(maze),
         [],
-        [{ x: 0, y: 0, dir: East, found: false }],
+        [{ x: 0, y: 0, dir: East, fartherBeyond: true, found: false }],
         new Set(),
         [{ ...chest }],
       ),
