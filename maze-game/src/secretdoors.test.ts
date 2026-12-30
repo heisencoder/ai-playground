@@ -13,6 +13,7 @@ import {
   sideIndex,
   South,
   West,
+  type Cell,
   type Maze,
 } from './maze';
 import { maxSecretDoors, secretDoorAt, type SecretDoor } from './secretdoors';
@@ -47,8 +48,8 @@ describe('maxSecretDoors', () => {
 
 describe('secretDoorAt', () => {
   const doors: SecretDoor[] = [
-    { x: 1, y: 1, dir: East, found: false },
-    { x: 3, y: 0, dir: South, found: false },
+    { x: 1, y: 1, dir: East, fartherBeyond: false, found: false },
+    { x: 3, y: 0, dir: South, fartherBeyond: false, found: false },
   ];
 
   it('finds a door from either side of its wall', () => {
@@ -133,6 +134,37 @@ describe('placeSecretDoors', () => {
         shortestPathLength(opened(maze, secrets), maze.start, maze.exit),
       ).toBe(shortestPathLength(maze, maze.start, maze.exit));
     }
+  });
+
+  it('notes which side of each door is further from the main path', () => {
+    const sides = new Set<boolean>();
+    for (const state of games(1)) {
+      const [{ maze, secrets }] = state.floors;
+      const stepsBetween = (from: Cell, to: Cell): number =>
+        shortestPathLength(maze, from, to);
+      const wayOut = stepsBetween(maze.start, maze.exit);
+      const mainPath = Array.from({ length: SIZE * SIZE }, (_, index) => ({
+        x: index % SIZE,
+        y: Math.floor(index / SIZE),
+      })).filter(
+        (cell) =>
+          stepsBetween(maze.start, cell) + stepsBetween(cell, maze.exit) ===
+          wayOut,
+      );
+      const offPath = (cell: Cell): number =>
+        Math.min(...mainPath.map((place) => stepsBetween(cell, place)));
+      for (const { x, y, dir, fartherBeyond } of secrets) {
+        const here = offPath({ x, y });
+        const beyond = offPath({ x: x + DX[dir], y: y + DY[dir] });
+        // A main path that goes through a room can go either way around
+        // it, which changes a distance by a step or two.
+        if (Math.abs(beyond - here) > 2) {
+          expect(fartherBeyond).toBe(beyond > here);
+          sides.add(fartherBeyond);
+        }
+      }
+    }
+    expect(sides.size).toBe(2);
   });
 
   it('saves a long walk with every door', () => {

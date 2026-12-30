@@ -97,7 +97,11 @@ describe('drawSecretDoor', () => {
         letters.push(text);
       },
     });
-    drawSecretDoor(ctx, { x: 1, y: 2, dir: East, found: true }, scale);
+    drawSecretDoor(
+      ctx,
+      { x: 1, y: 2, dir: East, fartherBeyond: false, found: true },
+      scale,
+    );
     return { letters, lines };
   }
 
