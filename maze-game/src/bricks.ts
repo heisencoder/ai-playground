@@ -116,6 +116,11 @@ export const SECRET_DOOR_COURSES = 6;
 const SECRET_DOOR_HALF_WIDTH = 2;
 /** How far the bricks of the panel are set back: the width of the mortar. */
 export const SECRET_DOOR_DEPTH = MORTAR_WIDTH;
+/**
+ * How much farther the panel, and the mortar behind it, is set back on the
+ * side of the door that is further from the main path.
+ */
+export const SECRET_DOOR_EXTRA_DEPTH = MORTAR_WIDTH;
 /** The mortar behind the panel stops this far short of the bricks beside it. */
 const PLUG_GAP = 0.0005;
 /** A sunken brick still stands this far out of the mortar around it. */
@@ -173,8 +178,9 @@ export interface Brick {
   /** What it is made of: one of the MATERIAL values. */
   readonly material: number;
   /**
-   * How far each face of the brick is set back in its wall, for a brick
-   * of the panel of a secret door. 0 for any other brick.
+   * How far each face of the brick is set back from its `min` and `max`,
+   * for a brick of the panel of a secret door. 0 for any other brick. The
+   * extra depth on one side of the door is in `min` or `max` already.
    */
   readonly sink: number;
   /**
@@ -677,6 +683,14 @@ export function layBricks(
       const decalPlus = bare ? 0 : faceDecal(maze, decor, tileX, tileY, plus);
       const decalMinus = bare ? 0 : faceDecal(maze, decor, tileX, tileY, minus);
       const units = Math.round(CELL_SIZE / WALL_THICKNESS);
+      // How much farther a secret door is set back on each of its sides:
+      // the one toward lesser coordinates, and the one toward greater.
+      const doorNumber = secretTiles.get(key);
+      const secretDoor =
+        doorNumber === undefined ? null : secrets[doorNumber - 1];
+      const extraNear =
+        secretDoor && !secretDoor.fartherBeyond ? SECRET_DOOR_EXTRA_DEPTH : 0;
+      const extraFar = secretDoor?.fartherBeyond ? SECRET_DOOR_EXTRA_DEPTH : 0;
       /** Adds a brick or a stone of this wall. */
       const place = (
         from: readonly [number, number],
@@ -690,8 +704,9 @@ export function layBricks(
         const inset = (WALL_THICKNESS * (1 - depth)) / 2;
         const near = setBack(seed, 1, SALT.nearFace);
         const far = setBack(seed, 1, SALT.farFace);
-        const a0 = tileStart(acrossTile) + inset + near;
-        const a1 = tileEnd(acrossTile) - inset - far;
+        const a0 =
+          tileStart(acrossTile) + inset + near + (secret ? extraNear : 0);
+        const a1 = tileEnd(acrossTile) - inset - far - (secret ? extraFar : 0);
         // Not so far that the mortar would close over a face.
         const sink = !secret
           ? 0
@@ -849,8 +864,8 @@ export function layBricks(
               : row.top + MORTAR_WIDTH;
           const along = [row.from + PLUG_GAP, row.to - PLUG_GAP];
           const across = [
-            tileStart(acrossTile) + CORE_INSET,
-            tileEnd(acrossTile) - CORE_INSET,
+            tileStart(acrossTile) + CORE_INSET + extraNear,
+            tileEnd(acrossTile) - CORE_INSET - extraFar,
           ];
           bricks.push({
             min: alongX

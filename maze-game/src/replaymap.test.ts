@@ -82,8 +82,8 @@ describe('the map of a finished run', () => {
     const floor: ReplayFloor = {
       ...halfSeen(),
       secrets: [
-        { x: 0, y: 0, dir: East, found: false },
-        { x: 2, y: 0, dir: East, found: false },
+        { x: 0, y: 0, dir: East, fartherBeyond: false, found: false },
+        { x: 2, y: 0, dir: East, fartherBeyond: false, found: false },
       ],
     };
     drawReplayBackdrop(ctx, [floor], [], SIZE_PX, SIZE_PX, []);
