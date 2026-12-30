@@ -121,8 +121,9 @@ Features:
     doors.
   - A compass, one for each maze. Your heading is shown once you have it.
   - Keys: a tenth of the board size, rounded (1 on 10×10, 4 on 40×40). A key
-    opens one locked door, which is a doorway closed with bars, for good: walk
-    into the door and its bars fade away in a second. Barred windows stay
+    opens one locked door, which is a doorway closed with bars and a square
+    lock in its middle, for good: walk into the door and both fade away in a
+    second. Barred windows stay
     shut.
 
   The compass and the keys go where the walk to the main path or to the
@@ -294,6 +295,7 @@ Individual scripts: `format`, `format:check`, `lint`, `typecheck`, `test`,
 | `src/lockeddoors.ts`  | Locked doors: which barred doorways stay, and keys    |
 | `src/chests.ts`       | Treasure chests: where, with what, and how they open  |
 | `src/chestmeshes.ts`  | Meshes for the chests                                 |
+| `src/doorlock.ts`     | The mesh of the lock on a locked door, and keyholes   |
 | `src/itemmeshes.ts`   | Meshes for the map, the compass and the key           |
 | `src/itemart.ts`      | The drawing on the map and the dial of the compass    |
 | `src/craft.ts`        | Builds chests and items from blocks, turned parts     |

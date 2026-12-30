@@ -7,6 +7,7 @@ import {
   CHEST_WIDTH,
 } from './chestmeshes';
 import { Craft, CRAFT_BRASS, movedTo } from './craft';
+import { buildDoorLock } from './doorlock';
 import { createItemArt, ITEM_ART_SIZE } from './itemart';
 import { buildItems } from './itemmeshes';
 import { cross, dot, sub, type Vec3 } from './meshbuilder';
@@ -31,6 +32,7 @@ function trianglesOf(
 
 const { map, compass, key } = buildItems();
 const MESHES = {
+  lock: buildDoorLock(),
   body: buildChestBody(),
   lid: buildChestLid(),
   map,

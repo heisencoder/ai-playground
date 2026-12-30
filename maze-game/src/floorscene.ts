@@ -7,8 +7,9 @@ import {
 import { createItemArt, ITEM_ART_SIZE } from './itemart';
 import { buildItems } from './itemmeshes';
 import { itemRise, lidOpening, type Chest } from './chests';
-import { UNLOCK_SECONDS, type UnlockedDoor } from './lockeddoors';
-import { FULL_TURN } from './math';
+import { buildDoorLock, DOOR_LOCK_HEIGHT } from './doorlock';
+import { isLockedDoor, UNLOCK_SECONDS, type UnlockedDoor } from './lockeddoors';
+import { FULL_TURN, HALF_TURN } from './math';
 import { SECRET_DOOR_SECONDS } from './secretdoors';
 import {
   DoubleSide,
@@ -71,7 +72,7 @@ import {
   writeLightChannel,
   type LightImage,
 } from './lighttexture';
-import { DX, DY, isPlaced, isShaft } from './maze';
+import { DX, DY, East, inBounds, isPlaced, isShaft, South } from './maze';
 import {
   buildBarGeometry,
   buildBrickGeometries,
@@ -188,6 +189,7 @@ export class SharedArt {
   readonly chestBody = buildChestBody();
   readonly chestLid = buildChestLid();
   readonly items = buildItems();
+  readonly doorLock = buildDoorLock();
   /** Seconds since the view started. */
   readonly time = { value: 0 };
   /** Where the flickering has moved the player's torch and the flames. */
@@ -319,6 +321,8 @@ export class FloorScene {
   /** Which way the wall-torch light comes from. */
   private readonly torchDirection: IUniform<Texture>;
   private readonly chests: { chest: Chest; group: Group; lid: Mesh }[];
+  /** The locks of the locked doors, and the chunks each door is between. */
+  private readonly locks: { group: Group; chunks: number[] }[];
   /** What is coming out of a chest. */
   private readonly item: Mesh;
   private readonly gemMaterials: Record<GemKind, ShaderMaterial>;
@@ -402,6 +406,7 @@ export class FloorScene {
       ),
     };
     this.chunks = this.buildWalls(grid);
+    this.locks = this.buildLocks(grid);
     this.chests = this.buildChests();
     this.item = new Mesh(art.items.map, this.crafted({ GLOWING: '' }));
     this.item.visible = false;
@@ -431,14 +436,18 @@ export class FloorScene {
     );
   }
 
-  /** The material of the chests and of the items in them. */
-  private crafted(defines: Record<string, string> = {}): ShaderMaterial {
+  /** The material of the chests, the items in them and the locks. */
+  private crafted(
+    defines: Record<string, string> = {},
+    uniforms: Record<string, IUniform> = {},
+  ): ShaderMaterial {
     return this.lit(
       CRAFTED_VERTEX,
       CRAFTED_FRAGMENT,
       {
         uItemArt: { value: this.art.itemArt },
         uTorchDirection: this.torchDirection,
+        ...uniforms,
       },
       defines,
     );
@@ -616,6 +625,47 @@ export class FloorScene {
     );
   }
 
+  /** A lock in the middle of each locked door, on both of its sides. */
+  private buildLocks(grid: ChunkGrid): { group: Group; chunks: number[] }[] {
+    const { maze, decor } = this.level;
+    const material = this.crafted(
+      { BARS: '' },
+      { uUnlocked: { value: this.unlocked } },
+    );
+    const locks: { group: Group; chunks: number[] }[] = [];
+    for (let y = 0; y < maze.height; y++) {
+      for (let x = 0; x < maze.width; x++) {
+        for (const dir of [East, South] as const) {
+          if (
+            !inBounds(maze, x + DX[dir], y + DY[dir]) ||
+            !isLockedDoor(maze, decor, x, y, dir)
+          ) {
+            continue;
+          }
+          const group = new Group();
+          const back = new Mesh(this.art.doorLock, material);
+          back.rotation.y = HALF_TURN;
+          group.add(new Mesh(this.art.doorLock, material), back);
+          group.position.set(
+            cellCenter(x) + (DX[dir] * PERIOD) / 2,
+            DOOR_LOCK_HEIGHT,
+            cellCenter(y) + (DY[dir] * PERIOD) / 2,
+          );
+          group.rotation.y = Math.atan2(DX[dir], DY[dir]);
+          this.scene.add(group);
+          locks.push({
+            group,
+            chunks: [
+              chunkOfCell(grid, x, y),
+              chunkOfCell(grid, x + DX[dir], y + DY[dir]),
+            ],
+          });
+        }
+      }
+    }
+    return locks;
+  }
+
   /** The chests, each against the wall that faces the way in. */
   private buildChests(): { chest: Chest; group: Group; lid: Mesh }[] {
     const { art } = this;
@@ -708,6 +758,9 @@ export class FloorScene {
         mesh.visible = shown;
       }
     });
+    for (const { group, chunks } of this.locks) {
+      group.visible = chunks.some((chunk) => this.seen[chunk] !== 0);
+    }
   }
 
   /**

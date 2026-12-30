@@ -2,13 +2,12 @@ import type { BufferGeometry } from 'three';
 import {
   Craft,
   CRAFT_BRASS,
-  CRAFT_ENAMEL,
   CRAFT_IRON,
   CRAFT_TIMBER,
   facing,
-  movedTo,
   type Corner,
 } from './craft';
+import { addKeyhole } from './doorlock';
 import { HALF_TURN } from './math';
 import { normalize, type Vec3 } from './meshbuilder';
 
@@ -199,37 +198,12 @@ function addLock(craft: Craft, z: number): void {
     1,
   );
   const holeY = top - LOCK_HEIGHT * 0.6;
-  craft.ring(0.0115, 0.0024, facing([0, holeY, face], [0, 0, 1]));
   for (const side of [-1, 1]) {
     for (const y of [top - LOCK_HEIGHT * 0.87, top - LOCK_HEIGHT * 0.2]) {
       craft.rivet([side * LOCK_WIDTH * 0.36, y, face], [0, 0, 1], 0.0042);
     }
   }
-  // The keyhole: a round hole with a slot under it.
-  craft.use(CRAFT_ENAMEL, [14, 10, 8]);
-  const front = face + 0.0008;
-  craft.lathe(
-    [
-      [0.0052, 0],
-      [0, 0],
-    ],
-    14,
-    movedTo(0, holeY, front),
-  );
-  const hole = (x: number, y: number): Corner => ({
-    at: [x, y, front],
-    normal: [0, 0, 1],
-    grain: [x, y],
-  });
-  craft.polygon(
-    [
-      hole(-0.0022, holeY),
-      hole(0.0022, holeY),
-      hole(0.0034, holeY - 0.0095),
-      hole(-0.0034, holeY - 0.0095),
-    ],
-    [0, 0, 1],
-  );
+  addKeyhole(craft, holeY, face, 1);
 }
 
 /** A point on the curve of the lid from the back (0) to the front (1). */

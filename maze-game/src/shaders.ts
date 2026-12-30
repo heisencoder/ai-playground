@@ -752,17 +752,15 @@ export const UNLOCKED_SLOTS = keyCount(MAX_SIZE);
 const DOOR_BARS_REACH = 0.45;
 
 /**
- * Define BARS for the bars of doors and windows, which fade away from doors
- * that are unlocked.
+ * Fading what closes a door away as it is unlocked. Define BARS for it.
+ * Needs LIGHTING_GLSL.
  */
-export const SOLID_FRAGMENT = /* glsl */ `
-  varying vec3 vColor;
+const UNLOCKED_GLSL = /* glsl */ `
   #ifdef BARS
     /** Where the middle of each unlocked door is, and how far open it is. */
     uniform vec3 uUnlocked[${UNLOCKED_SLOTS}];
   #endif
-  ${LIGHTING_GLSL}
-  void main() {
+  void fadeUnlocked() {
     #ifdef BARS
       for (int slot = 0; slot < ${UNLOCKED_SLOTS}; slot++) {
         vec3 door = uUnlocked[slot];
@@ -772,6 +770,19 @@ export const SOLID_FRAGMENT = /* glsl */ `
         }
       }
     #endif
+  }
+`;
+
+/**
+ * Define BARS for the bars of doors and windows, which fade away from doors
+ * that are unlocked.
+ */
+export const SOLID_FRAGMENT = /* glsl */ `
+  varying vec3 vColor;
+  ${LIGHTING_GLSL}
+  ${UNLOCKED_GLSL}
+  void main() {
+    fadeUnlocked();
     vec3 normal = normalize(vNormal);
     vec4 fixedLight = fixedLights(normal);
     vec3 lit = surfaceLight(fixedLight, torchLight(normal));
@@ -802,7 +813,7 @@ export const CRAFTED_VERTEX = /* glsl */ `
 /**
  * Timber like that of the doorways, forged iron, brass, parchment, the dial
  * of a compass and enamel. Define GLOWING for the items, which can be seen
- * without any light.
+ * without any light, and BARS for the locks of doors, which fade away.
  */
 export const CRAFTED_FRAGMENT = /* glsl */ `
   varying vec3 vColor;
@@ -813,6 +824,7 @@ export const CRAFTED_FRAGMENT = /* glsl */ `
   /** Dark and red ink of each picture: see itemart.ts. */
   uniform sampler2DArray uItemArt;
   ${LIGHTING_GLSL}
+  ${UNLOCKED_GLSL}
   ${WALL_TORCH_GLSL}
   ${NOISE_GLSL}
   ${TIMBER_GLSL}
@@ -837,6 +849,7 @@ export const CRAFTED_FRAGMENT = /* glsl */ `
   }
 
   void main() {
+    fadeUnlocked();
     vec3 normal = normalize(vNormal);
     vec3 toEye = normalize(uEye - vWorld);
     int material = int(vGrain.w + 0.5);
