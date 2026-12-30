@@ -119,14 +119,16 @@ Features:
     longest walk from the main path. It adds everything on that floor that
     you have not seen to your maps, in darker colors, but for the secret
     doors.
-  - A compass, one for each maze. Once you have it, your heading is shown
-    and the maps mark north.
+  - A compass, one for each maze, close to the start: in a dead end within
+    about half of the median way out up to 10×10, a quarter from 30×30 and in
+    between on the sizes between, or else in the nearest one. Once you have
+    it, your heading is shown and the maps mark north.
   - Keys: a tenth of the board size, rounded (1 on 10×10, 4 on 40×40). A key
     opens one locked door, which is a doorway closed with bars and a square
     iron lock, for good: walk into the door and both fade away in a second.
     Barred windows stay shut.
 
-  The compass and the keys go where the walk to the main path or to the
+  The keys go where the walk to the main path or to the
   nearest other chest, whichever is shorter, is longest. The smallest boards
   may not have dead ends enough for every chest, since one is always left for
   a gem. No secret or locked door leads into a dead end with a chest.

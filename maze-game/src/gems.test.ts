@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { generateMaze } from './carve';
-import { keyCount, placeChests } from './chests';
+import { compassReach, keyCount, placeChests } from './chests';
 import { floorAfterMove, generateBuilding, type Stairway } from './floors';
 import { gemsAlong, gemsElsewhere, pickRubies, placeGems } from './gems';
 import { isPlaced, type Maze } from './maze';
@@ -15,7 +15,7 @@ import {
   torchRatesFor,
 } from './torch';
 import { Walks } from './walks';
-import { endsInView, type NearbyEnd } from './wayout';
+import { endsInView, medianWayOut, type NearbyEnd } from './wayout';
 
 const SEEDS = Array.from({ length: 12 }, (_, index) => `gems${index}`);
 
@@ -54,6 +54,7 @@ function board(size: number, floors: number, seed: string): Board {
       route,
       floors,
       keyCount(size),
+      compassReach(size, medianWayOut(size, size, floors, 6)),
       createRng(`${seed}:chests`),
     ).map(({ place }) => place),
   );

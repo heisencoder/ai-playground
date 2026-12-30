@@ -1,6 +1,7 @@
 import {
   chestAt,
   chestIn,
+  compassReach,
   keyCount,
   placeChests,
   type Chest,
@@ -83,6 +84,7 @@ import {
 } from './visibility';
 import { Walks } from './walks';
 import { placeWallTorches, type WallTorch } from './walltorch';
+import { medianWayOut } from './wayout';
 
 export type Action = 'forward' | 'backward' | 'turnLeft' | 'turnRight';
 export type StepKind = 'move' | 'turn' | 'bump' | 'escape';
@@ -428,11 +430,16 @@ export function createGame(config: GameConfig): GameState {
   const walksOf = (floors: readonly Maze[]): Walks =>
     new Walks(floors, (x, y, floor) => floorAfterMove(stairs, x, y, floor));
   const carvedWalks = walksOf(mazes);
+  const boardSize = Math.max(config.width, config.height);
   const chestPlaces = placeChests(
     carvedWalks,
     mainPath(mazes, carvedWalks),
     count,
-    keyCount(Math.max(config.width, config.height)),
+    keyCount(boardSize),
+    compassReach(
+      boardSize,
+      medianWayOut(config.width, config.height, count, maxPathFor(config)),
+    ),
     createRng(`${config.seed}:chests`),
   );
   const chestsByFloor = mazes.map((carved, floor) =>
