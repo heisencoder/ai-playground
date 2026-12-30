@@ -27,7 +27,6 @@ body {
   inset: 0;
   width: 100%;
   height: 100%;
-  image-rendering: pixelated;
 }
 
 #fade,
@@ -73,6 +72,11 @@ body {
   white-space: nowrap;
 }
 
+#hud .ruby {
+  font-style: normal;
+  color: rgb(255, 40, 70);
+}
+
 #info {
   font-size: 12px;
   color: #b9b4c4;
@@ -85,6 +89,20 @@ body {
   width: min(180px, 34vw);
   height: min(180px, 34vw);
   border-radius: 8px;
+  cursor: pointer;
+}
+
+/* The map over the whole screen, under the buttons. */
+#minimap.full {
+  top: 0;
+  right: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+}
+
+#minimap[hidden] {
+  display: none;
 }
 
 #toolbar {
@@ -150,6 +168,45 @@ button.primary {
   }
 }
 
+/*
+ * Chrome on Android shows how to leave full screen in a notice over the
+ * bottom of the page. On an upright phone the buttons go above it.
+ */
+@media (pointer: coarse) and (orientation: portrait) {
+  #touch {
+    bottom: 120px;
+  }
+}
+
+/*
+ * A phone on its side is held in both hands: forward and backward go under
+ * the left thumb, turning under the right.
+ */
+@media (pointer: coarse) and (orientation: landscape) {
+  #touch {
+    left: max(12px, env(safe-area-inset-left));
+    right: max(12px, env(safe-area-inset-right));
+    transform: none;
+    /* The view between the two groups still takes touches. */
+    pointer-events: none;
+  }
+
+  #touch button {
+    pointer-events: auto;
+  }
+
+  #touch .stack {
+    order: -1;
+    margin-right: auto;
+  }
+
+  #toolbar {
+    top: 12px;
+    right: calc(24px + min(180px, 34vw));
+    flex-direction: row;
+  }
+}
+
 .overlay {
   position: fixed;
   inset: 0;
@@ -172,6 +229,46 @@ button.primary {
   border: 1px solid rgba(255, 255, 255, 0.15);
   background: #141824;
   box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);
+}
+
+#menu .card {
+  /* A last resort, for a window too small even for the compact menu. */
+  max-height: 100%;
+  overflow: auto;
+}
+
+/* The keys are of no use on a phone, where the room is needed. */
+@media (pointer: coarse) {
+  #menu .keys {
+    display: none;
+  }
+}
+
+/* A phone on its side: a wider, lower menu that fits without scrolling. */
+@media (max-height: 480px) {
+  #menu {
+    padding: 8px;
+  }
+
+  #menu .card {
+    width: min(600px, 100%);
+    padding: 14px 18px;
+  }
+
+  #menu h1 {
+    margin-bottom: 4px;
+    font-size: 22px;
+  }
+
+  #menu p {
+    margin-bottom: 8px;
+    font-size: 14px;
+    line-height: 1.35;
+  }
+
+  #menu .buttons {
+    margin-top: 12px;
+  }
 }
 
 .card h1 {
@@ -205,6 +302,14 @@ label {
   justify-content: space-between;
   gap: 12px;
   margin-bottom: 10px;
+}
+
+label.check {
+  justify-content: flex-start;
+}
+
+label.check input {
+  width: auto;
 }
 
 input {
@@ -247,28 +352,73 @@ input {
   font-variant-numeric: tabular-nums;
 }
 
+/*
+ * The "You escaped" screen fits its window without scrolling: the summary
+ * takes the room it needs and the map gets what is left. The summary is
+ * beside the map, or under it on a tall screen.
+ */
+#win {
+  container: win / size;
+}
+
 .card.wide {
+  --pad: 24px;
+  --gap: 24px;
+  --summary: 260px;
+  /* The border and padding of the card, on both sides together. */
+  --frame: calc(2 * var(--pad) + 2px);
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  justify-content: center;
-  gap: 24px;
+  gap: var(--gap);
   width: fit-content;
-  max-width: min(100%, 1100px);
+  max-width: 100%;
   max-height: 100%;
+  padding: var(--pad);
+  /* A last resort, for a window too small even for the summary. */
   overflow: auto;
 }
 
 .replay {
+  /* Width over height of the map, and the widest it may be. */
+  --aspect: 1;
+  --widest: 680px;
+  --bar: 46px;
+  /* The width at which the map would be as tall as the card allows. */
+  --by-height: calc((100cqh - var(--frame) - var(--bar)) * var(--aspect));
+  /* The controls stay on one line even when the map is narrow. */
+  --width: min(
+    var(--widest),
+    100cqw - var(--frame) - var(--gap) - var(--summary),
+    max(340px, var(--by-height))
+  );
   display: flex;
+  flex: none;
   flex-direction: column;
   gap: 10px;
-  width: min(68vh, 100%, 680px);
+  width: var(--width);
+  min-height: 0;
+  max-height: calc(100cqh - var(--frame));
+}
+
+/* Two floors: side by side, or one above the other on a tall screen. */
+.replay:has(#replay-map.two) {
+  --aspect: 2;
+  --widest: 1000px;
+}
+
+/* The room for the map: less than its full height if there is not enough. */
+.replay-stage {
+  container-type: size;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 1 calc(var(--width) / var(--aspect));
+  min-height: 0;
 }
 
 #replay-map {
-  width: 100%;
-  aspect-ratio: 1;
+  width: min(100cqw, 100cqh * var(--aspect));
+  height: min(100cqh, 100cqw / var(--aspect));
   border-radius: 10px;
   background: #0b0d14;
 }
@@ -294,7 +444,8 @@ input {
 }
 
 #replay-step {
-  min-width: 60px;
+  /* Room for four digits, so that the bar does not change as it counts. */
+  min-width: 80px;
   text-align: right;
   font-size: 13px;
   font-variant-numeric: tabular-nums;
@@ -302,7 +453,8 @@ input {
 }
 
 .summary {
-  flex: 0 1 300px;
+  flex: none;
+  width: var(--summary);
 }
 
 .card .legend {
@@ -334,4 +486,86 @@ input {
 
 .dot.route {
   background: #ffc45a;
+}
+
+@container win (orientation: portrait) {
+  .card.wide {
+    --gap: 16px;
+    flex-direction: column;
+  }
+
+  .replay {
+    --width: min(var(--widest), 100cqw - var(--frame));
+    flex: 0 1 auto;
+  }
+
+  .summary {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 28px;
+    width: min(500px, 100%);
+  }
+
+  .summary .legend,
+  .summary .buttons {
+    width: 100%;
+  }
+}
+
+@container win (max-aspect-ratio: 3 / 4) {
+  .replay:has(#replay-map.two) {
+    --aspect: 0.5;
+  }
+}
+
+@container win (max-width: 480px) or (max-height: 480px) {
+  .card.wide {
+    --pad: 14px;
+    --gap: 14px;
+    --summary: 220px;
+    font-size: 13px;
+  }
+
+  .replay-bar #replay-slider {
+    flex-basis: 60px;
+  }
+
+  .replay-bar #replay-step {
+    min-width: 64px;
+    font-size: 11px;
+  }
+
+  .summary {
+    column-gap: 14px;
+  }
+
+  .summary h1 {
+    margin-bottom: 2px;
+    font-size: 21px;
+  }
+
+  .summary #win-stars {
+    margin: 0 0 4px;
+    font-size: 26px;
+    line-height: 1.2;
+  }
+
+  .summary #win-stats {
+    gap: 2px 10px;
+  }
+
+  .summary .legend {
+    margin-top: 6px;
+    font-size: 12px;
+  }
+
+  /* All four on one line on a phone 360 pixels wide. */
+  .summary .buttons {
+    gap: 6px;
+    margin-top: 10px;
+  }
+
+  .summary .buttons button {
+    padding: 6px 8px;
+  }
 }
