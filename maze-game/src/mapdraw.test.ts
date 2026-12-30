@@ -92,6 +92,8 @@ describe('drawSecretDoor', () => {
     const { ctx, lines } = recorder();
     const letters: string[] = [];
     Object.assign(ctx, {
+      translate: (): void => undefined,
+      rotate: (): void => undefined,
       strokeText: (): void => undefined,
       fillText: (text: string): void => {
         letters.push(text);

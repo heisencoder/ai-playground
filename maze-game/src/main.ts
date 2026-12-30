@@ -100,6 +100,9 @@ interface Transition {
   readonly newCell: number | null;
 }
 
+/** Whether the maps show north. There is no compass to find yet. */
+const HAS_COMPASS = false;
+
 class App {
   private readonly view = new MazeView(byId('view', HTMLCanvasElement));
   private readonly minimap = byId('minimap', HTMLCanvasElement);
@@ -695,15 +698,29 @@ class App {
     // One more time once the player has come to rest.
     this.mapStale = this.transition !== null;
     if (this.fullMap) {
+      const firstLook = this.state.mapTurn === null;
       drawFullMap(
         this.minimapCtx,
         this.state,
         camera,
         this.minimapWidth,
         this.minimapHeight,
+        HAS_COMPASS,
       );
+      // Which way up the map is has to outlast the page. Before the first
+      // action it can be left out: only a compass could change it, and a
+      // stored run of another maze is not to be replaced yet.
+      if (firstLook && !this.log.empty) {
+        this.save();
+      }
     } else {
-      drawMinimap(this.minimapCtx, this.state, camera, this.minimapWidth);
+      drawMinimap(
+        this.minimapCtx,
+        this.state,
+        camera,
+        this.minimapWidth,
+        HAS_COMPASS,
+      );
     }
   }
 

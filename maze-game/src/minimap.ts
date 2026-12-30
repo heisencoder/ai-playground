@@ -12,6 +12,8 @@ import {
   sideIndex,
   type Direction,
 } from './maze';
+import { QUARTER_TURN } from './math';
+import { createRng, randomInt } from './rng';
 import { chandelierRooms, roomCells } from './rooms';
 import {
   drawArrow,
@@ -32,7 +34,32 @@ import {
 import { isBarred, isEdgeSeen } from './visibility';
 import { worldToCell } from './world';
 
-const PADDING = 6;
+/** Cells across the small map, whatever the size of the board. */
+const MINIMAP_CELLS = 10.7;
+/** The letter at the north edge of a map, for a player with a compass. */
+const NORTH_LETTER = 'N';
+const NORTH_COLOR = '#ff3b3b';
+const NORTH_EDGE_COLOR = '#10131c';
+const NORTH_PX = 16;
+/** Width of the dark edge around the letter. */
+const NORTH_EDGE_PX = 4;
+/** From the middle of the letter to the edge of the small map. */
+const NORTH_INSET_PX = 12;
+/**
+ * The N of the full-screen map and the arrow beside it, in the top right
+ * corner. They fit in the margin, which no floor reaches.
+ */
+const NORTH_SIGN = {
+  /** From the right edge of the map to the middle of the arrow. */
+  arrowInset: 20,
+  /** From the middle of the arrow to the middle of the letter. */
+  letterGap: 20,
+  /** Half the length of the arrow, and half the width of its head. */
+  arrowReach: 10,
+  headWidth: 5,
+  headLength: 8,
+  lineWidth: 2.5,
+} as const;
 const FLOOR_SEEN = 'rgba(255, 255, 255, 0.1)';
 const FLOOR_VISITED = 'rgba(255, 255, 255, 0.22)';
 const TORCH_RADIUS = 0.14;
@@ -55,7 +82,8 @@ const FULL_MARGIN = 28;
  * dots across it), doorways as a gap, stairways, and the gems, wall torches, chandeliers and
  * glowing moss that have been in view, whether or not the floor of their
  * cell has.
- * With a camera, the player's marker as well.
+ * With a camera, the player's marker as well. `turn` is how far the canvas
+ * has been rotated, so that letters can be drawn upright.
  */
 export function drawFloorMap(
   ctx: CanvasRenderingContext2D,
@@ -63,6 +91,7 @@ export function drawFloorMap(
   floor: number,
   scale: number,
   camera: CameraPose | null,
+  turn = 0,
 ): void {
   const {
     maze,
@@ -125,7 +154,7 @@ export function drawFloorMap(
   // A secret door is on the map once the player has been through it.
   for (const door of secrets) {
     if (door.found) {
-      drawSecretDoor(ctx, door, scale);
+      drawSecretDoor(ctx, door, scale, MAP_COLORS.secret, turn);
     }
   }
   if (
@@ -204,25 +233,116 @@ export function drawFloorMap(
   }
 }
 
-/** Draws the floor the player is on. */
+/** How far to rotate a map so that a player with this heading faces up. */
+export function headingUpTurn(angle: number): number {
+  return -QUARTER_TURN - angle;
+}
+
+/**
+ * Where north is on a square map turned by `turn`: a point relative to the
+ * center, on the square whose sides are `reach` from it.
+ */
+export function northMark(
+  turn: number,
+  reach: number,
+): { x: number; y: number } {
+  const x = Math.sin(turn);
+  const y = -Math.cos(turn);
+  const stretch = reach / Math.max(Math.abs(x), Math.abs(y));
+  return { x: x * stretch, y: y * stretch };
+}
+
+/** Draws an N with its middle at a point. */
+function drawNorthLetter(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+): void {
+  ctx.font = `bold ${NORTH_PX}px system-ui, sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = NORTH_EDGE_PX;
+  ctx.strokeStyle = NORTH_EDGE_COLOR;
+  ctx.strokeText(NORTH_LETTER, x, y);
+  ctx.fillStyle = NORTH_COLOR;
+  ctx.fillText(NORTH_LETTER, x, y);
+}
+
+/** Draws the N of the full-screen map, and an arrow that points north. */
+function drawNorthSign(
+  ctx: CanvasRenderingContext2D,
+  turn: number,
+  widthPx: number,
+): void {
+  const { arrowInset, letterGap, arrowReach, headWidth, headLength } =
+    NORTH_SIGN;
+  const x = widthPx - arrowInset;
+  const y = FULL_MARGIN / 2;
+  drawNorthLetter(ctx, x - letterGap, y);
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(turn);
+  ctx.strokeStyle = NORTH_COLOR;
+  ctx.fillStyle = NORTH_COLOR;
+  ctx.lineWidth = NORTH_SIGN.lineWidth;
+  ctx.lineCap = 'butt';
+  ctx.beginPath();
+  ctx.moveTo(0, arrowReach);
+  ctx.lineTo(0, headLength - arrowReach);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(0, -arrowReach);
+  ctx.lineTo(headWidth, headLength - arrowReach);
+  ctx.lineTo(-headWidth, headLength - arrowReach);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+/**
+ * Draws the part of the floor around the player, who stays in the middle
+ * facing up while the map moves and turns. Only a player with a compass is
+ * shown where north is.
+ */
 export function drawMinimap(
   ctx: CanvasRenderingContext2D,
   state: GameState,
   camera: CameraPose,
   sizePx: number,
+  hasCompass: boolean,
 ): void {
-  const { maze } = currentFloor(state);
-  const scale = (sizePx - PADDING * 2) / Math.max(maze.width, maze.height);
+  const scale = sizePx / MINIMAP_CELLS;
+  const turn = headingUpTurn(camera.angle);
+  const focus = cameraFocus(camera);
   ctx.clearRect(0, 0, sizePx, sizePx);
   ctx.fillStyle = MAP_COLORS.background;
   ctx.fillRect(0, 0, sizePx, sizePx);
   ctx.save();
-  ctx.translate(
-    (sizePx - maze.width * scale) / 2,
-    (sizePx - maze.height * scale) / 2,
-  );
-  drawFloorMap(ctx, state, floorOf(state.pose), scale, camera);
+  ctx.translate(sizePx / 2, sizePx / 2);
+  ctx.save();
+  ctx.rotate(turn);
+  ctx.translate(-worldToCell(focus.x) * scale, -worldToCell(focus.y) * scale);
+  drawFloorMap(ctx, state, floorOf(state.pose), scale, camera, turn);
   ctx.restore();
+  if (hasCompass) {
+    const { x, y } = northMark(turn, sizePx / 2 - NORTH_INSET_PX);
+    drawNorthLetter(ctx, x, y);
+  }
+  ctx.restore();
+}
+
+/**
+ * Settles which way up the full-screen map is when it is first opened, and
+ * returns its quarter turns. A player with a compass by then has north at
+ * the top. For any other it is up to the seed, so as not to tell them where
+ * north is.
+ */
+export function settleMapTurn(state: GameState, hasCompass: boolean): number {
+  state.mapTurn ??= hasCompass
+    ? 0
+    : randomInt(createRng(`${state.config.seed}:map`), DIRECTIONS.length);
+  return state.mapTurn;
 }
 
 /** Where each floor goes on a full-screen map of the given size. */
@@ -258,16 +378,22 @@ export function fullMapLayout(
   return { scale, origins };
 }
 
-/** Draws every floor, over the whole screen. */
+/**
+ * Draws every floor, over the whole screen, each turned about its center by
+ * the quarter turns of the run's map. Only a player with a compass is shown
+ * where north is.
+ */
 export function drawFullMap(
   ctx: CanvasRenderingContext2D,
   state: GameState,
   camera: CameraPose,
   widthPx: number,
   heightPx: number,
+  hasCompass: boolean,
 ): void {
   const { maze } = currentFloor(state);
   const here = floorOf(state.pose);
+  const turn = settleMapTurn(state, hasCompass) * QUARTER_TURN;
   const { scale, origins } = fullMapLayout(
     widthPx,
     heightPx,
@@ -292,7 +418,22 @@ export function drawFullMap(
         maze.height * scale + LABEL_GAP_PX,
       );
     }
-    drawFloorMap(ctx, state, floor, scale, floor === here ? camera : null);
+    const centerX = (maze.width * scale) / 2;
+    const centerY = (maze.height * scale) / 2;
+    ctx.translate(centerX, centerY);
+    ctx.rotate(turn);
+    ctx.translate(-centerX, -centerY);
+    drawFloorMap(
+      ctx,
+      state,
+      floor,
+      scale,
+      floor === here ? camera : null,
+      turn,
+    );
     ctx.restore();
   });
+  if (hasCompass) {
+    drawNorthSign(ctx, turn, widthPx);
+  }
 }

@@ -228,9 +228,16 @@ Features:
 - Up to three stars per run: escaping, collecting every ruby, and beating the
   par time (1.2 s per cell).
 - A full-screen map of every floor, side by side (one above the other on a
-  tall screen); the small map shows the floor you are on. Stairways are
-  drawn as lines for the steps, shorter toward the end that goes down. On
-  every map a doorway is two short lines, one at each side of the opening.
+  tall screen). Stairways are drawn as lines for the steps, shorter toward
+  the end that goes down. On every map a doorway is two short lines, one at
+  each side of the opening. The full-screen map has a random orientation, which
+  stays the same for the whole run: any of its sides may be north. If you
+  first open it with a compass, north is at the top. With a compass, a red N
+  with an arrow in the corner shows which way north is.
+- The small map shows the part of the floor around you, about 10 cells
+  across on every board. You stay in the middle, facing up, and the map
+  moves and turns with you. It can mark north with a red N, for a player
+  with a compass; there is no compass in the game yet.
 - Best time per board size and number of floors, kept in `localStorage`.
 - A run that goes on after the page is left, by the back button, by closing
   the tab or by a reload: it is kept in `localStorage` with every step, and
