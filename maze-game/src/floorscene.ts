@@ -1,6 +1,19 @@
+import {
+  buildChestBody,
+  buildChestLid,
+  CHEST_DEPTH,
+  CHEST_HEIGHT,
+} from './chestmeshes';
+import { createItemArt, ITEM_ART_SIZE } from './itemart';
+import { buildItems } from './itemmeshes';
+import { itemRise, lidOpening, type Chest } from './chests';
+import { buildDoorLock, DOOR_LOCK_HEIGHT } from './doorlock';
+import { isLockedDoor, UNLOCK_SECONDS, type UnlockedDoor } from './lockeddoors';
+import { FULL_TURN, HALF_TURN } from './math';
 import { SECRET_DOOR_SECONDS } from './secretdoors';
 import {
   DoubleSide,
+  Group,
   Mesh,
   NearestFilter,
   OctahedronGeometry,
@@ -59,7 +72,7 @@ import {
   writeLightChannel,
   type LightImage,
 } from './lighttexture';
-import { isPlaced, isShaft } from './maze';
+import { DX, DY, East, inBounds, isPlaced, isShaft, South } from './maze';
 import {
   buildBarGeometry,
   buildBrickGeometries,
@@ -79,6 +92,8 @@ import {
   BRICK_VERTEX,
   COBWEB_FRAGMENT,
   COBWEB_VERTEX,
+  CRAFTED_FRAGMENT,
+  CRAFTED_VERTEX,
   DECAL_GROWN,
   DECAL_PAINTED,
   FLAME_FRAGMENT,
@@ -94,6 +109,7 @@ import {
   WALL_FRAGMENT,
   WALL_VERTEX,
   SECRET_SLOTS,
+  UNLOCKED_SLOTS,
 } from './shaders';
 import {
   BRICK_TEXTURE_HEIGHT,
@@ -102,7 +118,7 @@ import {
 } from './textures';
 import type { GemKind } from './torch';
 import { buildTorchDirections } from './walltorch';
-import { cellCenter } from './world';
+import { cellCenter, PERIOD } from './world';
 
 /**
  * The scenes the view draws: one for each floor of a maze and one for its
@@ -130,6 +146,21 @@ const SLAB_RENDER_ORDER = 1e6;
 /** How dark the mortar between the bricks of the steps is. */
 const STEP_MORTAR_SHADE = 0.45;
 
+/** How far behind the middle of its cell a chest stands. */
+const CHEST_SETBACK = 0.225;
+/** How far the lid turns to open: a little past upright. */
+const LID_TURN = 1.8;
+/** Height of the middle of an item before it comes out of its chest. */
+const ITEM_BOTTOM = CHEST_HEIGHT / 2;
+
+/** A chest that the player is walking up to for the first time. */
+export interface ChestOpening {
+  readonly floor: number;
+  readonly chest: Chest;
+  /** How much of the step has passed, 0..1. */
+  readonly progress: number;
+}
+
 /** A cell the player is walking into for the first time. */
 export interface Arrival {
   /** The floor the cell is on. */
@@ -148,11 +179,17 @@ export class SharedArt {
   readonly decals: DataArrayTexture;
   readonly cracks: DataArrayTexture;
   readonly cobwebs: DataArrayTexture;
+  /** The pictures on the items: see itemart.ts. */
+  readonly itemArt: DataArrayTexture;
   /** Color of each decal, and in the fourth part the light it gives off. */
   readonly decalColors: Vector4[];
   /** How each decal is drawn: see uDecalDraw in the shaders. */
   readonly decalDraw: number[];
   readonly gemGeometry = new OctahedronGeometry(GEM_RADIUS);
+  readonly chestBody = buildChestBody();
+  readonly chestLid = buildChestLid();
+  readonly items = buildItems();
+  readonly doorLock = buildDoorLock();
   /** Seconds since the view started. */
   readonly time = { value: 0 };
   /** Where the flickering has moved the player's torch and the flames. */
@@ -176,6 +213,11 @@ export class SharedArt {
       createCobwebs().map(toBytes),
       COBWEB_SIZE,
       COBWEB_SIZE,
+    );
+    this.itemArt = layeredTexture(
+      createItemArt().map(toBytes),
+      ITEM_ART_SIZE,
+      ITEM_ART_SIZE,
     );
 
     this.decalColors = decals.map((decal) => {
@@ -271,6 +313,20 @@ export class FloorScene {
   readonly visitedTexture: DataTexture;
   /** How far open each secret door is: see `uSecretOpen` in the shaders. */
   private readonly secretOpen = new Array<number>(SECRET_SLOTS).fill(0);
+  /** Where each unlocked door is, and how far its bars have faded. */
+  private readonly unlocked = Array.from(
+    { length: UNLOCKED_SLOTS },
+    () => new Vector3(),
+  );
+  /** Which way the wall-torch light comes from. */
+  private readonly torchDirection: IUniform<Texture>;
+  private readonly chests: { chest: Chest; group: Group; lid: Mesh }[];
+  /** The material of the bars and of the locks among them. */
+  private readonly barMaterial: ShaderMaterial;
+  /** The locks of the locked doors, and the chunks each door is between. */
+  private readonly locks: { group: Group; chunks: number[] }[];
+  /** What is coming out of a chest. */
+  private readonly item: Mesh;
   private readonly gemMaterials: Record<GemKind, ShaderMaterial>;
   private readonly gems = new Map<number, Mesh>();
   /** The walls, in the chunks that have any. */
@@ -336,7 +392,31 @@ export class FloorScene {
       ruby: gemMaterial(RUBY_COLOR),
     };
 
+    this.torchDirection = {
+      value: this.pool.own(
+        dataTexture(
+          buildTorchDirections(
+            level.torchLight,
+            level.wallTorches,
+            level.chandelierLight,
+            level.chandeliers,
+          ),
+          level.torchLight.columns,
+          level.torchLight.rows,
+          RGBAFormat,
+        ),
+      ),
+    };
+    this.barMaterial = this.crafted(
+      { BARS: '' },
+      { uUnlocked: { value: this.unlocked } },
+    );
     this.chunks = this.buildWalls(grid);
+    this.locks = this.buildLocks(grid);
+    this.chests = this.buildChests();
+    this.item = new Mesh(art.items.map, this.crafted({ GLOWING: '' }));
+    this.item.visible = false;
+    this.scene.add(this.item);
     // The stairways pass through the floor of every floor but the lowest,
     // and through the ceiling of every one but the highest.
     this.buildSlabs(index < count - 1 ? stairs : [], index > 0 ? stairs : []);
@@ -359,6 +439,23 @@ export class FloorScene {
         fragmentShader,
         defines,
       }),
+    );
+  }
+
+  /** The material of the chests, the items in them and the locks. */
+  private crafted(
+    defines: Record<string, string> = {},
+    uniforms: Record<string, IUniform> = {},
+  ): ShaderMaterial {
+    return this.lit(
+      CRAFTED_VERTEX,
+      CRAFTED_FRAGMENT,
+      {
+        uItemArt: { value: this.art.itemArt },
+        uTorchDirection: this.torchDirection,
+        ...uniforms,
+      },
+      defines,
     );
   }
 
@@ -388,23 +485,9 @@ export class FloorScene {
    */
   private buildWalls(grid: ChunkGrid): ChunkMeshes[] {
     const { art, level } = this;
-    const { maze, map, decor, palette, wallTorches, chandeliers, secrets } =
-      level;
-    const directions = this.pool.own(
-      dataTexture(
-        buildTorchDirections(
-          level.torchLight,
-          wallTorches,
-          level.chandelierLight,
-          chandeliers,
-        ),
-        level.torchLight.columns,
-        level.torchLight.rows,
-        RGBAFormat,
-      ),
-    );
+    const { maze, map, decor, palette, wallTorches, secrets } = level;
     const wallUniforms = {
-      uTorchDirection: { value: directions },
+      uTorchDirection: this.torchDirection,
       uWallColor: { value: colorVector(palette.wall) },
       uDecals: { value: art.decals },
       uCracks: { value: art.cracks },
@@ -422,7 +505,6 @@ export class FloorScene {
     const stoneMaterial = this.lit(BRICK_VERTEX, WALL_FRAGMENT, wallUniforms, {
       WHOLE: '',
     });
-    const barMaterial = this.lit(SOLID_VERTEX, SOLID_FRAGMENT, {});
     const torchMaterial = this.lit(
       SOLID_VERTEX,
       SOLID_FRAGMENT,
@@ -432,7 +514,7 @@ export class FloorScene {
     // Drawn after the walls they hang in front of, and blended over them.
     const cobwebMaterial = this.lit(COBWEB_VERTEX, COBWEB_FRAGMENT, {
       uCobwebs: { value: art.cobwebs },
-      uTorchDirection: { value: directions },
+      uTorchDirection: this.torchDirection,
       uTorchSway: art.torchSway,
       uFlameSway: art.flameSway,
     });
@@ -462,7 +544,7 @@ export class FloorScene {
       this.addTo(
         meshes.solids,
         buildBarGeometry(maze, map, decor, region),
-        barMaterial,
+        this.barMaterial,
       );
       this.addTo(
         meshes.solids,
@@ -543,6 +625,63 @@ export class FloorScene {
     );
   }
 
+  /** A lock in the middle of each locked door, on both of its sides. */
+  private buildLocks(grid: ChunkGrid): { group: Group; chunks: number[] }[] {
+    const { maze, decor } = this.level;
+    const locks: { group: Group; chunks: number[] }[] = [];
+    for (let y = 0; y < maze.height; y++) {
+      for (let x = 0; x < maze.width; x++) {
+        for (const dir of [East, South] as const) {
+          if (
+            !inBounds(maze, x + DX[dir], y + DY[dir]) ||
+            !isLockedDoor(maze, decor, x, y, dir)
+          ) {
+            continue;
+          }
+          const group = new Group();
+          const back = new Mesh(this.art.doorLock, this.barMaterial);
+          back.rotation.y = HALF_TURN;
+          group.add(new Mesh(this.art.doorLock, this.barMaterial), back);
+          group.position.set(
+            cellCenter(x) + (DX[dir] * PERIOD) / 2,
+            DOOR_LOCK_HEIGHT,
+            cellCenter(y) + (DY[dir] * PERIOD) / 2,
+          );
+          group.rotation.y = Math.atan2(DX[dir], DY[dir]);
+          this.scene.add(group);
+          locks.push({
+            group,
+            chunks: [
+              chunkOfCell(grid, x, y),
+              chunkOfCell(grid, x + DX[dir], y + DY[dir]),
+            ],
+          });
+        }
+      }
+    }
+    return locks;
+  }
+
+  /** The chests, each against the wall that faces the way in. */
+  private buildChests(): { chest: Chest; group: Group; lid: Mesh }[] {
+    const { art } = this;
+    const material = this.crafted();
+    return this.level.chests.map((chest) => {
+      const group = new Group();
+      const lid = new Mesh(art.chestLid, material);
+      lid.position.set(0, CHEST_HEIGHT, -CHEST_DEPTH / 2);
+      group.add(new Mesh(art.chestBody, material), lid);
+      group.position.set(
+        cellCenter(chest.x) - DX[chest.dir] * CHEST_SETBACK,
+        0,
+        cellCenter(chest.y) - DY[chest.dir] * CHEST_SETBACK,
+      );
+      group.rotation.y = Math.atan2(DX[chest.dir], DY[chest.dir]);
+      this.scene.add(group);
+      return { chest, group, lid };
+    });
+  }
+
   private buildFlames(): void {
     const flames = this.add(
       buildFlameGeometry(this.level.wallTorches, this.level.chandeliers),
@@ -615,6 +754,9 @@ export class FloorScene {
         mesh.visible = shown;
       }
     });
+    for (const { group, chunks } of this.locks) {
+      group.visible = chunks.some((chunk) => this.seen[chunk] !== 0);
+    }
   }
 
   /**
@@ -662,6 +804,43 @@ export class FloorScene {
         );
       }
     });
+  }
+
+  /** Fades away the bars of each door that has been unlocked. */
+  syncUnlocked(doors: readonly UnlockedDoor[], seconds: number): void {
+    doors.slice(0, UNLOCKED_SLOTS).forEach(({ x, y, dir }, slot) => {
+      const door = this.unlocked[slot];
+      door.set(
+        cellCenter(x) + (DX[dir] * PERIOD) / 2,
+        cellCenter(y) + (DY[dir] * PERIOD) / 2,
+        Math.min(1, door.z + seconds / UNLOCK_SECONDS),
+      );
+    });
+  }
+
+  /** Opens the chests, and shows what comes out of the one being opened. */
+  syncChests(opening: ChestOpening | null): void {
+    const { grid } = this.sight;
+    this.item.visible = false;
+    for (const { chest, group, lid } of this.chests) {
+      group.visible = this.seen[chunkOfCell(grid, chest.x, chest.y)] !== 0;
+      const isOpening = opening?.chest === chest;
+      const progress = isOpening ? opening.progress : chest.opened ? 1 : 0;
+      lid.rotation.x = -LID_TURN * lidOpening(progress);
+      if (isOpening) {
+        const { rise, size } = itemRise(progress);
+        this.item.visible = size > 0;
+        this.item.geometry = this.art.items[chest.item];
+        this.item.scale.setScalar(size);
+        this.item.position.set(
+          group.position.x,
+          ITEM_BOTTOM + (EYE_HEIGHT - ITEM_BOTTOM) * rise,
+          group.position.z,
+        );
+        // It turns once on its way, and ends with its face to the player.
+        this.item.rotation.y = group.rotation.y + (1 - rise) * FULL_TURN;
+      }
+    }
   }
 
   /** Adds and removes gem meshes to match the frame, and animates them. */

@@ -1,3 +1,17 @@
+import {
+  chestAt,
+  chestIn,
+  keyCount,
+  placeChests,
+  type Chest,
+  type Item,
+} from './chests';
+import {
+  isLockedDoor,
+  limitLockedDoors,
+  removeBars,
+  type UnlockedDoor,
+} from './lockeddoors';
 import { placeSecretDoors, secretDoorAt, type SecretDoor } from './secretdoors';
 import {
   cellIndex,
@@ -133,6 +147,12 @@ export interface FloorState {
   readonly decor: Decor;
   /** Walls that can be walked through: see secretdoors.ts. */
   readonly secrets: SecretDoor[];
+  /** The treasure chests, all in dead ends. */
+  readonly chests: readonly Chest[];
+  /** The locked doors that the player has opened with a key, in order. */
+  readonly unlocked: UnlockedDoor[];
+  /** Whether the player has found the map of the floor. */
+  hasMap: boolean;
 }
 
 export interface GameState {
@@ -159,6 +179,15 @@ export interface GameState {
    */
   torch: number;
   readonly torchRates: TorchRates;
+  /** Whether the player has found the compass. */
+  hasCompass: boolean;
+  /** Keys the player has and has not used yet. */
+  keys: number;
+  /**
+   * What is coming out of the chest the player has just walked up to. It is
+   * theirs once takeItem is called, at the latest by the next step.
+   */
+  emerging: Item | null;
   /**
    * Quarter turns of the full-screen map, clockwise, which stay the same for
    * the whole run. Null until the player first opens that map.
@@ -199,6 +228,10 @@ export interface StepEvent {
   readonly firstVisit: boolean;
   /** Whether a move took the player through a secret door not yet open. */
   readonly openedDoor?: boolean;
+  /** Whether a move took the player through a locked door, with a key. */
+  readonly unlockedDoor?: boolean;
+  /** The chest that a move opened, if any. */
+  readonly openedChest?: Chest;
 }
 
 /** How much more moss grows on the lower floor than on the upper. */
@@ -249,6 +282,7 @@ export function createFloor(
   rooms: readonly Room[] = [],
   secrets: SecretDoor[] = [],
   rubies: ReadonlySet<number> = new Set(),
+  chests: readonly Chest[] = [],
 ): FloorState {
   return {
     maze,
@@ -261,6 +295,9 @@ export function createFloor(
     decor,
     rooms,
     secrets,
+    chests,
+    unlocked: [],
+    hasMap: false,
   };
 }
 
@@ -329,6 +366,9 @@ export function createGameFromFloors(
       ),
       paceFor(maze.width, maze.height),
     ),
+    hasCompass: false,
+    keys: 0,
+    emerging: null,
   };
   look(state);
   return state;
@@ -350,6 +390,15 @@ function stairFeet(stairs: readonly Stairway[]): WallSpot[] {
       ? { ...last, dir: stair.dir }
       : { ...landing, dir: opposite(stair.dir) };
   });
+}
+
+/** The shortest way from the start to the exit, as places. */
+function mainPath(mazes: readonly Maze[], walks: Walks): number[] {
+  const placeOf = (end: 'start' | 'exit'): number => {
+    const floor = mazes.findIndex((maze) => isPlaced(maze[end]));
+    return walks.place(floor, mazes[floor][end].x, mazes[floor][end].y);
+  };
+  return walks.route(placeOf('start'), placeOf('exit'));
 }
 
 export function createGame(config: GameConfig): GameState {
@@ -376,10 +425,32 @@ export function createGame(config: GameConfig): GameState {
     mazes = building.floors;
     stairs = building.stairs;
   }
+  const walksOf = (floors: readonly Maze[]): Walks =>
+    new Walks(floors, (x, y, floor) => floorAfterMove(stairs, x, y, floor));
+  const carvedWalks = walksOf(mazes);
+  const chestPlaces = placeChests(
+    carvedWalks,
+    mainPath(mazes, carvedWalks),
+    count,
+    keyCount(Math.max(config.width, config.height)),
+    createRng(`${config.seed}:chests`),
+  );
+  const chestsByFloor = mazes.map((carved, floor) =>
+    chestPlaces
+      .filter(({ place }) => carvedWalks.floorAt(place) === floor)
+      .map(({ place, item }) =>
+        chestIn(carved, place % carvedWalks.cells, item),
+      ),
+  );
+  const chestCells = mazes.map(
+    (carved, floor) =>
+      new Set(chestsByFloor[floor].map(({ x, y }) => cellIndex(carved, x, y))),
+  );
   const gemsByFloor = placeGems(
     mazes,
     stairs,
     createRng(`${config.seed}:gems`),
+    new Set(chestPlaces.map(({ place }) => place)),
   );
   const lights = mazes.map((carved, index) => {
     // Separate generators, so that one floor does not change another, and
@@ -390,19 +461,18 @@ export function createGame(config: GameConfig): GameState {
       carved,
       createRng(`${config.seed}:torches${tag}`),
     );
-    // Rooms go only where neither a gem nor a torch is.
+    // Rooms go only where there is no gem, torch or chest.
     const rooms = placeRooms(
       carved,
       createRng(`${config.seed}:rooms${tag}`),
       new Set([
         ...gems,
+        ...chestCells[index],
         ...wallTorches.map(({ x, y }) => cellIndex(carved, x, y)),
       ]),
     );
     return { gems, wallTorches, rooms };
   });
-  const walksOf = (floors: readonly Maze[]): Walks =>
-    new Walks(floors, (x, y, floor) => floorAfterMove(stairs, x, y, floor));
   const roomsByFloor = roomsWithoutDeadAreas(
     mazes,
     roomsBesideHalls(
@@ -439,12 +509,17 @@ export function createGame(config: GameConfig): GameState {
       gems,
       options,
     );
-    return { maze, gems, wallTorches, decor, rooms };
+    const closed = chestCells[index];
+    return { maze, gems, wallTorches, decor, rooms, closed };
   });
   const secrets = placeSecretDoors(
     furnished,
     stairs,
     createRng(`${config.seed}:secrets`),
+  );
+  limitLockedDoors(
+    furnished.map((floor, index) => ({ ...floor, secrets: secrets[index] })),
+    stairs,
   );
   const floors = furnished.map(
     ({ maze, gems, wallTorches, decor, rooms }, index) =>
@@ -456,6 +531,7 @@ export function createGame(config: GameConfig): GameState {
         rooms,
         secrets[index],
         gemsByFloor[index].rubies,
+        chestsByFloor[index],
       ),
   );
   return createGameFromFloors(config, floors, stairs);
@@ -485,8 +561,9 @@ function travel(state: GameState, moveDir: Direction): StepEvent {
     collectedGem: null,
     firstVisit: false,
   };
-  const { maze, secrets } = currentFloor(state);
+  const { maze, secrets, decor, unlocked } = currentFloor(state);
   let openedDoor = false;
+  let unlockedDoor = false;
   if (isExitMove(maze, from.x, from.y, moveDir)) {
     state.status = 'escaped';
     state.steps += 1;
@@ -494,13 +571,23 @@ function travel(state: GameState, moveDir: Direction): StepEvent {
   }
   if (hasWall(maze, from.x, from.y, moveDir)) {
     const index = secretDoorAt(secrets, from.x, from.y, moveDir);
-    if (index < 0) {
+    if (index >= 0) {
+      // Walking through a secret door opens it for good: its panel goes,
+      // and it is a wall no longer.
+      secrets[index].found = true;
+      openedDoor = true;
+    } else if (
+      state.keys > 0 &&
+      isLockedDoor(maze, decor, from.x, from.y, moveDir)
+    ) {
+      // So does a key with a locked door, and is used up by it.
+      state.keys -= 1;
+      unlocked.push({ x: from.x, y: from.y, dir: moveDir });
+      removeBars(maze, decor, from.x, from.y, moveDir);
+      unlockedDoor = true;
+    } else {
       return { ...base, kind: 'bump', to: from };
     }
-    // Walking through a secret door opens it for good: its panel goes,
-    // and it is a wall no longer.
-    secrets[index].found = true;
-    openedDoor = true;
     openWall(maze, from.x, from.y, moveDir);
   }
   const x = from.x + DX[moveDir];
@@ -520,6 +607,12 @@ function travel(state: GameState, moveDir: Direction): StepEvent {
     : arrived.rubies.has(index)
       ? 'ruby'
       : 'sapphire';
+  const chest = chestAt(arrived.chests, to.x, to.y);
+  const openedChest = chest?.opened === false ? chest : undefined;
+  if (openedChest !== undefined) {
+    openedChest.opened = true;
+    state.emerging = openedChest.item;
+  }
   state.pose = to;
   state.steps += 1;
   // A stairway is the same place on both floors.
@@ -531,7 +624,34 @@ function travel(state: GameState, moveDir: Direction): StepEvent {
     clampTorch(state.torch - cost, lowestTorch(state.explored)) +
       (collectedGem === null ? 0 : GEM_BOOST[collectedGem]),
   );
-  return { ...base, kind: 'move', to, collectedGem, firstVisit, openedDoor };
+  return {
+    ...base,
+    kind: 'move',
+    to,
+    collectedGem,
+    firstVisit,
+    openedDoor,
+    unlockedDoor,
+    openedChest,
+  };
+}
+
+/** Gives the player what has come out of a chest, if anything has. */
+export function takeItem(state: GameState): void {
+  switch (state.emerging) {
+    case 'map':
+      currentFloor(state).hasMap = true;
+      break;
+    case 'compass':
+      state.hasCompass = true;
+      break;
+    case 'key':
+      state.keys += 1;
+      break;
+    case null:
+      break;
+  }
+  state.emerging = null;
 }
 
 function apply(state: GameState, action: Action): StepEvent {
@@ -555,6 +675,7 @@ export function step(state: GameState, action: Action): StepEvent | null {
   if (state.status !== 'playing') {
     return null;
   }
+  takeItem(state);
   const event = apply(state, action);
   if (event.kind === 'move' || event.kind === 'turn') {
     state.history.push(state.pose);

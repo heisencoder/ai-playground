@@ -1,14 +1,9 @@
+import type { Chest } from './chests';
 import type { SecretDoor } from './secretdoors';
-import {
-  cssColor,
-  RUBY_COLOR,
-  SAPPHIRE_COLOR,
-  mixColors,
-  PLAYER_COLOR,
-  type Rgb,
-} from './palette';
+import { cssColor, PLAYER_COLOR } from './palette';
 import { STAIR_CELLS, stairCell, type Stairway } from './floors';
 import {
+  cellIndex,
   DIRECTIONS,
   hasWall,
   isPlaced,
@@ -30,6 +25,8 @@ import {
   floorName,
   lineWidth,
   MAP_DETAIL_WIDTH,
+  UNSEEN_COLORS,
+  drawChest,
 } from './mapdraw';
 import { replayLength, sampleReplay, type ReplayPoint } from './replay';
 import { isBarred, isEdgeSeen, type Knowledge } from './visibility';
@@ -115,18 +112,10 @@ export interface ReplayFloor {
   readonly gems?: readonly number[];
   /** Those of them that are rubies. */
   readonly rubies?: ReadonlySet<number>;
+  /** Its chests, opened or not. */
+  readonly chests?: readonly Chest[];
 }
 
-/** Walls, secret doors, gems and stairways the player never saw. */
-const UNSEEN_GRAY: Rgb = [85, 83, 90];
-export const UNSEEN_WALL = cssColor(UNSEEN_GRAY);
-/** How far the color of an unseen gem is from its own toward gray. */
-const UNSEEN_GEM_GRAYNESS = 0.7;
-const unseenGem = (color: Rgb): string =>
-  cssColor(mixColors(color, UNSEEN_GRAY, UNSEEN_GEM_GRAYNESS));
-export const UNSEEN_SAPPHIRE = unseenGem(SAPPHIRE_COLOR);
-export const UNSEEN_RUBY = unseenGem(RUBY_COLOR);
-const UNSEEN_STAIRS = '#4a4440';
 const LABEL_PX = 13;
 const LABEL_COLOR = 'rgba(232, 228, 220, 0.6)';
 
@@ -167,7 +156,7 @@ function drawFloorBackdrop(
             ? MAP_COLORS.exit
             : explored
               ? MAP_COLORS.wall
-              : UNSEEN_WALL;
+              : UNSEEN_COLORS.wall;
           if (isDoorway) {
             strokeDoorway(ctx, x, y, dir, scale);
           } else if (isBarred(maze, grilles, x, y, dir)) {
@@ -180,7 +169,7 @@ function drawFloorBackdrop(
     }
     for (const door of secrets) {
       if (known(door.x, door.y, door.dir) === explored) {
-        const color = explored ? MAP_COLORS.secret : UNSEEN_WALL;
+        const color = explored ? MAP_COLORS.secret : UNSEEN_COLORS.wall;
         drawSecretDoor(ctx, door, scale, color);
       }
     }
@@ -194,7 +183,7 @@ function drawFloorBackdrop(
         const cell = stairCell(stair, step);
         return seen.cells[cell.y * maze.width + cell.x] !== 0;
       });
-    ctx.strokeStyle = found ? MAP_COLORS.stairs : UNSEEN_STAIRS;
+    ctx.strokeStyle = found ? MAP_COLORS.stairs : UNSEEN_COLORS.stairs;
     strokeStairs(ctx, stair, scale);
   }
 
@@ -211,7 +200,7 @@ function drawFloorBackdrop(
  */
 function drawFloorProgress(
   ctx: CanvasRenderingContext2D,
-  { maze, seen, gems = [], rubies }: ReplayFloor,
+  { maze, seen, gems = [], rubies, chests = [] }: ReplayFloor,
   points: readonly ReplayPoint[],
   position: number,
   scale: number,
@@ -229,10 +218,10 @@ function drawFloorProgress(
       rubies?.has(index) === true
         ? found
           ? MAP_COLORS.ruby
-          : UNSEEN_RUBY
+          : UNSEEN_COLORS.ruby
         : found
           ? MAP_COLORS.sapphire
-          : UNSEEN_SAPPHIRE;
+          : UNSEEN_COLORS.sapphire;
     drawDot(
       ctx,
       (index % maze.width) + 0.5,
@@ -240,6 +229,11 @@ function drawFloorProgress(
       GEM_RADIUS,
       scale,
     );
+  }
+  for (const chest of chests) {
+    const found = seen?.features[cellIndex(maze, chest.x, chest.y)] !== 0;
+    ctx.fillStyle = found ? MAP_COLORS.chest : UNSEEN_COLORS.chest;
+    drawChest(ctx, chest, scale);
   }
   if (isPlaced(maze.start)) {
     drawMarker(

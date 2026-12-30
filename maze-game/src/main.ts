@@ -1,3 +1,5 @@
+import { CHEST_SECONDS } from './chests';
+import { UNLOCK_SECONDS } from './lockeddoors';
 import { SECRET_DOOR_SECONDS } from './secretdoors';
 import { clamp01, easeInOut } from './math';
 import './style.css';
@@ -23,13 +25,14 @@ import {
   defaultMaxPath,
   gemsOfKind,
   step,
+  takeItem,
   type Action,
   type GameState,
   type StepEvent,
 } from './game';
 import { footingAt } from './floors';
 import { Fullscreen } from './fullscreen';
-import type { Arrival } from './floorscene';
+import type { Arrival, ChestOpening } from './floorscene';
 import { removeGemLight } from './gemlight';
 import { Hud, showWinStats } from './hud';
 import { actionForKey, InputQueue } from './input';
@@ -73,6 +76,12 @@ function stepDuration(event: StepEvent): number {
   if (event.kind === 'escape') {
     return ESCAPE_DURATION_MS;
   }
+  if (event.openedChest !== undefined) {
+    return CHEST_SECONDS * MS_PER_SECOND;
+  }
+  if (event.unlockedDoor === true) {
+    return UNLOCK_SECONDS * MS_PER_SECOND;
+  }
   // The step through a secret door lasts as long as its panel takes to go.
   return event.openedDoor === true
     ? SECRET_DOOR_SECONDS * MS_PER_SECOND
@@ -99,9 +108,6 @@ interface Transition {
   /** The cell being walked into, if it had not been visited before. */
   readonly newCell: number | null;
 }
-
-/** Whether the maps show north. There is no compass to find yet. */
-const HAS_COMPASS = false;
 
 class App {
   private readonly view = new MazeView(byId('view', HTMLCanvasElement));
@@ -199,6 +205,8 @@ class App {
     if (!replayRun(this.state, saved)) {
       return false;
     }
+    // An item that was still coming out of its chest is taken at once.
+    takeItem(this.state);
     this.takeGemLights();
     this.view.settle(this.state.floors);
     this.log = new RunLog(saved);
@@ -609,6 +617,12 @@ class App {
     if (event.collectedGem !== null) {
       this.sound.gem(event.collectedGem);
     }
+    if (event.unlockedDoor === true) {
+      this.sound.unlockDoor();
+    }
+    if (event.openedChest !== undefined) {
+      this.sound.chest(event.openedChest.item);
+    }
   }
 
   private showWin(): void {
@@ -654,6 +668,10 @@ class App {
     ) {
       const finished = this.transition.event;
       this.transition = null;
+      if (finished.openedChest !== undefined) {
+        takeItem(this.state);
+        this.mapStale = true;
+      }
       if (finished.kind === 'escape') {
         this.showWin();
       }
@@ -686,6 +704,20 @@ class App {
     };
   }
 
+  /** The chest the player is walking up to for the first time. */
+  private opening(now: number): ChestOpening | null {
+    const chest = this.transition?.event.openedChest;
+    if (this.transition === null || chest === undefined) {
+      return null;
+    }
+    const { event, start, duration } = this.transition;
+    return {
+      floor: floorOf(event.to),
+      chest,
+      progress: clamp01((now - start) / duration),
+    };
+  }
+
   /**
    * Draws the map again if it has changed: while the player moves or
    * turns, and after anything else that it shows has changed. Standing
@@ -705,7 +737,7 @@ class App {
         camera,
         this.minimapWidth,
         this.minimapHeight,
-        HAS_COMPASS,
+        this.state.hasCompass,
       );
       // Which way up the map is has to outlast the page. Before the first
       // action it can be left out: only a compass could change it, and a
@@ -719,7 +751,7 @@ class App {
         this.state,
         camera,
         this.minimapWidth,
-        HAS_COMPASS,
+        this.state.hasCompass,
       );
     }
   }
@@ -750,6 +782,7 @@ class App {
       this.view.render({
         camera,
         arrival: this.arrival(now),
+        opening: this.opening(now),
         floor: floorOf(this.state.pose),
         floors: this.state.floors,
         torchRange: this.state.torch,

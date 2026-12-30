@@ -1,14 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { emptyDecor } from './decor';
 import { createFloor } from './game';
-import { MAP_COLORS } from './mapdraw';
+import { MAP_COLORS, UNSEEN_COLORS } from './mapdraw';
 import { cellIndex, East, sideIndex, West } from './maze';
 import {
   drawReplayBackdrop,
   drawReplayProgress,
-  UNSEEN_RUBY,
-  UNSEEN_SAPPHIRE,
-  UNSEEN_WALL,
   type ReplayFloor,
 } from './replaymap';
 import { buildMaze } from './testing';
@@ -92,7 +89,7 @@ describe('the map of a finished run', () => {
     drawReplayBackdrop(ctx, [floor], [], SIZE_PX, SIZE_PX, []);
     expect(letters).toHaveLength(2);
     expect(letters).toContain(MAP_COLORS.secret);
-    expect(letters).toContain(UNSEEN_WALL);
+    expect(letters).toContain(UNSEEN_COLORS.wall);
   });
 
   it('shows every gem, grayer if it was never seen', () => {
@@ -100,11 +97,11 @@ describe('the map of a finished run', () => {
     const gems = [0, WIDTH - 1];
     const floor: ReplayFloor = { ...halfSeen(), gems };
     drawReplayProgress(ctx, [floor], [], 0, SIZE_PX, SIZE_PX);
-    expect(dots).toEqual([MAP_COLORS.sapphire, UNSEEN_SAPPHIRE]);
+    expect(dots).toEqual([MAP_COLORS.sapphire, UNSEEN_COLORS.sapphire]);
     dots.length = 0;
     const withRubies = { ...floor, rubies: new Set(gems) };
     drawReplayProgress(ctx, [withRubies], [], 0, SIZE_PX, SIZE_PX);
-    expect(dots).toEqual([MAP_COLORS.ruby, UNSEEN_RUBY]);
+    expect(dots).toEqual([MAP_COLORS.ruby, UNSEEN_COLORS.ruby]);
   });
 
   it('shows a doorway as two short lines', () => {
@@ -120,7 +117,7 @@ describe('the map of a finished run', () => {
     };
     expect(shortLines()).toEqual([]);
     doors[sideIndex(maze, 1, 0, East)] = 1;
-    expect(shortLines()).toEqual([UNSEEN_WALL, UNSEEN_WALL]);
+    expect(shortLines()).toEqual([UNSEEN_COLORS.wall, UNSEEN_COLORS.wall]);
     doors[sideIndex(maze, 2, 0, West)] = 1;
     expect(shortLines()).toHaveLength(4);
   });

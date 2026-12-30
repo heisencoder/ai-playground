@@ -43,6 +43,11 @@ export const GRILLE_STYLES: readonly number[] = [
   DOOR_SQUARE,
   DOOR_POINTED,
 ];
+/** Whether an opening reaches the floor: a doorway, and not a window. */
+export function isDoorStyle(style: number): boolean {
+  return style !== DOOR_NONE && openingShape(style).sill === 0;
+}
+
 /** The style of the frame around the exit portal. */
 export const EXIT_DOOR_STYLE = DOOR_ARCH;
 /** How far the exit portal is set back into its door frame. */

@@ -212,7 +212,7 @@ export function doorwayFits(
 }
 
 /** Calls `visit` for a cell and the eight around it that are on the board. */
-function forNeighborhood(
+export function forNeighborhood(
   maze: Maze,
   x: number,
   y: number,

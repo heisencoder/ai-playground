@@ -108,6 +108,29 @@ Features:
   a doorway, with six small candles that each flicker on their own. All of
   them together give as much light as one wall torch. The light of no two
   chandeliers overlaps.
+- Treasure chests, each in a dead end off the main path, which is the shortest
+  way from the start to the exit, and with its front to the way in. The first
+  step up to one takes two seconds: its lid opens in the first, and in the
+  second an item comes out, rises to eye level and is yours. Each kind has its
+  own sound. The chest stays open and holds nothing more. Chests are made of
+  the same timber as the wooden doorways, with straps of beaten iron and a
+  brass lock. There are three kinds of items:
+  - A map, one for each floor, in the dead end of that floor that is the
+    longest walk from the main path. It adds everything on that floor that
+    you have not seen to your maps, in darker colors, but for the secret
+    doors.
+  - A compass, one for each maze. Once you have it, your heading is shown
+    and the maps mark north.
+  - Keys: a tenth of the board size, rounded (1 on 10×10, 4 on 40×40). A key
+    opens one locked door, which is a doorway closed with bars and a square
+    iron lock, for good: walk into the door and both fade away in a second.
+    Barred windows stay shut.
+
+  The compass and the keys go where the walk to the main path or to the
+  nearest other chest, whichever is shorter, is longest. The smallest boards
+  may not have dead ends enough for every chest, since one is always left for
+  a gem. No secret or locked door leads into a dead end with a chest.
+
 - Max path length, set in the advanced options or with `?path=`: how many cells a
   passage grows before the maze branches off from somewhere else. It is
   twice the square root of the board size unless set (13 on 40×40); smaller values give shorter passages with more
@@ -173,14 +196,19 @@ Features:
   on a slant where they meet an arch, and mortar fills what is left. Doorways
   do not block movement or light. The exit portal stands inside a stone arch
   of its own.
-- Walls you can see through but not walk through: a doorway or a window closed
-  with iron bars. They are placed mostly where a gem, a wall torch, a
+- Walls you can see through but not walk through, unless you have a key and it
+  is a doorway: a doorway or a window closed with iron bars. They are placed mostly where a gem, a wall torch, a
   chandelier or glowing moss is in view through them, and the light of those
   passes through into the cell on the other side. The walls to the south,
   east and west of the cell in front of the exit portal always get one, so
   that the portal can be seen from outside, unless that wall belongs to a
   stairway or has a torch, or the hallway that would then see the portal has
   side passages that lead nowhere else: that would be a new dead area.
+- Locked doors never shorten the way out: a barred doorway that would make the
+  way from the start to the exit shorter if it were open becomes a barred
+  window, or a plain wall where there is no style of window left that is not
+  in use nearby. That is mostly around the exit. The others are judged with
+  every secret door and every locked door kept before them open.
 - Light passes a doorway or a barred opening only through the opening
   itself: between its sides, above its sill and under its top. A window
   throws a patch of light on the wall across from it and leaves the floor
@@ -219,7 +247,7 @@ Features:
   marked and your route animated along it; with two floors, both are shown
   side by side (one above the other on a tall screen). Walls, doorways and
   stairways you never saw are drawn darker than those on your map. All the
-  gems are shown, collected or not, and grayer if you never saw them. The replay bar has back-to-start,
+  gems and chests are shown, collected or not, and grayer if you never saw them. The replay bar has back-to-start,
   rewind, play/pause, and fast-forward buttons (rewind and fast-forward run
   at 4x) and a slider for scrubbing to any step.
 - The "You escaped" screen fits its window without scrolling: the map takes
@@ -236,8 +264,8 @@ Features:
   with an arrow in the corner shows which way north is.
 - The small map shows the part of the floor around you, about 10 cells
   across on every board. You stay in the middle, facing up, and the map
-  moves and turns with you. It can mark north with a red N, for a player
-  with a compass; there is no compass in the game yet.
+  moves and turns with you. Once you have the compass, a red N marks
+  north on it.
 - Best time per board size and number of floors, kept in `localStorage`.
 - A run that goes on after the page is left, by the back button, by closing
   the tab or by a reload: it is kept in `localStorage` with every step, and
@@ -282,6 +310,13 @@ Individual scripts: `format`, `format:check`, `lint`, `typecheck`, `test`,
 | `src/torch.ts`        | Torch range limits and dimming rates                  |
 | `src/rooms.ts`        | Rooms of two by two cells: where, and their middles   |
 | `src/secretdoors.ts`  | Secret doors: which walls, to shorten long walks back |
+| `src/lockeddoors.ts`  | Locked doors: which barred doorways stay, and keys    |
+| `src/chests.ts`       | Treasure chests: where, with what, and how they open  |
+| `src/chestmeshes.ts`  | Meshes for the chests                                 |
+| `src/doorlock.ts`     | The mesh of the lock on a locked door, and keyholes   |
+| `src/itemmeshes.ts`   | Meshes for the map, the compass and the key           |
+| `src/itemart.ts`      | The drawing on the map and the dial of the compass    |
+| `src/craft.ts`        | Builds chests and items from blocks, turned parts     |
 | `src/walltorch.ts`    | Wall torch placement; light of torches, chandeliers   |
 | `src/falloff.ts`      | Inverse-square light falloff and the fog that ends it |
 | `src/lightmap.ts`     | Occluded light maps for fixed lights, with blending   |
@@ -299,7 +334,7 @@ Individual scripts: `format`, `format:check`, `lint`, `typecheck`, `test`,
 | `src/meshbuilder.ts`  | Collects quads and triangles into one mesh            |
 | `src/mazegeometry.ts` | Meshes for walls, floor, bars, lights and cobwebs     |
 | `src/textures.ts`     | The plain bond of the bricks, and the cracks over it  |
-| `src/shaders.ts`      | GLSL for lighting, walls, floor, gems, flames, portal |
+| `src/shaders.ts`      | GLSL for lighting, walls, chests, gems, flames, etc.  |
 | `src/level.ts`        | The tile map and fixed lights of each floor           |
 | `src/gpu.ts`          | Texture helpers, and disposal of GPU resources        |
 | `src/floorscene.ts`   | The three.js scene of one floor, and the stairs       |

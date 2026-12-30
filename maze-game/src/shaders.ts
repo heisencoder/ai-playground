@@ -1,3 +1,4 @@
+import { keyCount } from './chests';
 import { maxSecretDoors } from './secretdoors';
 import { MAX_SIZE } from './settings';
 import { EXIT_COLOR, unitColor } from './palette';
@@ -278,6 +279,33 @@ const NOISE_GLSL = /* glsl */ `
   }
 `;
 
+/** The grain of wood. Needs NOISE_GLSL. */
+const TIMBER_GLSL = /* glsl */ `
+  /**
+   * Brightness of timber at a place along and across its grain, which
+   * runs along it and wanders a little. own and shade tell one piece from
+   * the next, and clear is how much of the finest grain shows.
+   */
+  float timberLevel(vec2 at, vec2 own, float shade, float clear) {
+    float wander = noise(vec2(at.x * 5.0, at.y * 30.0) + own);
+    float rings = at.y * 150.0 + wander * 5.0 + shade * 20.0;
+    float grain = 0.5 + 0.5 * sin(rings * 6.2831853) * clear;
+    float fine = noise(vec2(at.x * 30.0, at.y * 700.0) + own);
+    float streak = noise(vec2(at.x * 3.0, at.y * 90.0) - own);
+    return (0.8 + 0.2 * shade) *
+      (0.66 + 0.2 * grain + 0.12 * mix(0.5, fine, clear) + 0.16 * streak);
+  }
+`;
+
+/** Drops the fragments of what has faded away by a share, 0..1. */
+const fadeAway = (by: string): string => /* glsl */ `
+  float grainOfIt = fract(52.9829189 *
+    fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  if (grainOfIt < ${by}) {
+    discard;
+  }
+`;
+
 /** The mortar between the bricks: see buildWallGeometry. */
 export const WALL_VERTEX = /* glsl */ `
   attribute vec2 decalUv;
@@ -472,6 +500,7 @@ export const WALL_FRAGMENT = /* glsl */ `
   ${LIGHTING_GLSL}
   ${WALL_TORCH_GLSL}
   ${NOISE_GLSL}
+  ${TIMBER_GLSL}
   /** Whether this point is on the inside of the doorway of the exit. */
   float insidePortal() {
     // Its arch, as in archHeight: two arcs for a pointed one.
@@ -503,24 +532,13 @@ export const WALL_FRAGMENT = /* glsl */ `
       level = mix(level, ${f(MORTAR_BRIGHTNESS)}, vPlug);
       // The panel of a door that is opening fades away grain by grain.
       if (vOpen > 0.0) {
-        float grainOfIt = fract(52.9829189 *
-          fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-        if (grainOfIt < vOpen) {
-          discard;
-        }
+        ${fadeAway('vOpen')}
       }
     #endif
     vec3 color = uWallColor * level;
     #ifdef WHOLE
       if (vStone.z > ${f(MATERIAL_TIMBER - 0.5)}) {
-        // Wood: grain that runs along the timber and wanders a little.
-        float wander = noise(vec2(vStone.x * 5.0, vStone.y * 30.0) + own);
-        float rings = vStone.y * 150.0 + wander * 5.0 + vTone.x * 20.0;
-        float grain = 0.5 + 0.5 * sin(rings * 6.2831853);
-        float fine = noise(vec2(vStone.x * 30.0, vStone.y * 700.0) + own);
-        float streak = noise(vec2(vStone.x * 3.0, vStone.y * 90.0) - own);
-        level = (0.8 + 0.2 * vTone.x) *
-          (0.66 + 0.2 * grain + 0.12 * fine + 0.16 * streak);
+        level = timberLevel(vStone.xy, own, vTone.x, 1.0);
         color = ${vec3(TIMBER_COLOR)} * level;
       } else if (vStone.z > ${f(MATERIAL_STONE - 0.5)}) {
         // Dressed stone: grayer than the bricks, and finely speckled.
@@ -709,7 +727,7 @@ function nearClip(at: string): string {
 }
 
 /**
- * Torch bodies and the bars of barred openings: surfaces of one flat
+ * Torch bodies and chandeliers: surfaces of one flat
  * color. Define NEAR_CLIP for torches, which have a `pivot` attribute.
  */
 export const SOLID_VERTEX = /* glsl */ `
@@ -728,6 +746,33 @@ export const SOLID_VERTEX = /* glsl */ `
   }
 `;
 
+/** The most locked doors of a floor that can be opened: one for each key. */
+export const UNLOCKED_SLOTS = keyCount(MAX_SIZE);
+/** The bars this close to the middle of a door are those of that door. */
+const DOOR_BARS_REACH = 0.45;
+
+/**
+ * Fading what closes a door away as it is unlocked. Define BARS for it.
+ * Needs LIGHTING_GLSL.
+ */
+const UNLOCKED_GLSL = /* glsl */ `
+  #ifdef BARS
+    /** Where the middle of each unlocked door is, and how far open it is. */
+    uniform vec3 uUnlocked[${UNLOCKED_SLOTS}];
+  #endif
+  void fadeUnlocked() {
+    #ifdef BARS
+      for (int slot = 0; slot < ${UNLOCKED_SLOTS}; slot++) {
+        vec3 door = uUnlocked[slot];
+        if (door.z > 0.0 &&
+            distance(vWorld.xz, door.xy) < ${f(DOOR_BARS_REACH)}) {
+          ${fadeAway('door.z')}
+        }
+      }
+    #endif
+  }
+`;
+
 export const SOLID_FRAGMENT = /* glsl */ `
   varying vec3 vColor;
   ${LIGHTING_GLSL}
@@ -739,6 +784,202 @@ export const SOLID_FRAGMENT = /* glsl */ `
     float level = dot(vColor, vec3(0.5));
     gl_FragColor = vec4(
       dithered(vColor * lit + EXIT_GLOW * fixedLight.a * level), 1.0);
+  }
+`;
+
+/** The chests and the items in them: see craft.ts for the attributes. */
+export const CRAFTED_VERTEX = /* glsl */ `
+  attribute vec3 color;
+  attribute vec4 grain;
+  attribute vec3 paint;
+  varying vec3 vColor;
+  varying vec4 vGrain;
+  varying vec3 vPaint;
+  ${WORLD_VERTEX}
+  void main() {
+    vColor = color;
+    vGrain = grain;
+    vPaint = paint;
+    passWorld();
+  }
+`;
+
+/**
+ * Timber like that of the doorways, forged iron, brass, parchment, the dial
+ * of a compass and enamel. Define GLOWING for the items, which can be seen
+ * without any light, and BARS for the bars of doors and windows and the
+ * locks of doors, which fade away from doors that are unlocked.
+ */
+export const CRAFTED_FRAGMENT = /* glsl */ `
+  varying vec3 vColor;
+  /** Place along and across the grain, what tells pieces apart, material. */
+  varying vec4 vGrain;
+  /** Place on a picture, and its number, or less than 0 for none. */
+  varying vec3 vPaint;
+  /** Dark and red ink of each picture: see itemart.ts. */
+  uniform sampler2DArray uItemArt;
+  ${LIGHTING_GLSL}
+  ${UNLOCKED_GLSL}
+  ${WALL_TORCH_GLSL}
+  ${NOISE_GLSL}
+  ${TIMBER_GLSL}
+
+  /** The normal of a surface with bumps of this height, in world units. */
+  vec3 bumped(vec3 normal, float height) {
+    vec3 alongX = dFdx(vWorld);
+    vec3 alongY = dFdy(vWorld);
+    vec3 acrossX = cross(alongY, normal);
+    vec3 acrossY = cross(normal, alongX);
+    float area = dot(alongX, acrossX);
+    vec3 slope =
+      sign(area) * (dFdx(height) * acrossX + dFdy(height) * acrossY);
+    return normalize(abs(area) * normal - slope);
+  }
+
+  /** What polished metal mirrors: a bright side, a dark floor, a glint. */
+  float mirrored(vec3 way) {
+    float sky = smoothstep(-0.5, 0.9, way.y);
+    float band = exp(-pow((way.y - 0.25) * 5.0, 2.0));
+    return 0.22 + 0.5 * sky + 0.45 * band;
+  }
+
+  void main() {
+    fadeUnlocked();
+    vec3 normal = normalize(vNormal);
+    vec3 toEye = normalize(uEye - vWorld);
+    int material = int(vGrain.w + 0.5);
+    vec2 at = vGrain.xy;
+    vec2 own = vec2(vGrain.z * 53.0, fract(vGrain.z * 7.3) * 29.0);
+    // The finest detail fades out where a pixel covers too much of it.
+    float pixel = max(length(dFdx(at)), length(dFdy(at)));
+    float clear = 1.0 - smoothstep(0.0022, 0.0055, pixel);
+    vec3 color = vColor;
+    float height = 0.0;
+    /** How much it shines, how sharply, and how much of a mirror it is. */
+    float shine = 0.0;
+    float gloss = 20.0;
+    float mirror = 0.0;
+    if (material == 0) {
+      float level = timberLevel(at, own, fract(vGrain.z * 3.7), clear);
+      // Worn and stained in places.
+      float stain = noise(at * vec2(9.0, 26.0) + own.yx);
+      color *= ${vec3(TIMBER_COLOR)} * level * (0.82 + 0.3 * stain);
+      height = level * 0.0016 * clear;
+      shine = 0.1;
+      gloss = 14.0;
+    } else if (material == 1) {
+      // Beaten by a hammer, and rusty in places.
+      vec2 spot = at * 95.0 + own;
+      float beaten = noise(spot);
+      float rust = smoothstep(0.52, 0.8,
+        0.65 * noise(at * 38.0 - own) + 0.35 * noise(at * 210.0 + own));
+      color *= mix(vec3(0.27, 0.265, 0.28), vec3(0.4, 0.2, 0.1), rust * 0.75) *
+        (0.8 + 0.3 * beaten);
+      height = beaten * 0.0022 * clear;
+      shine = 0.55 * (1.0 - 0.8 * rust);
+      gloss = 18.0;
+      mirror = 0.45 * (1.0 - rust);
+    } else if (material == 2) {
+      // Darker where hands do not polish it, with fine scratches.
+      float tarnish = smoothstep(0.35, 0.8,
+        0.6 * noise(at * 55.0 + own) + 0.4 * noise(at * 190.0 - own));
+      float scratch = noise(vec2(at.x * 90.0, at.y * 900.0) + own);
+      color *= mix(vec3(0.86, 0.63, 0.27), vec3(0.43, 0.29, 0.12),
+        tarnish * 0.7) * (0.92 + 0.12 * mix(0.5, scratch, clear));
+      height = noise(at * 120.0 + own) * 0.0006 * clear;
+      shine = 0.9 * (1.0 - 0.5 * tarnish);
+      gloss = 42.0;
+      mirror = 0.72;
+    } else if (material == 3) {
+      // Old and blotched, with fibers, and brown toward its frayed edges.
+      float blotch = 0.6 * noise(at * 42.0 + own) + 0.4 * noise(at * 110.0);
+      float fiber = noise(vec2(at.x * 160.0, at.y * 900.0));
+      float speck = grain(at * 1100.0);
+      float worn = 0.35 * blotch;
+      if (vPaint.z > -0.9) {
+        float edge = min(vPaint.x, 1.0 - vPaint.x);
+        float frayed = 0.012 + 0.03 * noise(vec2(
+          vPaint.y * 13.0 + step(0.5, vPaint.x) * 40.0, 3.5)) +
+          0.012 * noise(vec2(vPaint.y * 60.0, vPaint.x > 0.5 ? 9.5 : 1.5));
+        if (edge < frayed) {
+          discard;
+        }
+        worn += 0.75 * (1.0 - smoothstep(0.0, 0.07, edge - frayed));
+      }
+      color *= mix(vec3(0.88, 0.77, 0.55), vec3(0.52, 0.34, 0.17), worn) *
+        (0.88 + mix(0.1, 0.12 * fiber + 0.08 * speck, clear));
+      height = (blotch * 0.0012 + fiber * 0.0001) * clear;
+    } else if (material == 4) {
+      float aged = noise(at * 45.0 + own);
+      float rim = smoothstep(0.36, 0.5, length(vPaint.xy - 0.5));
+      color *= mix(vec3(0.93, 0.88, 0.74), vec3(0.62, 0.48, 0.28),
+        0.3 * aged + 0.5 * rim);
+      // Under glass.
+      shine = 0.5;
+      gloss = 60.0;
+    } else if (material == 6) {
+      // Dull iron, mottled as finely as the bricks are. It goes by the
+      // place in the maze, so that a lock and its bars are of a piece.
+      vec2 spot = vec2(vWorld.x + vWorld.z, vWorld.y + 0.3 * vWorld.z);
+      color *= vec3(0.25, 0.243, 0.262) * (0.72 +
+        0.34 * noise(spot * 36.0) + 0.3 * grain(spot * 260.0));
+      // Its sides fall off into the dark, which shows that it is round.
+      color *= 0.55 + 0.55 * max(dot(normal, toEye), 0.0);
+      shine = 0.16;
+      gloss = 9.0;
+    } else {
+      shine = 0.8;
+      gloss = 36.0;
+      mirror = 0.2;
+    }
+    if (vPaint.z > -0.1) {
+      float picture = floor(vPaint.z + 0.5) * 2.0;
+      float ink = texture(uItemArt, vec3(vPaint.xy, picture)).r;
+      float red = texture(uItemArt, vec3(vPaint.xy, picture + 1.0)).r;
+      // The ink has soaked in unevenly.
+      float soaked = 0.72 + 0.28 * noise(vPaint.xy * 60.0);
+      color = mix(color, color * vec3(0.2, 0.13, 0.1), ink * soaked);
+      color = mix(color, vec3(0.62, 0.08, 0.05), red * soaked);
+    }
+
+    vec3 face = normal;
+    normal = bumped(normal, height);
+    vec4 fixedLight = fixedLights(face);
+    vec3 toTorch = normalize(uTorchPosition - vWorld);
+    vec3 toLight = vec3(0.0);
+    float relief = 1.0;
+    if (fixedLight.r > 0.002) {
+      toLight = wallTorchDirection(face);
+      relief = clamp(1.0 + ${f(RELIEF_CONTRAST)} *
+        (dot(normal, toLight) - 0.45), 0.35, 1.6);
+    }
+    vec3 lit = surfaceLight(fixedLight, torchLight(normal), relief);
+    // The torch is close to the eye and would light every side alike, so
+    // the shape is brought out by how far each side is turned away.
+    lit *= 0.62 + 0.38 * dot(normal, toEye) + 0.14 * normal.y;
+    #ifdef GLOWING
+      float facing = max(dot(normal, toEye), 0.0);
+      // Never past its own colors, or they would fade to white.
+      lit = clamp(lit, vec3(0.42 + 0.4 * facing + 0.16 * normal.y), vec3(1.0));
+      toTorch = normalize(toEye + vec3(0.0, 0.55, 0.0) +
+        0.45 * normalize(cross(vec3(0.0, 1.0, 0.0), toEye)));
+    #endif
+    vec3 shown = color * lit;
+    if (shine > 0.0) {
+      vec3 mirrorWay = reflect(-toEye, normal);
+      shown = mix(
+        shown, color * lit * 1.7 * mirrored(mirrorWay), mirror);
+      float glint = pow(
+        max(dot(normal, normalize(toTorch + toEye)), 0.0), gloss);
+      float flame = fixedLight.r * uPulse.x * pow(
+        max(dot(normal, normalize(toLight + toEye)), 0.0), gloss);
+      vec3 sheen = mix(vec3(1.0, 0.9, 0.75), color * 1.6, mirror);
+      shown += sheen * shine *
+        (glint * min(max(lit.r, lit.g), 1.0) * 0.6 + flame * 0.7);
+    }
+    float level = dot(color, vec3(0.5));
+    gl_FragColor = vec4(
+      dithered(shown + EXIT_GLOW * fixedLight.a * level), 1.0);
   }
 `;
 

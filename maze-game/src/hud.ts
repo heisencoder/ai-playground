@@ -12,20 +12,28 @@ function setText(element: HTMLElement, text: string): void {
   }
 }
 
-/** The readouts over the view: time, steps, rubies, torch and heading. */
+/** The readouts over the view: time, steps, rubies, torch, heading and keys. */
 export class Hud {
   private readonly time = byId('hud-time', HTMLElement);
   private readonly steps = byId('hud-steps', HTMLElement);
   private readonly rubies = byId('hud-rubies', HTMLElement);
   private readonly torch = byId('hud-torch', HTMLElement);
   private readonly compass = byId('hud-compass', HTMLElement);
+  private readonly compassItem = byId('hud-compass-item', HTMLElement);
+  private readonly keys = byId('hud-keys', HTMLElement);
+  private readonly keysItem = byId('hud-keys-item', HTMLElement);
 
   update(state: GameState, elapsedMs: number): void {
     setText(this.time, formatTime(elapsedMs));
     setText(this.steps, String(state.steps));
     setText(this.rubies, `${rubiesCollected(state)}/${state.totalRubies}`);
     setText(this.torch, state.torch.toFixed(1));
+    // The heading is shown once the compass is found, and the keys while
+    // there are any.
+    this.compassItem.hidden = !state.hasCompass;
     setText(this.compass, COMPASS[state.pose.dir]);
+    this.keysItem.hidden = state.keys === 0;
+    setText(this.keys, String(state.keys));
   }
 }
 
