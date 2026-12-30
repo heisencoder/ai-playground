@@ -55,6 +55,7 @@ import {
   readQuery,
   saveBest,
 } from './settings';
+import { afterPaint, hideSplash, showSplashError } from './splash';
 import { MazeView } from './view3d';
 
 const STEP_DURATION_MS = 100;
@@ -160,7 +161,10 @@ class App {
   }
 
   start(): void {
-    requestAnimationFrame(this.frame);
+    requestAnimationFrame((now) => {
+      this.frame(now);
+      hideSplash();
+    });
   }
 
   /**
@@ -677,11 +681,15 @@ class App {
   };
 }
 
-try {
-  new App().start();
-} catch (error) {
-  // The 3D view could not be created: most likely WebGL 2 is unavailable.
-  console.error(error);
-  byId('info', HTMLDivElement).textContent =
-    'Maze Escape needs WebGL 2, which this browser did not provide.';
-}
+// Building the maze holds up the page, so the splash screen goes up first.
+afterPaint(() => {
+  try {
+    new App().start();
+  } catch (error) {
+    // The 3D view could not be created: most likely WebGL 2 is unavailable.
+    console.error(error);
+    showSplashError(
+      'Maze Escape needs WebGL 2, which this browser did not provide.',
+    );
+  }
+});
