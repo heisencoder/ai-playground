@@ -14,9 +14,11 @@ import {
   FloorScene,
   SharedArt,
   type Arrival,
+  type ChestOpening,
 } from './floorscene';
 import { ResourcePool } from './gpu';
 import type { Level } from './level';
+import type { UnlockedDoor } from './lockeddoors';
 import type { SampleRegion } from './lightmap';
 import type { GemKind } from './torch';
 import {
@@ -33,18 +35,22 @@ export interface Frame {
   readonly camera: CameraPose;
   /** The cell being entered for the first time, if any. */
   readonly arrival: Arrival | null;
+  /** The chest that is being opened, if any. */
+  readonly opening: ChestOpening | null;
   /** The floor the player is on. */
   readonly floor: number;
   /**
    * For each floor: cell indices of the gems still there and of the
    * rubies there were at the start, cells walked,
-   * and which secret doors the player has been through.
+   * which secret doors the player has been through and which locked doors
+   * they have opened.
    */
   readonly floors: readonly {
     readonly gems: ReadonlySet<number>;
     readonly rubies: ReadonlySet<number>;
     readonly visited: Uint8Array;
     readonly secrets: readonly { found: boolean }[];
+    readonly unlocked: readonly UnlockedDoor[];
   }[];
   /** How far the player's torch reaches, in cells (may be fractional). */
   readonly torchRange: number;
@@ -200,6 +206,8 @@ export class MazeView {
       floor.syncVisited(frame.floors[index].visited, arriving);
       floor.syncGems(frame.floors[index], time);
       floor.syncSecrets(frame.floors[index].secrets, elapsed);
+      floor.syncUnlocked(frame.floors[index].unlocked, elapsed);
+      floor.syncChests(frame.opening?.floor === index ? frame.opening : null);
       this.renderer.render(floor.scene, this.camera);
       if (index === this.floors.length - 1) {
         this.renderer.render(this.stairScene, this.camera);

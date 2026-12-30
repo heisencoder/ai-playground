@@ -134,12 +134,13 @@ export function pickRubies(gems: readonly number[], rng: Rng): number[] {
  * evenly along that way, in view from it, and the others over the rest of
  * the maze, about as many in view there: see gemsElsewhere. So a player
  * finds as much light on a wrong way as on the right one. A share of those
- * in each of the two parts are rubies.
+ * in each of the two parts are rubies. None goes in the places `taken`.
  */
 export function placeGems(
   mazes: readonly Maze[],
   stairs: readonly Stairway[],
   rng: Rng,
+  taken: ReadonlySet<number> = new Set(),
 ): FloorGems[] {
   const walks = new Walks(mazes, (x, y, floor) =>
     floorAfterMove(stairs, x, y, floor),
@@ -152,7 +153,9 @@ export function placeGems(
   const parents = walks.parentsFrom(start);
   const route = walks.route(start, placeOf('exit'));
   const onRoute = new Set(route);
-  const ends = walks.deadEnds().filter((place) => !onRoute.has(place));
+  const ends = walks
+    .deadEnds()
+    .filter((place) => !onRoute.has(place) && !taken.has(place));
   const nearRoute = placeRouteGems(
     endsInView(parents, route, ends),
     route.length,

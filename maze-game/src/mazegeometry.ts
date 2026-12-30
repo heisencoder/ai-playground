@@ -1062,7 +1062,7 @@ export function buildPortalGeometry(maze: Maze): BufferGeometry {
 }
 
 /** Adds a bar of square section between two points. */
-function addBar(
+export function addBar(
   builder: MeshBuilder,
   from: Vec3,
   to: Vec3,

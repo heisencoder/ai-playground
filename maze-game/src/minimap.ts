@@ -15,6 +15,7 @@ import {
 import { chandelierRooms, roomCells } from './rooms';
 import {
   drawArrow,
+  drawChest,
   drawDot,
   drawSecretDoor,
   GEM_RADIUS,
@@ -28,11 +29,16 @@ import {
   lineWidth,
   MAP_DETAIL_WIDTH,
   MAP_WALL_WIDTH,
+  UNSEEN_COLORS,
 } from './mapdraw';
 import { isBarred, isEdgeSeen } from './visibility';
 import { worldToCell } from './world';
 
+type MapColors = Readonly<Record<keyof typeof UNSEEN_COLORS, string>>;
+
 const PADDING = 6;
+/** Cells of a floor whose map was found that have not been seen. */
+const FLOOR_UNSEEN = 'rgba(255, 255, 255, 0.05)';
 const FLOOR_SEEN = 'rgba(255, 255, 255, 0.1)';
 const FLOOR_VISITED = 'rgba(255, 255, 255, 0.22)';
 const TORCH_RADIUS = 0.14;
@@ -55,6 +61,9 @@ const FULL_MARGIN = 28;
  * dots across it), doorways as a gap, stairways, and the gems, wall torches, chandeliers and
  * glowing moss that have been in view, whether or not the floor of their
  * cell has.
+ * Once the player has the map of the floor, the rest of it is drawn too, in
+ * darker colors, as on the map of a finished run; but its secret doors look
+ * like any other wall.
  * With a camera, the player's marker as well.
  */
 export function drawFloorMap(
@@ -74,12 +83,26 @@ export function drawFloorMap(
     wallTorches,
     rooms,
     secrets,
+    chests,
+    hasMap,
   } = state.floors[floor];
   ctx.lineWidth = lineWidth(scale, MAP_WALL_WIDTH);
   ctx.lineCap = 'round';
 
   // Each kind of thing is drawn in one go: a large map has thousands of
   // walls, and drawing them one at a time is slow.
+  if (hasMap) {
+    ctx.fillStyle = FLOOR_UNSEEN;
+    ctx.beginPath();
+    seen.cells.forEach((isSeen, index) => {
+      if (isSeen === 0) {
+        const x = index % maze.width;
+        const y = Math.floor(index / maze.width);
+        ctx.rect(x * scale, y * scale, scale, scale);
+      }
+    });
+    ctx.fill();
+  }
   for (const walked of [false, true]) {
     ctx.fillStyle = walked ? FLOOR_VISITED : FLOOR_SEEN;
     ctx.beginPath();
@@ -95,32 +118,38 @@ export function drawFloorMap(
   }
   const isExit = (x: number, y: number, dir: Direction): boolean =>
     x === maze.exit.x && y === maze.exit.y && dir === North;
-  ctx.strokeStyle = MAP_COLORS.wall;
-  ctx.beginPath();
-  const barred: [number, number, Direction][] = [];
-  for (let y = 0; y < maze.height; y++) {
-    for (let x = 0; x < maze.width; x++) {
-      for (const dir of DIRECTIONS) {
-        if (!isEdgeSeen(maze, seen, x, y, dir) || isExit(x, y, dir)) {
-          continue;
-        }
-        if (!hasWall(maze, x, y, dir)) {
-          if (decor.doors[sideIndex(maze, x, y, dir)] !== 0) {
-            traceDoorway(ctx, x, y, dir, scale);
+  // What has not been seen first, so that what has lies on top.
+  for (const known of hasMap ? [false, true] : [true]) {
+    ctx.strokeStyle = known ? MAP_COLORS.wall : UNSEEN_COLORS.wall;
+    ctx.beginPath();
+    const barred: [number, number, Direction][] = [];
+    for (let y = 0; y < maze.height; y++) {
+      for (let x = 0; x < maze.width; x++) {
+        for (const dir of DIRECTIONS) {
+          if (
+            isEdgeSeen(maze, seen, x, y, dir) !== known ||
+            isExit(x, y, dir)
+          ) {
+            continue;
           }
-          continue;
-        }
-        if (isBarred(maze, decor.grilles, x, y, dir)) {
-          barred.push([x, y, dir]);
-        } else {
-          traceWall(ctx, x, y, dir, scale);
+          if (!hasWall(maze, x, y, dir)) {
+            if (decor.doors[sideIndex(maze, x, y, dir)] !== 0) {
+              traceDoorway(ctx, x, y, dir, scale);
+            }
+            continue;
+          }
+          if (isBarred(maze, decor.grilles, x, y, dir)) {
+            barred.push([x, y, dir]);
+          } else {
+            traceWall(ctx, x, y, dir, scale);
+          }
         }
       }
     }
-  }
-  ctx.stroke();
-  for (const [x, y, dir] of barred) {
-    strokeBarredWall(ctx, x, y, dir, scale);
+    ctx.stroke();
+    for (const [x, y, dir] of barred) {
+      strokeBarredWall(ctx, x, y, dir, scale);
+    }
   }
   // A secret door is on the map once the player has been through it.
   for (const door of secrets) {
@@ -128,16 +157,28 @@ export function drawFloorMap(
       drawSecretDoor(ctx, door, scale);
     }
   }
-  if (
-    isPlaced(maze.exit) &&
-    isEdgeSeen(maze, seen, maze.exit.x, maze.exit.y, North)
-  ) {
-    ctx.strokeStyle = MAP_COLORS.exit;
+  /** The colors for a thing: null for one that is not on the map. */
+  const colorsFor = (isSeen: boolean): MapColors | null =>
+    isSeen ? MAP_COLORS : hasMap ? UNSEEN_COLORS : null;
+  const exitColors = isPlaced(maze.exit)
+    ? colorsFor(isEdgeSeen(maze, seen, maze.exit.x, maze.exit.y, North))
+    : null;
+  if (exitColors !== null) {
+    ctx.strokeStyle = exitColors.exit;
     strokeWall(ctx, maze.exit.x, maze.exit.y, North, scale);
   }
+  for (const chest of chests) {
+    const index = cellIndex(maze, chest.x, chest.y);
+    const colors = colorsFor(seen.features[index] !== 0);
+    if (colors !== null) {
+      ctx.fillStyle = colors.chest;
+      drawChest(ctx, chest, scale);
+    }
+  }
   for (const index of gems) {
-    if (seen.features[index] !== 0) {
-      ctx.fillStyle = rubies.has(index) ? MAP_COLORS.ruby : MAP_COLORS.sapphire;
+    const colors = colorsFor(seen.features[index] !== 0);
+    if (colors !== null) {
+      ctx.fillStyle = rubies.has(index) ? colors.ruby : colors.sapphire;
       drawDot(
         ctx,
         (index % maze.width) + 0.5,
@@ -147,7 +188,6 @@ export function drawFloorMap(
       );
     }
   }
-  ctx.strokeStyle = MAP_COLORS.stairs;
   ctx.lineWidth = lineWidth(scale, MAP_DETAIL_WIDTH);
   for (const stair of state.stairs) {
     // Shown once any of it has been seen from this floor.
@@ -155,7 +195,9 @@ export function drawFloorMap(
       const cell = stairCell(stair, step);
       return seen.cells[cellIndex(maze, cell.x, cell.y)] !== 0;
     });
-    if (known) {
+    const colors = colorsFor(known);
+    if (colors !== null) {
+      ctx.strokeStyle = colors.stairs;
       strokeStairs(ctx, stair, scale);
     }
   }

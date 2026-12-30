@@ -85,7 +85,7 @@ export class ReplayView {
     history: readonly Pose[],
   ): void {
     this.floors = floors.map(
-      ({ maze, decor, seen, secrets, allGems, rubies }) => ({
+      ({ maze, decor, seen, secrets, allGems, rubies, chests }) => ({
         maze,
         doors: decor.doors,
         grilles: decor.grilles,
@@ -93,6 +93,7 @@ export class ReplayView {
         secrets,
         gems: allGems,
         rubies,
+        chests,
       }),
     );
     this.stairs = stairs;

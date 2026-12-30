@@ -1,3 +1,4 @@
+import { keyCount } from './chests';
 import { maxSecretDoors } from './secretdoors';
 import { MAX_SIZE } from './settings';
 import { EXIT_COLOR, unitColor } from './palette';
@@ -279,6 +280,15 @@ const NOISE_GLSL = /* glsl */ `
 `;
 
 /** The mortar between the bricks: see buildWallGeometry. */
+/** Drops the fragments of what has faded away by a share, 0..1. */
+const fadeAway = (by: string): string => /* glsl */ `
+  float grainOfIt = fract(52.9829189 *
+    fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  if (grainOfIt < ${by}) {
+    discard;
+  }
+`;
+
 export const WALL_VERTEX = /* glsl */ `
   attribute vec2 decalUv;
   attribute float decal;
@@ -503,11 +513,7 @@ export const WALL_FRAGMENT = /* glsl */ `
       level = mix(level, ${f(MORTAR_BRIGHTNESS)}, vPlug);
       // The panel of a door that is opening fades away grain by grain.
       if (vOpen > 0.0) {
-        float grainOfIt = fract(52.9829189 *
-          fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-        if (grainOfIt < vOpen) {
-          discard;
-        }
+        ${fadeAway('vOpen')}
       }
     #endif
     vec3 color = uWallColor * level;
@@ -728,13 +734,40 @@ export const SOLID_VERTEX = /* glsl */ `
   }
 `;
 
+/** The most locked doors of a floor that can be opened: one for each key. */
+export const UNLOCKED_SLOTS = keyCount(MAX_SIZE);
+/** The bars this close to the middle of a door are those of that door. */
+const DOOR_BARS_REACH = 0.45;
+
+/**
+ * Define BARS for the bars of doors and windows, which fade away from doors
+ * that are unlocked, and GLOWING for what can be seen without any light.
+ */
 export const SOLID_FRAGMENT = /* glsl */ `
   varying vec3 vColor;
+  #ifdef BARS
+    /** Where the middle of each unlocked door is, and how far open it is. */
+    uniform vec3 uUnlocked[${UNLOCKED_SLOTS}];
+  #endif
   ${LIGHTING_GLSL}
   void main() {
+    #ifdef BARS
+      for (int slot = 0; slot < ${UNLOCKED_SLOTS}; slot++) {
+        vec3 door = uUnlocked[slot];
+        if (door.z > 0.0 &&
+            distance(vWorld.xz, door.xy) < ${f(DOOR_BARS_REACH)}) {
+          ${fadeAway('door.z')}
+        }
+      }
+    #endif
     vec3 normal = normalize(vNormal);
     vec4 fixedLight = fixedLights(normal);
     vec3 lit = surfaceLight(fixedLight, torchLight(normal));
+    #ifdef GLOWING
+      float facing = abs(dot(normal, normalize(uEye - vWorld)));
+      // Never past its own colors, or they would fade to white.
+      lit = clamp(lit, vec3(0.45 + 0.35 * facing + 0.2 * normal.y), vec3(1.0));
+    #endif
     // They take the portal's glow by how light they are.
     float level = dot(vColor, vec3(0.5));
     gl_FragColor = vec4(

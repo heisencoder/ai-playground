@@ -1,6 +1,17 @@
+import {
+  buildChestBody,
+  buildChestLid,
+  buildItems,
+  CHEST_DEPTH,
+  CHEST_HEIGHT,
+} from './chestmeshes';
+import { itemRise, lidOpening, type Chest } from './chests';
+import { UNLOCK_SECONDS, type UnlockedDoor } from './lockeddoors';
+import { FULL_TURN } from './math';
 import { SECRET_DOOR_SECONDS } from './secretdoors';
 import {
   DoubleSide,
+  Group,
   Mesh,
   NearestFilter,
   OctahedronGeometry,
@@ -59,7 +70,7 @@ import {
   writeLightChannel,
   type LightImage,
 } from './lighttexture';
-import { isPlaced, isShaft } from './maze';
+import { DX, DY, isPlaced, isShaft } from './maze';
 import {
   buildBarGeometry,
   buildBrickGeometries,
@@ -94,6 +105,7 @@ import {
   WALL_FRAGMENT,
   WALL_VERTEX,
   SECRET_SLOTS,
+  UNLOCKED_SLOTS,
 } from './shaders';
 import {
   BRICK_TEXTURE_HEIGHT,
@@ -102,7 +114,7 @@ import {
 } from './textures';
 import type { GemKind } from './torch';
 import { buildTorchDirections } from './walltorch';
-import { cellCenter } from './world';
+import { cellCenter, PERIOD } from './world';
 
 /**
  * The scenes the view draws: one for each floor of a maze and one for its
@@ -130,6 +142,21 @@ const SLAB_RENDER_ORDER = 1e6;
 /** How dark the mortar between the bricks of the steps is. */
 const STEP_MORTAR_SHADE = 0.45;
 
+/** How far behind the middle of its cell a chest stands. */
+const CHEST_SETBACK = 0.225;
+/** How far the lid turns to open: a little past upright. */
+const LID_TURN = 1.8;
+/** Height of the middle of an item before it comes out of its chest. */
+const ITEM_BOTTOM = CHEST_HEIGHT / 2;
+
+/** A chest that the player is walking up to for the first time. */
+export interface ChestOpening {
+  readonly floor: number;
+  readonly chest: Chest;
+  /** How much of the step has passed, 0..1. */
+  readonly progress: number;
+}
+
 /** A cell the player is walking into for the first time. */
 export interface Arrival {
   /** The floor the cell is on. */
@@ -153,6 +180,9 @@ export class SharedArt {
   /** How each decal is drawn: see uDecalDraw in the shaders. */
   readonly decalDraw: number[];
   readonly gemGeometry = new OctahedronGeometry(GEM_RADIUS);
+  readonly chestBody = buildChestBody();
+  readonly chestLid = buildChestLid();
+  readonly items = buildItems();
   /** Seconds since the view started. */
   readonly time = { value: 0 };
   /** Where the flickering has moved the player's torch and the flames. */
@@ -271,6 +301,14 @@ export class FloorScene {
   readonly visitedTexture: DataTexture;
   /** How far open each secret door is: see `uSecretOpen` in the shaders. */
   private readonly secretOpen = new Array<number>(SECRET_SLOTS).fill(0);
+  /** Where each unlocked door is, and how far its bars have faded. */
+  private readonly unlocked = Array.from(
+    { length: UNLOCKED_SLOTS },
+    () => new Vector3(),
+  );
+  private readonly chests: { chest: Chest; group: Group; lid: Mesh }[];
+  /** What is coming out of a chest. */
+  private readonly item: Mesh;
   private readonly gemMaterials: Record<GemKind, ShaderMaterial>;
   private readonly gems = new Map<number, Mesh>();
   /** The walls, in the chunks that have any. */
@@ -337,6 +375,13 @@ export class FloorScene {
     };
 
     this.chunks = this.buildWalls(grid);
+    this.chests = this.buildChests();
+    this.item = new Mesh(
+      art.items.map,
+      this.lit(SOLID_VERTEX, SOLID_FRAGMENT, {}, { GLOWING: '' }),
+    );
+    this.item.visible = false;
+    this.scene.add(this.item);
     // The stairways pass through the floor of every floor but the lowest,
     // and through the ceiling of every one but the highest.
     this.buildSlabs(index < count - 1 ? stairs : [], index > 0 ? stairs : []);
@@ -422,7 +467,12 @@ export class FloorScene {
     const stoneMaterial = this.lit(BRICK_VERTEX, WALL_FRAGMENT, wallUniforms, {
       WHOLE: '',
     });
-    const barMaterial = this.lit(SOLID_VERTEX, SOLID_FRAGMENT, {});
+    const barMaterial = this.lit(
+      SOLID_VERTEX,
+      SOLID_FRAGMENT,
+      { uUnlocked: { value: this.unlocked } },
+      { BARS: '' },
+    );
     const torchMaterial = this.lit(
       SOLID_VERTEX,
       SOLID_FRAGMENT,
@@ -541,6 +591,26 @@ export class FloorScene {
       buildChandelierGeometry(this.level.chandeliers),
       this.lit(SOLID_VERTEX, SOLID_FRAGMENT, {}),
     );
+  }
+
+  /** The chests, each against the wall that faces the way in. */
+  private buildChests(): { chest: Chest; group: Group; lid: Mesh }[] {
+    const { art } = this;
+    const material = this.lit(SOLID_VERTEX, SOLID_FRAGMENT, {});
+    return this.level.chests.map((chest) => {
+      const group = new Group();
+      const lid = new Mesh(art.chestLid, material);
+      lid.position.set(0, CHEST_HEIGHT, -CHEST_DEPTH / 2);
+      group.add(new Mesh(art.chestBody, material), lid);
+      group.position.set(
+        cellCenter(chest.x) - DX[chest.dir] * CHEST_SETBACK,
+        0,
+        cellCenter(chest.y) - DY[chest.dir] * CHEST_SETBACK,
+      );
+      group.rotation.y = Math.atan2(DX[chest.dir], DY[chest.dir]);
+      this.scene.add(group);
+      return { chest, group, lid };
+    });
   }
 
   private buildFlames(): void {
@@ -662,6 +732,43 @@ export class FloorScene {
         );
       }
     });
+  }
+
+  /** Fades away the bars of each door that has been unlocked. */
+  syncUnlocked(doors: readonly UnlockedDoor[], seconds: number): void {
+    doors.slice(0, UNLOCKED_SLOTS).forEach(({ x, y, dir }, slot) => {
+      const door = this.unlocked[slot];
+      door.set(
+        cellCenter(x) + (DX[dir] * PERIOD) / 2,
+        cellCenter(y) + (DY[dir] * PERIOD) / 2,
+        Math.min(1, door.z + seconds / UNLOCK_SECONDS),
+      );
+    });
+  }
+
+  /** Opens the chests, and shows what comes out of the one being opened. */
+  syncChests(opening: ChestOpening | null): void {
+    const { grid } = this.sight;
+    this.item.visible = false;
+    for (const { chest, group, lid } of this.chests) {
+      group.visible = this.seen[chunkOfCell(grid, chest.x, chest.y)] !== 0;
+      const isOpening = opening?.chest === chest;
+      const progress = isOpening ? opening.progress : chest.opened ? 1 : 0;
+      lid.rotation.x = -LID_TURN * lidOpening(progress);
+      if (isOpening) {
+        const { rise, size } = itemRise(progress);
+        this.item.visible = size > 0;
+        this.item.geometry = this.art.items[chest.item];
+        this.item.scale.setScalar(size);
+        this.item.position.set(
+          group.position.x,
+          ITEM_BOTTOM + (EYE_HEIGHT - ITEM_BOTTOM) * rise,
+          group.position.z,
+        );
+        // It turns once on its way, and ends with its face to the player.
+        this.item.rotation.y = group.rotation.y + (1 - rise) * FULL_TURN;
+      }
+    }
   }
 
   /** Adds and removes gem meshes to match the frame, and animates them. */

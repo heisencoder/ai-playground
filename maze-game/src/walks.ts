@@ -155,11 +155,18 @@ export class Walks {
    * also notes for each place the one it was reached from.
    */
   from(start: number, parents?: Int32Array): Distances {
+    return this.fromNearest([start], parents);
+  }
+
+  /** The same, from whichever of several places is nearest to each. */
+  fromNearest(starts: readonly number[], parents?: Int32Array): Distances {
     const steps = new Int32Array(this.count).fill(-1);
     const queue = new Int32Array(this.count);
-    let length = 1;
-    queue[0] = start;
-    steps[start] = 0;
+    let length = 0;
+    for (const start of starts) {
+      steps[start] = 0;
+      queue[length++] = start;
+    }
     for (let head = 0; head < length; head++) {
       const at = queue[head];
       for (let slot = 0; slot < DIRECTIONS.length; slot++) {

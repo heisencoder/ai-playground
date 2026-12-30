@@ -101,6 +101,27 @@ Features:
   a doorway, with six small candles that each flicker on their own. All of
   them together give as much light as one wall torch. The light of no two
   chandeliers overlaps.
+- Treasure chests, each in a dead end off the main path, which is the shortest
+  way from the start to the exit, and with its front to the way in. The first
+  step up to one takes two seconds: its lid opens in the first, and in the
+  second an item comes out, rises to eye level and is yours. Each kind has its
+  own sound. The chest stays open and holds nothing more. There are three
+  kinds of items:
+  - A map, one for each floor, in the dead end of that floor that is the
+    longest walk from the main path. It adds everything on that floor that
+    you have not seen to your maps, in darker colors, but for the secret
+    doors.
+  - A compass, one for each maze. Your heading is shown once you have it.
+  - Keys: a tenth of the board size, rounded (1 on 10×10, 4 on 40×40). A key
+    opens one locked door, which is a doorway closed with bars, for good: walk
+    into the door and its bars fade away in a second. Barred windows stay
+    shut.
+
+  The compass and the keys go where the walk to the main path or to the
+  nearest other chest, whichever is shorter, is longest. The smallest boards
+  may not have dead ends enough for every chest, since one is always left for
+  a gem. No secret or locked door leads into a dead end with a chest.
+
 - Max path length, set in the advanced options or with `?path=`: how many cells a
   passage grows before the maze branches off from somewhere else. It is
   twice the square root of the board size unless set (13 on 40×40); smaller values give shorter passages with more
@@ -164,14 +185,19 @@ Features:
   on a slant where they meet an arch, and mortar fills what is left. Doorways
   do not block movement or light. The exit portal stands inside a stone arch
   of its own.
-- Walls you can see through but not walk through: a doorway or a window closed
-  with iron bars. They are placed mostly where a gem, a wall torch, a
+- Walls you can see through but not walk through, unless you have a key and it
+  is a doorway: a doorway or a window closed with iron bars. They are placed mostly where a gem, a wall torch, a
   chandelier or glowing moss is in view through them, and the light of those
   passes through into the cell on the other side. The walls to the south,
   east and west of the cell in front of the exit portal always get one, so
   that the portal can be seen from outside, unless that wall belongs to a
   stairway or has a torch, or the hallway that would then see the portal has
   side passages that lead nowhere else: that would be a new dead area.
+- Locked doors never shorten the way out: a barred doorway that would make the
+  way from the start to the exit shorter if it were open becomes a barred
+  window, or a plain wall where there is no style of window left that is not
+  in use nearby. That is mostly around the exit. The others are judged with
+  every secret door and every locked door kept before them open.
 - Light passes a doorway or a barred opening only through the opening
   itself: between its sides, above its sill and under its top. A window
   throws a patch of light on the wall across from it and leaves the floor
@@ -210,7 +236,7 @@ Features:
   marked and your route animated along it; with two floors, both are shown
   side by side (one above the other on a tall screen). Walls, doorways and
   stairways you never saw are drawn darker than those on your map. All the
-  gems are shown, collected or not, and grayer if you never saw them. The replay bar has back-to-start,
+  gems and chests are shown, collected or not, and grayer if you never saw them. The replay bar has back-to-start,
   rewind, play/pause, and fast-forward buttons (rewind and fast-forward run
   at 4x) and a slider for scrubbing to any step.
 - The "You escaped" screen fits its window without scrolling: the map takes
@@ -257,6 +283,9 @@ Individual scripts: `format`, `format:check`, `lint`, `typecheck`, `test`,
 | `src/torch.ts`        | Torch range limits and dimming rates                  |
 | `src/rooms.ts`        | Rooms of two by two cells: where, and their middles   |
 | `src/secretdoors.ts`  | Secret doors: which walls, to shorten long walks back |
+| `src/lockeddoors.ts`  | Locked doors: which barred doorways stay, and keys    |
+| `src/chests.ts`       | Treasure chests: where, with what, and how they open  |
+| `src/chestmeshes.ts`  | Meshes for the chests and the items in them           |
 | `src/walltorch.ts`    | Wall torch placement; light of torches, chandeliers   |
 | `src/falloff.ts`      | Inverse-square light falloff and the fog that ends it |
 | `src/lightmap.ts`     | Occluded light maps for fixed lights, with blending   |

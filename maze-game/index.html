@@ -21,7 +21,12 @@
           ><i class="ruby">♦</i> <b id="hud-rubies">0/0</b></span
         >
         <span title="Torch range in cells">🔥 <b id="hud-torch">5.0</b></span>
-        <span title="Facing">🧭 <b id="hud-compass">N</b></span>
+        <span id="hud-compass-item" title="Facing" hidden
+          >🧭 <b id="hud-compass">N</b></span
+        >
+        <span id="hud-keys-item" title="Keys" hidden
+          >🔑 <b id="hud-keys">0</b></span
+        >
       </div>
       <div id="info" class="panel"></div>
     </div>
@@ -65,8 +70,9 @@
           <p>
             You start at the south edge. The glowing exit is somewhere along the
             north wall. Sapphires brighten your torch a little and rubies a lot;
-            the rubies count toward your score. With two floors, the way out
-            takes at least one stairway.
+            the rubies count toward your score. Chests in dead ends hold maps, a
+            compass and keys to barred doors. With two floors, the way out takes
+            at least one stairway.
           </p>
           <p class="keys">
             <kbd>W</kbd>/<kbd>↑</kbd> forward · <kbd>S</kbd>/<kbd>↓</kbd> back ·

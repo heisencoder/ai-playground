@@ -1,3 +1,5 @@
+import { CHEST_SECONDS } from './chests';
+import { UNLOCK_SECONDS } from './lockeddoors';
 import { SECRET_DOOR_SECONDS } from './secretdoors';
 import { clamp01, easeInOut } from './math';
 import './style.css';
@@ -23,13 +25,14 @@ import {
   defaultMaxPath,
   gemsOfKind,
   step,
+  takeItem,
   type Action,
   type GameState,
   type StepEvent,
 } from './game';
 import { footingAt } from './floors';
 import { Fullscreen } from './fullscreen';
-import type { Arrival } from './floorscene';
+import type { Arrival, ChestOpening } from './floorscene';
 import { removeGemLight } from './gemlight';
 import { Hud, showWinStats } from './hud';
 import { actionForKey, InputQueue } from './input';
@@ -62,6 +65,12 @@ const MAX_FRAME_MS = 100;
 function stepDuration(event: StepEvent): number {
   if (event.kind === 'escape') {
     return ESCAPE_DURATION_MS;
+  }
+  if (event.openedChest !== undefined) {
+    return CHEST_SECONDS * MS_PER_SECOND;
+  }
+  if (event.unlockedDoor === true) {
+    return UNLOCK_SECONDS * MS_PER_SECOND;
   }
   // The step through a secret door lasts as long as its panel takes to go.
   return event.openedDoor === true
@@ -492,6 +501,12 @@ class App {
     if (event.collectedGem !== null) {
       this.sound.gem(event.collectedGem);
     }
+    if (event.unlockedDoor === true) {
+      this.sound.unlockDoor();
+    }
+    if (event.openedChest !== undefined) {
+      this.sound.chest(event.openedChest.item);
+    }
   }
 
   private showWin(): void {
@@ -537,6 +552,10 @@ class App {
     ) {
       const finished = this.transition.event;
       this.transition = null;
+      if (finished.openedChest !== undefined) {
+        takeItem(this.state);
+        this.mapStale = true;
+      }
       if (finished.kind === 'escape') {
         this.showWin();
       }
@@ -566,6 +585,20 @@ class App {
       floor: floorOf(this.transition.event.to),
       cell: newCell,
       progress: easeInOut(clamp01((now - start) / duration)),
+    };
+  }
+
+  /** The chest the player is walking up to for the first time. */
+  private opening(now: number): ChestOpening | null {
+    const chest = this.transition?.event.openedChest;
+    if (this.transition === null || chest === undefined) {
+      return null;
+    }
+    const { event, start, duration } = this.transition;
+    return {
+      floor: floorOf(event.to),
+      chest,
+      progress: clamp01((now - start) / duration),
     };
   }
 
@@ -619,6 +652,7 @@ class App {
       this.view.render({
         camera,
         arrival: this.arrival(now),
+        opening: this.opening(now),
         floor: floorOf(this.state.pose),
         floors: this.state.floors,
         torchRange: this.state.torch,

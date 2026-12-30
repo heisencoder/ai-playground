@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { generateMaze } from './carve';
+import { keyCount, placeChests } from './chests';
 import { floorAfterMove, generateBuilding, type Stairway } from './floors';
 import { gemsAlong, gemsElsewhere, pickRubies, placeGems } from './gems';
 import { isPlaced, type Maze } from './maze';
@@ -23,6 +24,8 @@ interface Board {
   readonly gems: readonly ReadonlySet<number>[];
   /** The places of the rubies. */
   readonly rubies: ReadonlySet<number>;
+  /** The places of the chests, which have no gems. */
+  readonly chests: ReadonlySet<number>;
   readonly walks: Walks;
   readonly route: readonly number[];
 }
@@ -37,8 +40,6 @@ function board(size: number, floors: number, seed: string): Board {
     mazes = building.floors;
     stairs = building.stairs;
   }
-  const placed = placeGems(mazes, stairs, createRng(`${seed}:gems`));
-  const gems = placed.map(({ all }) => all);
   const walks = new Walks(mazes, (x, y, floor) =>
     floorAfterMove(stairs, x, y, floor),
   );
@@ -47,10 +48,21 @@ function board(size: number, floors: number, seed: string): Board {
     return walks.place(floor, mazes[floor][end].x, mazes[floor][end].y);
   };
   const route = walks.route(placeOf('start'), placeOf('exit'));
+  const chests = new Set(
+    placeChests(
+      walks,
+      route,
+      floors,
+      keyCount(size),
+      createRng(`${seed}:chests`),
+    ).map(({ place }) => place),
+  );
+  const placed = placeGems(mazes, stairs, createRng(`${seed}:gems`), chests);
+  const gems = placed.map(({ all }) => all);
   const rubies = new Set(
     gemPlaces({ gems: placed.map((floor) => floor.rubies), walks }),
   );
-  return { mazes, gems, rubies, walks, route };
+  return { mazes, gems, rubies, chests, walks, route };
 }
 
 const BOARDS = [
@@ -127,25 +139,26 @@ describe.each(BOARDS)('placeGems on %i cells a side, %i floors', (size, n) => {
   const boards = SEEDS.map((seed) => board(size, n, seed));
   const pace = paceFor(size, size);
 
-  it('places gems only in dead ends, and none on the way out', () => {
-    for (const { gems, walks, route } of boards) {
+  it('places gems only in dead ends without a chest, off the way out', () => {
+    for (const { gems, chests, walks, route } of boards) {
       const ends = new Set(walks.deadEnds());
       const places = gemPlaces({ gems, walks });
       expect(places.length).toBeGreaterThan(0);
       for (const place of places) {
         expect(ends.has(place)).toBe(true);
         expect(route.includes(place)).toBe(false);
+        expect(chests.has(place)).toBe(false);
       }
     }
   });
 
   it('puts as many as are needed in view of the way out, if it can', () => {
     for (const one of boards) {
-      const { walks, route } = one;
+      const { chests, walks, route } = one;
       const possible = endsInView(
         walks.parentsFrom(route[0]),
         route,
-        walks.deadEnds(),
+        walks.deadEnds().filter((end) => !chests.has(end)),
       ).length;
       const needed = gemsAlong(route.length - 1, walks.count);
       expect(gemsInView(one).length).toBeGreaterThanOrEqual(
@@ -156,8 +169,10 @@ describe.each(BOARDS)('placeGems on %i cells a side, %i floors', (size, n) => {
 
   it('fills the dead ends off the way out, up to the most for a board', () => {
     for (const one of boards) {
-      const { walks, route } = one;
-      const room = walks.deadEnds().filter((end) => !route.includes(end));
+      const { chests, walks, route } = one;
+      const room = walks
+        .deadEnds()
+        .filter((end) => !route.includes(end) && !chests.has(end));
       const inView = gemsInView(one).length;
       const needed = gemsElsewhere(walks.count - route.length, pace, 0);
       expect(gemPlaces(one).length).toBeGreaterThanOrEqual(

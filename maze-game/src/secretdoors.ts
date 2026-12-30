@@ -1,6 +1,7 @@
 import type { Decor } from './decor';
 import { floorAfterMove, type Stairway } from './floors';
 import {
+  cellIndex,
   DX,
   DY,
   East,
@@ -69,6 +70,8 @@ export interface SecretFloor {
   readonly maze: Maze;
   readonly decor: Decor;
   readonly wallTorches: readonly WallTorch[];
+  /** Cells that no door may lead into: dead ends with a chest. */
+  readonly closed?: ReadonlySet<number>;
 }
 
 /** A wall that may become a secret door. */
@@ -105,9 +108,12 @@ function treeSteps(
   return steps;
 }
 
-/** Whether nothing hangs on or shows through either face of a wall. */
+/**
+ * Whether nothing hangs on or shows through either face of a wall, and
+ * neither cell is closed to doors.
+ */
 function isBare(
-  { maze, decor, wallTorches }: SecretFloor,
+  { maze, decor, wallTorches, closed }: SecretFloor,
   x: number,
   y: number,
   dir: Direction,
@@ -119,6 +125,7 @@ function isBare(
   return faces.every(
     ([faceX, faceY, side]) =>
       !isShaft(maze, faceX, faceY) &&
+      closed?.has(cellIndex(maze, faceX, faceY)) !== true &&
       decor.walls[sideIndex(maze, faceX, faceY, side)] === 0 &&
       decor.grilles[sideIndex(maze, faceX, faceY, side)] === 0 &&
       !wallTorches.some(

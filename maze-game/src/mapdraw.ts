@@ -1,3 +1,4 @@
+import type { Chest } from './chests';
 import type { SecretDoor } from './secretdoors';
 import {
   cssColor,
@@ -6,6 +7,8 @@ import {
   SAPPHIRE_COLOR,
   PLAYER_COLOR,
   START_COLOR,
+  mixColors,
+  type Rgb,
 } from './palette';
 import { FULL_TURN } from './math';
 import { STAIR_CELLS, stairCell, type Stairway } from './floors';
@@ -24,6 +27,28 @@ export const MAP_COLORS = {
   glowMoss: '#c9d24a',
   stairs: '#b9a48c',
   secret: '#c79bff',
+  chest: '#d8984a',
+} as const;
+
+const UNSEEN_GRAY: Rgb = [85, 83, 90];
+/** How far the color of an unseen gem is from its own toward gray. */
+const UNSEEN_GEM_GRAYNESS = 0.7;
+/** The exit keeps more of its color, since it is what a map is for. */
+const UNSEEN_EXIT_GRAYNESS = 0.45;
+const unseen = (color: Rgb, grayness = UNSEEN_GEM_GRAYNESS): string =>
+  cssColor(mixColors(color, UNSEEN_GRAY, grayness));
+
+/**
+ * Colors of what the player never saw, on the map of a finished run and on
+ * that of a floor whose map was found.
+ */
+export const UNSEEN_COLORS = {
+  wall: cssColor(UNSEEN_GRAY),
+  sapphire: unseen(SAPPHIRE_COLOR),
+  ruby: unseen(RUBY_COLOR),
+  exit: unseen(EXIT_COLOR, UNSEEN_EXIT_GRAYNESS),
+  stairs: '#4a4440',
+  chest: '#6d5a45',
 } as const;
 
 /** The player's arrow: its length in cells, and in pixels at least. */
@@ -278,4 +303,37 @@ export function strokeStairs(
     ctx.lineTo((x + dy * half) * scale, (y - dx * half) * scale);
   }
   ctx.stroke();
+}
+
+/** Size of a chest on a map, in cells. */
+const CHEST_WIDTH = 0.52;
+const CHEST_HEIGHT = 0.36;
+
+/** Width of the outline of a chest that has been opened, in cells. */
+const CHEST_OUTLINE = 0.07;
+
+/**
+ * Draws the marker of a chest in the current fill color, a small box in the
+ * middle of its cell: only its outline once it has been opened.
+ */
+export function drawChest(
+  ctx: CanvasRenderingContext2D,
+  { x, y, opened }: Pick<Chest, 'x' | 'y' | 'opened'>,
+  scale: number,
+): void {
+  const box = [
+    (x + (1 - CHEST_WIDTH) / 2) * scale,
+    (y + (1 - CHEST_HEIGHT) / 2) * scale,
+    CHEST_WIDTH * scale,
+    CHEST_HEIGHT * scale,
+  ] as const;
+  if (!opened) {
+    ctx.fillRect(...box);
+    return;
+  }
+  ctx.save();
+  ctx.strokeStyle = ctx.fillStyle;
+  ctx.lineWidth = lineWidth(scale, CHEST_OUTLINE);
+  ctx.strokeRect(...box);
+  ctx.restore();
 }
