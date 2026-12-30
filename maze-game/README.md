@@ -219,9 +219,13 @@ Features:
 - Up to three stars per run: escaping, collecting every ruby, and beating the
   par time (1.2 s per cell).
 - A full-screen map of every floor, side by side (one above the other on a
-  tall screen); the small map shows the floor you are on. Stairways are
-  drawn as lines for the steps, shorter toward the end that goes down. On
-  every map a doorway is two short lines, one at each side of the opening.
+  tall screen). Stairways are drawn as lines for the steps, shorter toward
+  the end that goes down. On every map a doorway is two short lines, one at
+  each side of the opening.
+- The small map shows the part of the floor around you, about 10 cells
+  across on every board. You stay in the middle, facing up, and the map
+  moves and turns with you. It can mark north with a red N, for a player
+  with a compass; there is no compass in the game yet.
 - Best time per board size and number of floors, kept in `localStorage`.
 - "Next level" grows the board by one cell per side.
 - Four color themes, chosen by the seed, and synthesized sound effects.

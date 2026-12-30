@@ -12,6 +12,7 @@ import {
   sideIndex,
   type Direction,
 } from './maze';
+import { QUARTER_TURN } from './math';
 import { chandelierRooms, roomCells } from './rooms';
 import {
   drawArrow,
@@ -32,7 +33,17 @@ import {
 import { isBarred, isEdgeSeen } from './visibility';
 import { worldToCell } from './world';
 
-const PADDING = 6;
+/** Cells across the small map, whatever the size of the board. */
+const MINIMAP_CELLS = 10.7;
+/** The letter at the north edge of the small map, for a player with a compass. */
+const NORTH_LETTER = 'N';
+const NORTH_COLOR = '#ff3b3b';
+const NORTH_EDGE_COLOR = '#10131c';
+const NORTH_PX = 16;
+/** Width of the dark edge around the letter. */
+const NORTH_EDGE_PX = 4;
+/** From the middle of the letter to the edge of the map. */
+const NORTH_INSET_PX = 12;
 const FLOOR_SEEN = 'rgba(255, 255, 255, 0.1)';
 const FLOOR_VISITED = 'rgba(255, 255, 255, 0.22)';
 const TORCH_RADIUS = 0.14;
@@ -55,7 +66,8 @@ const FULL_MARGIN = 28;
  * dots across it), doorways as a gap, stairways, and the gems, wall torches, chandeliers and
  * glowing moss that have been in view, whether or not the floor of their
  * cell has.
- * With a camera, the player's marker as well.
+ * With a camera, the player's marker as well. `turn` is how far the canvas
+ * has been rotated, so that letters can be drawn upright.
  */
 export function drawFloorMap(
   ctx: CanvasRenderingContext2D,
@@ -63,6 +75,7 @@ export function drawFloorMap(
   floor: number,
   scale: number,
   camera: CameraPose | null,
+  turn = 0,
 ): void {
   const {
     maze,
@@ -125,7 +138,7 @@ export function drawFloorMap(
   // A secret door is on the map once the player has been through it.
   for (const door of secrets) {
     if (door.found) {
-      drawSecretDoor(ctx, door, scale);
+      drawSecretDoor(ctx, door, scale, MAP_COLORS.secret, turn);
     }
   }
   if (
@@ -204,24 +217,71 @@ export function drawFloorMap(
   }
 }
 
-/** Draws the floor the player is on. */
+/** How far to rotate a map so that a player with this heading faces up. */
+export function headingUpTurn(angle: number): number {
+  return -QUARTER_TURN - angle;
+}
+
+/**
+ * Where north is on a square map turned by `turn`: a point relative to the
+ * center, on the square whose sides are `reach` from it.
+ */
+export function northMark(
+  turn: number,
+  reach: number,
+): { x: number; y: number } {
+  const x = Math.sin(turn);
+  const y = -Math.cos(turn);
+  const stretch = reach / Math.max(Math.abs(x), Math.abs(y));
+  return { x: x * stretch, y: y * stretch };
+}
+
+/** Draws the N, with the origin at the center of the map. */
+function drawNorth(
+  ctx: CanvasRenderingContext2D,
+  turn: number,
+  sizePx: number,
+): void {
+  const { x, y } = northMark(turn, sizePx / 2 - NORTH_INSET_PX);
+  ctx.font = `bold ${NORTH_PX}px system-ui, sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = NORTH_EDGE_PX;
+  ctx.strokeStyle = NORTH_EDGE_COLOR;
+  ctx.strokeText(NORTH_LETTER, x, y);
+  ctx.fillStyle = NORTH_COLOR;
+  ctx.fillText(NORTH_LETTER, x, y);
+}
+
+/**
+ * Draws the part of the floor around the player, who stays in the middle
+ * facing up while the map moves and turns. Only a player with a compass is
+ * shown where north is.
+ */
 export function drawMinimap(
   ctx: CanvasRenderingContext2D,
   state: GameState,
   camera: CameraPose,
   sizePx: number,
+  hasCompass: boolean,
 ): void {
-  const { maze } = currentFloor(state);
-  const scale = (sizePx - PADDING * 2) / Math.max(maze.width, maze.height);
+  const scale = sizePx / MINIMAP_CELLS;
+  const turn = headingUpTurn(camera.angle);
+  const focus = cameraFocus(camera);
   ctx.clearRect(0, 0, sizePx, sizePx);
   ctx.fillStyle = MAP_COLORS.background;
   ctx.fillRect(0, 0, sizePx, sizePx);
   ctx.save();
-  ctx.translate(
-    (sizePx - maze.width * scale) / 2,
-    (sizePx - maze.height * scale) / 2,
-  );
-  drawFloorMap(ctx, state, floorOf(state.pose), scale, camera);
+  ctx.translate(sizePx / 2, sizePx / 2);
+  ctx.save();
+  ctx.rotate(turn);
+  ctx.translate(-worldToCell(focus.x) * scale, -worldToCell(focus.y) * scale);
+  drawFloorMap(ctx, state, floorOf(state.pose), scale, camera, turn);
+  ctx.restore();
+  if (hasCompass) {
+    drawNorth(ctx, turn, sizePx);
+  }
   ctx.restore();
 }
 

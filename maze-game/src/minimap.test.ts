@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { fullMapLayout } from './minimap';
+import { directionAngle } from './camera';
+import { East, North, South, West, type Direction } from './maze';
+import { fullMapLayout, headingUpTurn, northMark } from './minimap';
 
 describe('fullMapLayout', () => {
   const COLUMNS = 10;
@@ -34,5 +36,27 @@ describe('fullMapLayout', () => {
       expect(origin.x + 40 * scale).toBeLessThanOrEqual(1000);
       expect(origin.y + 40 * scale).toBeLessThanOrEqual(600);
     }
+  });
+});
+
+describe('northMark', () => {
+  const REACH = 50;
+
+  it.each<[string, Direction, number, number]>([
+    ['north', North, 0, -REACH],
+    ['east', East, -REACH, 0],
+    ['south', South, 0, REACH],
+    ['west', West, REACH, 0],
+  ])('is on the right side for a player facing %s', (_name, dir, x, y) => {
+    const mark = northMark(headingUpTurn(directionAngle(dir)), REACH);
+    expect(mark.x).toBeCloseTo(x);
+    expect(mark.y).toBeCloseTo(y);
+  });
+
+  it('follows the edge of the map part-way through a turn', () => {
+    const halfway = (directionAngle(North) + directionAngle(East)) / 2;
+    const mark = northMark(headingUpTurn(halfway), REACH);
+    expect(mark.x).toBeCloseTo(-REACH);
+    expect(mark.y).toBeCloseTo(-REACH);
   });
 });

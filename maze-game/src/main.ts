@@ -79,6 +79,9 @@ interface Transition {
   readonly newCell: number | null;
 }
 
+/** Whether the small map shows north. There is no compass to find yet. */
+const HAS_COMPASS = false;
+
 class App {
   private readonly view = new MazeView(byId('view', HTMLCanvasElement));
   private readonly minimap = byId('minimap', HTMLCanvasElement);
@@ -589,7 +592,13 @@ class App {
         this.minimapHeight,
       );
     } else {
-      drawMinimap(this.minimapCtx, this.state, camera, this.minimapWidth);
+      drawMinimap(
+        this.minimapCtx,
+        this.state,
+        camera,
+        this.minimapWidth,
+        HAS_COMPASS,
+      );
     }
   }
 
