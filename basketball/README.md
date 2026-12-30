@@ -31,7 +31,7 @@ npm run preview   # serves the built dist/ at http://localhost:4173
 
 ## Stack
 
-React 18, TypeScript, Vite. No backend — the whole app is static.
+React 19, TypeScript, Vite. No backend — the whole app is static.
 
 ## Deployment
 
