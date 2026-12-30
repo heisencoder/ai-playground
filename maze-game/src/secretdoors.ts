@@ -28,6 +28,11 @@ export interface SecretDoor {
   readonly x: number;
   readonly y: number;
   readonly dir: typeof East | typeof South;
+  /**
+   * Whether the cell on its `dir` side is further from the main path than
+   * cell (x, y) is. The panel is set back twice as far on the further side.
+   */
+  readonly fartherBeyond: boolean;
   /** Whether the player has walked through it. */
   found: boolean;
 }
@@ -139,6 +144,9 @@ function isBare(
  * second time. It ends when no wall is left that saves a walk of
  * `MIN_DETOUR_PER_SIZE` times the size of the board.
  *
+ * Each door is easier to see from the side that is further from the main
+ * path, the shortest way from the start to the exit: see `fartherBeyond`.
+ *
  * No door makes the way from the start to the exit any shorter: they are
  * for getting out of dead ends, not for getting out of the maze.
  */
@@ -175,6 +183,9 @@ export function placeSecretDoors(
   // around: in a room, or at a door.
   const parents = new Int32Array(walks.count).fill(-1);
   const depth = walks.from(start, parents);
+  // Steps from the main path, with every secret door still shut.
+  const offPath = walks.fromNearest(walks.route(start, exit));
+  const offExit = walks.from(exit);
   const candidates: Candidate[] = [];
   floors.forEach((floor, index) => {
     for (let y = 0; y < height; y++) {
@@ -238,7 +249,11 @@ export function placeSecretDoors(
     const chosen =
       best.find((entry) => (pick -= entry.saved) < 0) ?? best[best.length - 1];
     const { floor, x, y, dir, a, b } = chosen.candidate;
-    doors[floor].push({ x, y, dir, found: false });
+    // Two sides as far from the path as each other are told apart by how
+    // far they are from the exit, which always differs between neighbors.
+    const fartherBeyond =
+      (offPath[b] - offPath[a] || offExit[b] - offExit[a]) > 0;
+    doors[floor].push({ x, y, dir, fartherBeyond, found: false });
     walks.open(floor, x, y, dir);
     used.add(a).add(b);
     // Every walk may be shorter now, those from the earlier doors too.

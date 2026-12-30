@@ -380,7 +380,13 @@ describe('secret doors', () => {
   }
 
   it('lets the player walk through, and is found by that', () => {
-    const door: SecretDoor = { x: 0, y: 0, dir: East, found: false };
+    const door: SecretDoor = {
+      x: 0,
+      y: 0,
+      dir: East,
+      fartherBeyond: false,
+      found: false,
+    };
     const state = twoCells([door]);
     const event = step(state, 'forward');
     expect(event?.kind).toBe('move');
@@ -392,7 +398,13 @@ describe('secret doors', () => {
   });
 
   it('can be walked through from the other side', () => {
-    const door: SecretDoor = { x: 0, y: 0, dir: East, found: false };
+    const door: SecretDoor = {
+      x: 0,
+      y: 0,
+      dir: East,
+      fartherBeyond: false,
+      found: false,
+    };
     const state = twoCells([door]);
     step(state, 'forward');
     // The way back is an opening like any other.
