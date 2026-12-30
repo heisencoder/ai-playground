@@ -1,3 +1,4 @@
+import { FULL_TURN, HALF_TURN } from './math';
 import { directionAngle } from './camera';
 import type { Pose } from './game';
 
@@ -7,6 +8,8 @@ export interface ReplayPoint {
   readonly y: number;
   /** Heading in radians, as used by the camera. */
   readonly angle: number;
+  /** The floor the point is on: 0 (the upper one) unless given. */
+  readonly floor?: number;
 }
 
 /** How far past the exit cell's center the route is drawn when escaping. */
@@ -29,6 +32,7 @@ export function buildReplayPath(
     x: pose.x + 0.5,
     y: pose.y + 0.5,
     angle: directionAngle(pose.dir),
+    floor: pose.floor ?? 0,
   }));
   const last = points.at(-1);
   if (escaped && last !== undefined) {
@@ -45,8 +49,10 @@ export function replayLength(points: readonly ReplayPoint[]): number {
 
 /** Smallest signed rotation that takes heading `from` to heading `to`. */
 function turnBetween(from: number, to: number): number {
-  const full = Math.PI * 2;
-  return ((((to - from + Math.PI) % full) + full) % full) - Math.PI;
+  return (
+    ((((to - from + HALF_TURN) % FULL_TURN) + FULL_TURN) % FULL_TURN) -
+    HALF_TURN
+  );
 }
 
 /** Where the player was at a (possibly fractional) step of the replay. */
@@ -55,7 +61,7 @@ export function sampleReplay(
   position: number,
 ): ReplayPoint {
   if (points.length === 0) {
-    return { x: 0, y: 0, angle: 0 };
+    return { x: 0, y: 0, angle: 0, floor: 0 };
   }
   const clamped = Math.min(replayLength(points), Math.max(0, position));
   const index = Math.min(points.length - 1, Math.floor(clamped));
@@ -66,6 +72,7 @@ export function sampleReplay(
     x: from.x + (to.x - from.x) * t,
     y: from.y + (to.y - from.y) * t,
     angle: from.angle + turnBetween(from.angle, to.angle) * t,
+    floor: (t < 1 / 2 ? from : to).floor ?? 0,
   };
 }
 
@@ -103,7 +110,9 @@ export function advancePlayback(
   }
   const next =
     playback.position + playback.rate * replayStepsPerSecond(length) * dt;
-  if (next >= length || next <= 0) {
+  // Only the end being played toward stops it: a frame in which no time has
+  // passed must not pause a replay that is just starting.
+  if (playback.rate > 0 ? next >= length : next <= 0) {
     playback.position = Math.min(length, Math.max(0, next));
     playback.rate = 0;
   } else {

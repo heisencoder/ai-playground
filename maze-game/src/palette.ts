@@ -1,6 +1,33 @@
 import { randomInt, type Rng } from './rng';
 
+/** A color: red, green and blue, each 0..BYTE_MAX. */
 export type Rgb = readonly [number, number, number];
+/** The largest value of a byte: full strength of a color channel. */
+export const BYTE_MAX = 255;
+
+/** Colors that the view, the maps and the confetti share. */
+export const SAPPHIRE_COLOR: Rgb = [90, 220, 255];
+export const RUBY_COLOR: Rgb = [255, 40, 70];
+export const EXIT_COLOR: Rgb = [70, 255, 170];
+export const PLAYER_COLOR: Rgb = [255, 196, 90];
+export const START_COLOR: Rgb = [255, 107, 139];
+
+/** A color for a canvas or a style sheet; `alpha` runs from 0 to 1. */
+export function cssColor(color: Rgb, alpha = 1): string {
+  return `rgba(${color.join(', ')}, ${alpha})`;
+}
+
+/** The color a `share` of the way, 0..1, from one color to another. */
+export function mixColors(from: Rgb, to: Rgb, share: number): Rgb {
+  const mix = (channel: 0 | 1 | 2): number =>
+    Math.round(from[channel] + (to[channel] - from[channel]) * share);
+  return [mix(0), mix(1), mix(2)];
+}
+
+/** A color with each channel as a share, 0..1, of its full strength. */
+export function unitColor(color: Rgb): number[] {
+  return color.map((channel) => channel / BYTE_MAX);
+}
 
 export interface Palette {
   readonly name: string;

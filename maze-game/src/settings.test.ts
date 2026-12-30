@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { parTimeMs, starsFor } from './score';
 import {
   buildQuery,
   DEFAULT_SIZE,
   formatTime,
   loadBest,
+  MAX_PATH,
   MAX_SIZE,
   MIN_SIZE,
+  parseFloors,
+  parseMaxPath,
   parseSeed,
   parseSize,
   readQuery,
@@ -51,15 +53,29 @@ describe('query string', () => {
     expect(readQuery('?size=12&seed=hello')).toEqual({
       size: 12,
       seed: 'hello',
+      floors: 2,
+      maxPath: null,
     });
-    expect(readQuery('')).toEqual({ size: 10, seed: null });
+    expect(readQuery('')).toEqual({
+      size: 10,
+      seed: null,
+      floors: 2,
+      maxPath: null,
+    });
+    expect(readQuery('?floors=1').floors).toBe(1);
+    expect(readQuery('?path=6').maxPath).toBe(6);
   });
 
   it('round-trips through buildQuery', () => {
     expect(readQuery(buildQuery(8, 'a b&c'))).toEqual({
       size: 8,
       seed: 'a b&c',
+      floors: 2,
+      maxPath: null,
     });
+    expect(readQuery(buildQuery(8, 'x', 1)).floors).toBe(1);
+    expect(readQuery(buildQuery(8, 'x', 2, 5)).maxPath).toBe(5);
+    expect(buildQuery(8, 'x', 2, null)).toBe(buildQuery(8, 'x'));
   });
 
   it('trims and limits seeds', () => {
@@ -107,18 +123,28 @@ describe('formatTime', () => {
   });
 });
 
-describe('stars', () => {
-  const base = { width: 10, height: 10, totalGems: 8 };
-
-  it('awards one star for escaping', () => {
-    const slow = parTimeMs(10, 10) + 1;
-    expect(starsFor({ ...base, gemsCollected: 0, elapsedMs: slow })).toBe(1);
+describe('parseMaxPath', () => {
+  it('is nothing unless a number is given', () => {
+    expect(parseMaxPath(null)).toBeNull();
+    expect(parseMaxPath('  ')).toBeNull();
+    expect(parseMaxPath('long')).toBeNull();
   });
 
-  it('awards more for gems and speed', () => {
-    const slow = parTimeMs(10, 10) + 1;
-    expect(starsFor({ ...base, gemsCollected: 8, elapsedMs: slow })).toBe(2);
-    expect(starsFor({ ...base, gemsCollected: 3, elapsedMs: 1000 })).toBe(2);
-    expect(starsFor({ ...base, gemsCollected: 8, elapsedMs: 1000 })).toBe(3);
+  it('rounds, and keeps to at least one cell and at most every cell', () => {
+    expect(parseMaxPath('12')).toBe(12);
+    expect(parseMaxPath('7.6')).toBe(8);
+    expect(parseMaxPath('0')).toBe(1);
+    expect(parseMaxPath('-3')).toBe(1);
+    expect(parseMaxPath('1e9')).toBe(MAX_PATH);
+  });
+});
+
+describe('parseFloors', () => {
+  it('is two floors unless one is asked for', () => {
+    expect(parseFloors('1')).toBe(1);
+    expect(parseFloors(' 1 ')).toBe(1);
+    expect(parseFloors('2')).toBe(2);
+    expect(parseFloors(null)).toBe(2);
+    expect(parseFloors('7')).toBe(2);
   });
 });
