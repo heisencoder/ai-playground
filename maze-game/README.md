@@ -153,8 +153,10 @@ Features:
   walls around it in the same way.
 - Details on the walls that vary from maze to maze: moss in several small and
   large shapes, more common toward the south, thicker on some bricks than
-  others and darker in the mortar; rare glowing moss that lights its cell and
-  the ones next to it a dim yellow, more common toward the north and never
+  others and darker in the mortar, and twice as common as average on the south
+  side of a wall (seen looking north) but half as common on the north side;
+  rare glowing moss that lights its cell and the ones next to it a dim yellow,
+  more common toward the north, only on the south sides of walls and never
   near a wall torch or a chandelier; cracks that break across bricks and
   follow the mortar between them; water stains; the odd set of tally marks;
   and cobwebs strung across top corners, fixed unevenly to both walls. A web
