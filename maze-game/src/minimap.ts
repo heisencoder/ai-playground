@@ -285,6 +285,14 @@ export function drawMinimap(
   ctx.restore();
 }
 
+/**
+ * How much to shrink a square turned by `turn` so that it stays inside the
+ * same square unturned: 1 at every quarter turn, and least halfway between.
+ */
+export function turnedFit(turn: number): number {
+  return 1 / (Math.abs(Math.cos(turn)) + Math.abs(Math.sin(turn)));
+}
+
 /** Where each floor goes on a full-screen map of the given size. */
 export function fullMapLayout(
   widthPx: number,
@@ -318,16 +326,23 @@ export function fullMapLayout(
   return { scale, origins };
 }
 
-/** Draws every floor, over the whole screen. */
+/**
+ * Draws every floor, over the whole screen. North is up for a player with a
+ * compass. Otherwise it would give north away, so each floor turns about
+ * its center to keep the player facing up.
+ */
 export function drawFullMap(
   ctx: CanvasRenderingContext2D,
   state: GameState,
   camera: CameraPose,
   widthPx: number,
   heightPx: number,
+  hasCompass: boolean,
 ): void {
   const { maze } = currentFloor(state);
   const here = floorOf(state.pose);
+  const turn = hasCompass ? 0 : headingUpTurn(camera.angle);
+  const fit = turnedFit(turn);
   const { scale, origins } = fullMapLayout(
     widthPx,
     heightPx,
@@ -352,7 +367,20 @@ export function drawFullMap(
         maze.height * scale + LABEL_GAP_PX,
       );
     }
-    drawFloorMap(ctx, state, floor, scale, floor === here ? camera : null);
+    const centerX = (maze.width * scale) / 2;
+    const centerY = (maze.height * scale) / 2;
+    ctx.translate(centerX, centerY);
+    ctx.rotate(turn);
+    ctx.scale(fit, fit);
+    ctx.translate(-centerX, -centerY);
+    drawFloorMap(
+      ctx,
+      state,
+      floor,
+      scale,
+      floor === here ? camera : null,
+      turn,
+    );
     ctx.restore();
   });
 }

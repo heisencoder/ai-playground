@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { directionAngle } from './camera';
-import { East, North, South, West, type Direction } from './maze';
-import { fullMapLayout, headingUpTurn, northMark } from './minimap';
+import { DIRECTIONS, East, North, South, West, type Direction } from './maze';
+import { fullMapLayout, headingUpTurn, northMark, turnedFit } from './minimap';
 
 describe('fullMapLayout', () => {
   const COLUMNS = 10;
@@ -58,5 +58,17 @@ describe('northMark', () => {
     const mark = northMark(headingUpTurn(halfway), REACH);
     expect(mark.x).toBeCloseTo(-REACH);
     expect(mark.y).toBeCloseTo(-REACH);
+  });
+});
+
+describe('turnedFit', () => {
+  it('leaves a map alone at a quarter turn', () => {
+    for (const dir of DIRECTIONS) {
+      expect(turnedFit(headingUpTurn(directionAngle(dir)))).toBeCloseTo(1);
+    }
+  });
+
+  it('fits the diagonal of a map in its width halfway through a turn', () => {
+    expect(turnedFit(Math.PI / 4)).toBeCloseTo(Math.SQRT1_2);
   });
 });

@@ -221,7 +221,8 @@ Features:
 - A full-screen map of every floor, side by side (one above the other on a
   tall screen). Stairways are drawn as lines for the steps, shorter toward
   the end that goes down. On every map a doorway is two short lines, one at
-  each side of the opening.
+  each side of the opening. The full-screen map turns so that you face up,
+  as north is only known with a compass; with one, north is at the top.
 - The small map shows the part of the floor around you, about 10 cells
   across on every board. You stay in the middle, facing up, and the map
   moves and turns with you. It can mark north with a red N, for a player

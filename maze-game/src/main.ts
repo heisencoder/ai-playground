@@ -79,7 +79,7 @@ interface Transition {
   readonly newCell: number | null;
 }
 
-/** Whether the small map shows north. There is no compass to find yet. */
+/** Whether the maps show north. There is no compass to find yet. */
 const HAS_COMPASS = false;
 
 class App {
@@ -590,6 +590,7 @@ class App {
         camera,
         this.minimapWidth,
         this.minimapHeight,
+        HAS_COMPASS,
       );
     } else {
       drawMinimap(
