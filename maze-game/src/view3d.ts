@@ -132,6 +132,17 @@ export class MazeView {
     this.floors.at(floor)?.refreshGemLight(kind, region);
   }
 
+  /**
+   * Shows doors that were opened before a run was resumed as open already,
+   * instead of opening them again.
+   */
+  settle(floors: Frame['floors']): void {
+    this.floors.forEach((floor, index) => {
+      floor.syncSecrets(floors[index].secrets, Infinity);
+      floor.syncUnlocked(floors[index].unlocked, Infinity);
+    });
+  }
+
   /** Sets the size of the drawing in CSS pixels. */
   resize(width: number, height: number, pixelRatio: number): void {
     this.renderer.setPixelRatio(Math.min(MAX_PIXEL_RATIO, pixelRatio));

@@ -119,12 +119,12 @@ Features:
     longest walk from the main path. It adds everything on that floor that
     you have not seen to your maps, in darker colors, but for the secret
     doors.
-  - A compass, one for each maze. Your heading is shown once you have it.
+  - A compass, one for each maze. Once you have it, your heading is shown
+    and the maps mark north.
   - Keys: a tenth of the board size, rounded (1 on 10×10, 4 on 40×40). A key
     opens one locked door, which is a doorway closed with bars and a square
-    iron lock welded between the middle two, for good: walk into the door and both fade away in a
-    second. Barred windows stay
-    shut.
+    iron lock, for good: walk into the door and both fade away in a second.
+    Barred windows stay shut.
 
   The compass and the keys go where the walk to the main path or to the
   nearest other chest, whichever is shorter, is longest. The smallest boards
@@ -176,8 +176,10 @@ Features:
   walls around it in the same way.
 - Details on the walls that vary from maze to maze: moss in several small and
   large shapes, more common toward the south, thicker on some bricks than
-  others and darker in the mortar; rare glowing moss that lights its cell and
-  the ones next to it a dim yellow, more common toward the north and never
+  others and darker in the mortar, and twice as common as average on the south
+  side of a wall (seen looking north) but half as common on the north side;
+  rare glowing moss that lights its cell and the ones next to it a dim yellow,
+  more common toward the north, only on the south sides of walls and never
   near a wall torch or a chandelier; cracks that break across bricks and
   follow the mortar between them; water stains; the odd set of tally marks;
   and cobwebs strung across top corners, fixed unevenly to both walls. A web
@@ -254,10 +256,26 @@ Features:
 - Up to three stars per run: escaping, collecting every ruby, and beating the
   par time (1.2 s per cell).
 - A full-screen map of every floor, side by side (one above the other on a
-  tall screen); the small map shows the floor you are on. Stairways are
-  drawn as lines for the steps, shorter toward the end that goes down. On
-  every map a doorway is two short lines, one at each side of the opening.
+  tall screen). Stairways are drawn as lines for the steps, shorter toward
+  the end that goes down. On every map a doorway is two short lines, one at
+  each side of the opening. The full-screen map has a random orientation, which
+  stays the same for the whole run: any of its sides may be north. If you
+  first open it with a compass, north is at the top. With a compass, a red N
+  with an arrow in the corner shows which way north is.
+- The small map shows the part of the floor around you, about 10 cells
+  across on every board. You stay in the middle, facing up, and the map
+  moves and turns with you. Once you have the compass, a red N marks
+  north on it.
 - Best time per board size and number of floors, kept in `localStorage`.
+- A run that goes on after the page is left, by the back button, by closing
+  the tab or by a reload: it is kept in `localStorage` with every step, and
+  the page goes straight back into it, with the clock and the torch stopped
+  until the first key or button. A finished run comes back with its results
+  and replay. One run is kept, the last one played. An address that names
+  another maze opens that one instead, and the stored run is replaced only
+  once that maze is started or walked in. What is stored is the settings of
+  the maze and the player's actions with their times, so a run is lost if an
+  update of the game makes a different maze from the same seed.
 - "Next level" grows the board by one cell per side.
 - Four color themes, chosen by the seed, and synthesized sound effects.
 
@@ -325,6 +343,7 @@ Individual scripts: `format`, `format:check`, `lint`, `typecheck`, `test`,
 | `src/fullscreen.ts`   | Full screen on phones and tablets                     |
 | `src/input.ts`        | Key mapping and input buffering                       |
 | `src/settings.ts`     | Size/seed parsing, best times, time formatting        |
+| `src/savedrun.ts`     | Stores the run being played, and brings it back       |
 | `src/score.ts`        | Par time and star rating                              |
 | `src/minimap.ts`      | Map overlay and full-screen map                       |
 | `src/floors.ts`       | Two-floor maze generation, stairways, footing         |

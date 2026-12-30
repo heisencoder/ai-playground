@@ -82,12 +82,23 @@ export function emptyDecor(maze: Maze): Decor {
   };
 }
 
-/** Chance of ordinary moss on a wall face at the north and south edges. */
+/**
+ * Chance of ordinary moss on a wall face at the north and south edges of the
+ * board, averaged over the ways a face can point.
+ */
 const MOSS_CHANCE_NORTH = 0.03;
 const MOSS_CHANCE_SOUTH = 0.24;
-/** Chance of glowing moss on a wall face at the north and south edges. */
+/** The same for glowing moss. */
 const GLOW_CHANCE_NORTH = 0.03;
 const GLOW_CHANCE_SOUTH = 0.003;
+/**
+ * How the chance of moss depends on which side of a wall it is on, indexed
+ * by the direction the player looks in to see it: the south side of a wall
+ * is seen looking north. Each set averages 1, so that it moves moss around
+ * without changing how much there is.
+ */
+const MOSS_BY_VIEW: readonly number[] = [2, 0.75, 0.5, 0.75];
+const GLOW_BY_VIEW: readonly number[] = [4, 0, 0, 0];
 const CRACK_CHANCE = 0.07;
 const STAIN_CHANCE = 0.05;
 const COBWEB_CHANCE = 0.04;
@@ -466,8 +477,9 @@ const PATTERNS: Readonly<Record<DecalCategory, readonly number[]>> = {
 
 /**
  * Decorates a maze. Ordinary moss grows more often toward the south (the
- * damp end, where the player starts), glowing moss more often toward the
- * north and never within reach of the light of a wall torch or a chandelier.
+ * damp end, where the player starts) and on the south sides of walls. Glowing
+ * moss grows more often toward the north, only on the south sides of walls,
+ * and never within reach of the light of a wall torch or a chandelier.
  * Doorways stand where a corridor leaves a long hallway, at the entrances
  * of dead ends and in every way out of a room. No pattern or doorway style
  * is used twice in the same cell or in cells next to each other, diagonally
@@ -529,9 +541,9 @@ export function placeDecor(
           return roll < 0;
         };
         let category: DecalCategory | null = null;
-        if (chosen(glowChance)) {
+        if (chosen(glowChance * GLOW_BY_VIEW[dir])) {
           category = glowAllowed(x, y) ? 'glowMoss' : null;
-        } else if (chosen(mossChance)) {
+        } else if (chosen(mossChance * MOSS_BY_VIEW[dir])) {
           category = 'moss';
         } else if (chosen(CRACK_CHANCE)) {
           category = 'crack';

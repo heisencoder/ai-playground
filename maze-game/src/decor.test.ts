@@ -82,6 +82,19 @@ function countByHalf(category: DecalCategory): {
   return total;
 }
 
+/** How much of a kind there is on walls seen looking in each direction. */
+function countByView(category: DecalCategory): number[] {
+  const total = [0, 0, 0, 0];
+  for (const { decor } of samples(20)) {
+    decor.walls.forEach((value, index) => {
+      if (categoryOf(value & DECAL_KIND_MASK) === category) {
+        total[index % 4]++;
+      }
+    });
+  }
+  return total;
+}
+
 describe('decals', () => {
   const decals = createDecals();
   const coverage = (kind: number): number =>
@@ -398,6 +411,22 @@ describe('placeDecor', () => {
     expect(glow.south).toBeGreaterThan(0);
     expect(glow.north).toBeGreaterThan(glow.south * 1.8);
     expect(glow.north + glow.south).toBeLessThan((moss.north + moss.south) / 5);
+  });
+
+  it('grows glowing moss only on walls seen looking north', () => {
+    const [north, east, south, west] = countByView('glowMoss');
+    expect(north).toBeGreaterThan(0);
+    expect([east, south, west]).toEqual([0, 0, 0]);
+  });
+
+  it('grows most moss on the south sides of walls, least on the north', () => {
+    const [north, east, south, west] = countByView('moss');
+    const total = north + east + south + west;
+    // Without a preference, each would have about a quarter.
+    expect(north / total).toBeGreaterThan(0.44);
+    expect(north / total).toBeLessThan(0.56);
+    expect(south / total).toBeGreaterThan(0.09);
+    expect(south / total).toBeLessThan(0.16);
   });
 
   it('keeps glowing moss out of the light of wall torches', () => {

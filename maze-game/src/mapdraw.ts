@@ -79,13 +79,15 @@ const SECRET_WALL_WIDTH = 0.16;
 
 /**
  * Marks a secret door on a map: its wall in `color`, and where there is
- * room for it an S across the wall.
+ * room for it an S across the wall, upright on a canvas that has been
+ * rotated by `turn`.
  */
 export function drawSecretDoor(
   ctx: CanvasRenderingContext2D,
   door: SecretDoor,
   scale: number,
   color: string = MAP_COLORS.secret,
+  turn = 0,
 ): void {
   ctx.save();
   ctx.strokeStyle = color;
@@ -97,15 +99,17 @@ export function drawSecretDoor(
     const [x0, y0, x1, y1] = WALL_SEGMENTS[door.dir];
     const x = (door.x + (x0 + x1) / 2) * scale;
     const y = (door.y + (y0 + y1) / 2) * scale;
+    ctx.translate(x, y);
+    ctx.rotate(-turn);
     ctx.font = `bold ${fontPx}px system-ui, sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.lineJoin = 'round';
     ctx.lineWidth = fontPx * SECRET_LETTER_EDGE;
     ctx.strokeStyle = SECRET_LETTER_EDGE_COLOR;
-    ctx.strokeText(SECRET_LETTER, x, y);
+    ctx.strokeText(SECRET_LETTER, 0, 0);
     ctx.fillStyle = color;
-    ctx.fillText(SECRET_LETTER, x, y);
+    ctx.fillText(SECRET_LETTER, 0, 0);
   }
   ctx.restore();
 }

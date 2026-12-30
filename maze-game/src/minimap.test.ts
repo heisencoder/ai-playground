@@ -1,10 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { restingCamera } from './camera';
+import { directionAngle, restingCamera } from './camera';
 import { emptyDecor } from './decor';
-import { createFloor, createGameFromFloors, type GameState } from './game';
+import {
+  createFloor,
+  createGame,
+  createGameFromFloors,
+  type GameState,
+} from './game';
 import { MAP_COLORS, UNSEEN_COLORS } from './mapdraw';
-import { East, North } from './maze';
-import { drawFloorMap, fullMapLayout } from './minimap';
+import { East, North, South, West, type Direction } from './maze';
+import {
+  drawFloorMap,
+  fullMapLayout,
+  headingUpTurn,
+  northMark,
+  settleMapTurn,
+} from './minimap';
 import { buildMaze } from './testing';
 
 describe('drawFloorMap', () => {
@@ -127,6 +138,55 @@ describe('fullMapLayout', () => {
       expect(origin.y).toBeGreaterThanOrEqual(0);
       expect(origin.x + 40 * scale).toBeLessThanOrEqual(1000);
       expect(origin.y + 40 * scale).toBeLessThanOrEqual(600);
+    }
+  });
+});
+
+describe('northMark', () => {
+  const REACH = 50;
+
+  it.each<[string, Direction, number, number]>([
+    ['north', North, 0, -REACH],
+    ['east', East, -REACH, 0],
+    ['south', South, 0, REACH],
+    ['west', West, REACH, 0],
+  ])('is on the right side for a player facing %s', (_name, dir, x, y) => {
+    const mark = northMark(headingUpTurn(directionAngle(dir)), REACH);
+    expect(mark.x).toBeCloseTo(x);
+    expect(mark.y).toBeCloseTo(y);
+  });
+
+  it('follows the edge of the map part-way through a turn', () => {
+    const halfway = (directionAngle(North) + directionAngle(East)) / 2;
+    const mark = northMark(headingUpTurn(halfway), REACH);
+    expect(mark.x).toBeCloseTo(-REACH);
+    expect(mark.y).toBeCloseTo(-REACH);
+  });
+});
+
+describe('settleMapTurn', () => {
+  const game = (seed: string): GameState =>
+    createGame({ width: 5, height: 5, seed });
+
+  it('puts north at the top if the compass was found first', () => {
+    for (const seed of ['a', 'b', 'c', 'd']) {
+      expect(settleMapTurn(game(seed), true)).toBe(0);
+    }
+  });
+
+  it('is different from run to run without a compass', () => {
+    const turns = new Set<number>();
+    for (let run = 0; run < 40; run++) {
+      turns.add(settleMapTurn(game(`run${run}`), false));
+    }
+    expect([...turns].sort()).toEqual([0, 1, 2, 3]);
+  });
+
+  it('stays the same once the compass is found', () => {
+    for (let run = 0; run < 10; run++) {
+      const state = game(`run${run}`);
+      const turn = settleMapTurn(state, false);
+      expect(settleMapTurn(state, true)).toBe(turn);
     }
   });
 });

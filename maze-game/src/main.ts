@@ -42,6 +42,15 @@ import { pickPalette, type Palette } from './palette';
 import { ReplayView } from './replayview';
 import { createRng, randomSeed } from './rng';
 import {
+  isRunFor,
+  loadRun,
+  replayRun,
+  RunLog,
+  saveRun,
+  type RunConfig,
+  type SavedRun,
+} from './savedrun';
+import {
   buildQuery,
   DEFAULT_FLOORS,
   formatTime,
@@ -80,6 +89,17 @@ function stepDuration(event: StepEvent): number {
 }
 const MS_PER_SECOND = 1000;
 const CONFETTI_COUNT = 160;
+
+/** Makes the maze of a run, as it is at the start. */
+function createRun({ size, seed, floors, maxPath }: RunConfig): GameState {
+  return createGame({
+    width: size,
+    height: size,
+    seed,
+    floors,
+    maxPath: maxPath ?? undefined,
+  });
+}
 
 interface Transition {
   readonly event: StepEvent;
@@ -124,6 +144,11 @@ class App {
   private transition: Transition | null = null;
   private particles: Particle[] = [];
   private elapsedMs = 0;
+  private run: RunConfig;
+  private log = new RunLog();
+  /** The time on the clock when the run was last stored. */
+  private savedMs = 0;
+  /** Whether the clock runs: from the first action after the page loads. */
   private started = false;
   private sceneTime = 0;
   private lastFrame = performance.now();
@@ -145,20 +170,114 @@ class App {
     this.floorsInput.checked = query.floors === DEFAULT_FLOORS;
     this.pathInput.min = '1';
     this.pathInput.max = String(MAX_PATH);
-    this.state = createGame({
-      width: query.size,
-      height: query.size,
-      seed: query.seed ?? randomSeed(),
-      floors: query.floors,
-      maxPath: query.maxPath ?? undefined,
-    });
-    this.showMaxPath();
+    const fresh = { ...query, seed: query.seed ?? randomSeed() };
+    const stored = loadRun(localStorage);
+    const saved =
+      stored !== null && isRunFor(location.search, stored) ? stored : null;
+    this.run = saved?.config ?? fresh;
+    this.state = createRun(this.run);
     this.palette = this.paletteFor(this.state);
     this.showLevel();
+    if (saved !== null && !this.resume(saved)) {
+      // The game no longer makes the maze that the run was in.
+      console.warn('The stored run does not fit this version of the game');
+      this.run = fresh;
+      this.state = createRun(fresh);
+      this.palette = this.paletteFor(this.state);
+      this.showLevel();
+    }
+    this.showMaxPath();
     this.resize();
     this.bindEvents();
     this.updateInfo();
+    if (this.state.status === 'escaped') {
+      this.showWin();
+    }
   }
+
+  /**
+   * Takes the maze on show, in which nothing has happened yet, to where a
+   * stored run of it was left. Returns false if that cannot be done, and the
+   * maze is of no use then. The view has to be built before this: it needs
+   * the maze as it was before any door in it was opened.
+   */
+  private resume(saved: SavedRun): boolean {
+    if (!replayRun(this.state, saved)) {
+      return false;
+    }
+    // An item that was still coming out of its chest is taken at once.
+    takeItem(this.state);
+    this.takeGemLights();
+    this.view.settle(this.state.floors);
+    this.log = new RunLog(saved);
+    this.elapsedMs = saved.elapsedMs;
+    this.savedMs = saved.elapsedMs;
+    this.menu.hidden = true;
+    this.sizeInput.value = String(this.run.size);
+    this.floorsInput.checked = this.run.floors === DEFAULT_FLOORS;
+    // Left blank, so that "Start new maze" makes another one.
+    this.seedInput.value = '';
+    this.showAddress();
+    // Only a tap may fill the screen, and there was none to resume with.
+    byId('touch', HTMLDivElement).addEventListener(
+      'click',
+      () => {
+        this.fullscreen.enter();
+      },
+      { once: true },
+    );
+    return true;
+  }
+
+  /** Puts out the lights of the gems that were taken in a resumed run. */
+  private takeGemLights(): void {
+    this.state.floors.forEach((floor, index) => {
+      const { maze, map, gemLight } = this.levels[index];
+      for (const kind of ['sapphire', 'ruby'] as const) {
+        const left = gemsOfKind(floor, kind);
+        const light = gemLight[kind];
+        for (const cell of floor.allGems) {
+          if (
+            !floor.gems.has(cell) &&
+            floor.rubies.has(cell) === (kind === 'ruby')
+          ) {
+            removeGemLight(light, maze, map, left, cell);
+          }
+        }
+        // All of it at once: what is sent to the graphics card first has
+        // to be the whole picture.
+        this.view.refreshGemLight(index, kind, {
+          column0: 0,
+          row0: 0,
+          column1: light.columns,
+          row1: light.rows,
+        });
+      }
+    });
+  }
+
+  /** Puts the maze in the address of the page, to share it or return. */
+  private showAddress(): void {
+    const { size, seed, floors, maxPath } = this.run;
+    history.replaceState(null, '', buildQuery(size, seed, floors, maxPath));
+  }
+
+  /** Stores the run, to go on with if the page is left. */
+  private save(): void {
+    this.savedMs = this.elapsedMs;
+    saveRun(localStorage, this.run, this.state, this.log, this.elapsedMs);
+  }
+
+  /**
+   * Stores the time since the last action when the page goes out of view:
+   * on a phone that may be the last the game hears. A page on which nothing
+   * has happened stores nothing, so as not to replace a run of another tab.
+   */
+  private readonly onLeave = (): void => {
+    if (this.elapsedMs !== this.savedMs) {
+      this.save();
+    }
+  };
 
   start(): void {
     requestAnimationFrame((now) => {
@@ -215,35 +334,26 @@ class App {
     this.pathInput.placeholder = String(defaultMaxPath(width));
   }
 
-  /** `maxPath` is the longest passage; null leaves it at the default. */
-  private newGame(
-    size: number,
-    seed: string,
-    floors: number,
-    maxPath: number | null,
-  ): void {
-    this.state = createGame({
-      width: size,
-      height: size,
-      seed,
-      floors,
-      maxPath: maxPath ?? undefined,
-    });
+  private newGame(run: RunConfig): void {
+    this.run = run;
+    this.state = createRun(run);
     this.palette = this.paletteFor(this.state);
     this.showLevel();
     this.transition = null;
     this.particles = [];
     this.elapsedMs = 0;
+    this.log = new RunLog();
     this.started = false;
     this.input.clear();
     this.mapStale = true;
     this.menu.hidden = true;
     this.showAdvanced(false);
     this.win.hidden = true;
-    this.sizeInput.value = String(size);
-    this.floorsInput.checked = floors === DEFAULT_FLOORS;
+    this.sizeInput.value = String(run.size);
+    this.floorsInput.checked = run.floors === DEFAULT_FLOORS;
     this.showMaxPath();
-    history.replaceState(null, '', buildQuery(size, seed, floors, maxPath));
+    this.showAddress();
+    this.save();
     this.updateInfo();
     this.wake();
   }
@@ -263,6 +373,12 @@ class App {
     addEventListener('blur', () => {
       this.input.clear();
     });
+    addEventListener('pagehide', this.onLeave);
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        this.onLeave();
+      }
+    });
     addEventListener('keydown', this.onKeyDown);
     addEventListener('keyup', (event) => {
       const action = actionForKey(event.code);
@@ -274,12 +390,12 @@ class App {
       event.preventDefault();
       this.sound.unlock();
       this.fullscreen.enter();
-      this.newGame(
-        parseSize(this.sizeInput.value),
-        parseSeed(this.seedInput.value) ?? randomSeed(),
-        this.floorsInput.checked ? DEFAULT_FLOORS : 1,
-        parseMaxPath(this.pathInput.value),
-      );
+      this.newGame({
+        size: parseSize(this.sizeInput.value),
+        seed: parseSeed(this.seedInput.value) ?? randomSeed(),
+        floors: this.floorsInput.checked ? DEFAULT_FLOORS : 1,
+        maxPath: parseMaxPath(this.pathInput.value),
+      });
     });
     this.resumeButton.addEventListener('click', () => {
       this.fullscreen.enter();
@@ -311,12 +427,7 @@ class App {
     });
     byId('btn-retry', HTMLButtonElement).addEventListener('click', () => {
       this.fullscreen.enter();
-      this.newGame(
-        this.state.config.width,
-        this.state.config.seed,
-        this.state.config.floors ?? 1,
-        this.state.config.maxPath ?? null,
-      );
+      this.newGame(this.run);
     });
     this.minimap.addEventListener('click', () => {
       this.toggleFullMap();
@@ -401,7 +512,8 @@ class App {
   private toggleMenu(open: boolean): void {
     this.menu.hidden = !open;
     this.showAdvanced(false);
-    this.resumeButton.hidden = this.state.status !== 'playing' || !this.started;
+    this.resumeButton.hidden =
+      this.state.status !== 'playing' || this.log.empty;
     this.input.clear();
   }
 
@@ -427,13 +539,11 @@ class App {
   }
 
   private nextLevel(): void {
-    const size = Math.min(MAX_SIZE, this.state.config.width + 1);
-    this.newGame(
-      size,
-      randomSeed(),
-      this.state.config.floors ?? 1,
-      this.state.config.maxPath ?? null,
-    );
+    this.newGame({
+      ...this.run,
+      size: Math.min(MAX_SIZE, this.run.size + 1),
+      seed: randomSeed(),
+    });
   }
 
   private resize(): void {
@@ -467,6 +577,8 @@ class App {
         ? event.to.y * this.state.config.width + event.to.x
         : null;
     this.started = true;
+    this.log.add(action, this.elapsedMs);
+    this.save();
     this.mapStale = true;
     if (event.collectedGem !== null && entered !== null) {
       const { maze, map, gemLight } = this.levels[floor];
@@ -618,15 +730,29 @@ class App {
     // One more time once the player has come to rest.
     this.mapStale = this.transition !== null;
     if (this.fullMap) {
+      const firstLook = this.state.mapTurn === null;
       drawFullMap(
         this.minimapCtx,
         this.state,
         camera,
         this.minimapWidth,
         this.minimapHeight,
+        this.state.hasCompass,
       );
+      // Which way up the map is has to outlast the page. Before the first
+      // action it can be left out: only a compass could change it, and a
+      // stored run of another maze is not to be replaced yet.
+      if (firstLook && !this.log.empty) {
+        this.save();
+      }
     } else {
-      drawMinimap(this.minimapCtx, this.state, camera, this.minimapWidth);
+      drawMinimap(
+        this.minimapCtx,
+        this.state,
+        camera,
+        this.minimapWidth,
+        this.state.hasCompass,
+      );
     }
   }
 
