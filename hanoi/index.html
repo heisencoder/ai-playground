@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no"
+    />
+    <meta name="theme-color" content="#15100e" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta
+      name="apple-mobile-web-app-status-bar-style"
+      content="black-translucent"
+    />
+    <title>Cake Hanoi</title>
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" href="./icon-192.png" />
+    <link rel="apple-touch-icon" href="./icon-192.png" />
+  </head>
+  <body>
+    <canvas id="view" aria-hidden="true"></canvas>
+
+    <main id="plates" inert>
+      <button type="button"></button>
+      <button type="button"></button>
+      <button type="button"></button>
+    </main>
+
+    <div id="hud" class="bar">
+      <span><b id="moves">0</b> <span id="moves-unit">moves</span></span>
+    </div>
+    <div id="toolbar" class="bar">
+      <button id="btn-menu" type="button" aria-label="Menu" title="Menu">
+        ☰
+      </button>
+      <button
+        id="btn-fullscreen"
+        type="button"
+        aria-label="Full screen"
+        title="Full screen"
+        hidden
+      >
+        ⛶
+      </button>
+    </div>
+    <p id="message" role="status"></p>
+    <p id="turn-hint">Turn your phone sideways for a bigger cake.</p>
+
+    <section id="menu" class="panel" aria-labelledby="menu-title">
+      <h1 id="menu-title">Cake Hanoi</h1>
+      <p id="intro">
+        Move the whole cake to another plate, one layer at a time. Touch a plate
+        to lift its top layer, then touch the plate it should go to. A layer
+        never goes on top of a smaller one.
+      </p>
+      <div id="layers-row">
+        <button id="btn-fewer" type="button" aria-label="Fewer layers">
+          −
+        </button>
+        <output id="layers">5 layers</output>
+        <button id="btn-more" type="button" aria-label="More layers">+</button>
+      </div>
+      <p id="goal"></p>
+      <div class="actions">
+        <button id="btn-play" type="button" class="primary" disabled>
+          Play
+        </button>
+        <button id="btn-resume" type="button" class="primary" hidden>
+          Resume
+        </button>
+      </div>
+    </section>
+
+    <section id="win" class="panel" aria-labelledby="win-title" hidden>
+      <h1 id="win-title">Cake served!</h1>
+      <p id="win-text"></p>
+      <div class="actions">
+        <button id="btn-next" type="button" class="primary"></button>
+        <button id="btn-again" type="button">Play again</button>
+        <button
+          id="btn-win-fullscreen"
+          type="button"
+          aria-label="Full screen"
+          title="Full screen"
+          hidden
+        >
+          ⛶
+        </button>
+      </div>
+    </section>
+
+    <noscript>
+      <style>
+        #menu {
+          display: none;
+        }
+      </style>
+      <p class="panel">Cake Hanoi needs JavaScript. Please turn it on.</p>
+    </noscript>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
