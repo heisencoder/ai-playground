@@ -5,6 +5,7 @@ name: Pages Deploy
 #   - basketball/dist/              -> /basketball/  (static SPA)
 #   - qrcode/dist/                  -> /qrcode/      (static SPA)
 #   - maze-game/dist/               -> /maze-game/   (static SPA)
+#   - hanoi/dist/                   -> /hanoi/       (static SPA)
 #
 # Adding a new static app:
 #   1. Make sure the app's Vite config uses `base: './'` (or another
@@ -25,6 +26,7 @@ on:
       - 'basketball/**'
       - 'qrcode/**'
       - 'maze-game/**'
+      - 'hanoi/**'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
 
@@ -56,6 +58,7 @@ jobs:
             basketball/package-lock.json
             qrcode/package-lock.json
             maze-game/package-lock.json
+            hanoi/package-lock.json
 
       # -------- Per-app builds --------
 
@@ -73,6 +76,12 @@ jobs:
 
       - name: Build maze-game
         working-directory: ./maze-game
+        run: |
+          npm ci
+          npm run build
+
+      - name: Build hanoi
+        working-directory: ./hanoi
         run: |
           npm ci
           npm run build
@@ -97,6 +106,9 @@ jobs:
 
           mkdir -p _site/maze-game
           cp -r maze-game/dist/. _site/maze-game/
+
+          mkdir -p _site/hanoi
+          cp -r hanoi/dist/. _site/hanoi/
 
           # (Add more apps here — see comment at top of workflow.)
 

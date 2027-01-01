@@ -20,6 +20,8 @@ This repo is a set of projects that are created by AI engines (usually Claude Co
 
 - **[Maze Escape](maze-game/)** - A first-person 3D maze game in TypeScript using a canvas ray caster, with seeded mazes of configurable size. Deployed to GitHub Pages.
 
+- **[Cake Hanoi](hanoi/)** - A Towers of Hanoi game in TypeScript with a layer cake instead of disks, made for a phone in landscape orientation. Deployed to GitHub Pages.
+
 ## Organization
 
 Each top-level folder represents a project. Projects are organized by name rather than by programming language.

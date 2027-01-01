@@ -1,0 +1,232 @@
+:root {
+  color-scheme: dark;
+  font-family:
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    sans-serif;
+  color: #f6ecdf;
+  background: #15100e;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: none;
+}
+
+#view,
+#plates {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+#plates {
+  display: grid;
+}
+
+#plates button {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 24px;
+  background: none;
+  touch-action: none;
+}
+
+#plates button:focus-visible {
+  outline: 3px solid #b4e39a;
+  outline-offset: -6px;
+}
+
+.bar {
+  position: fixed;
+  display: flex;
+  gap: 10px;
+}
+
+/* At the top, away from where the player touches the plates. */
+#hud {
+  top: calc(12px + env(safe-area-inset-top));
+  left: calc(16px + env(safe-area-inset-left));
+  font-size: 15px;
+  text-shadow: 0 1px 3px #000;
+  pointer-events: none;
+}
+
+#hud b {
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+}
+
+#toolbar {
+  top: calc(10px + env(safe-area-inset-top));
+  right: calc(12px + env(safe-area-inset-right));
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.bar button,
+.panel button {
+  min-width: 46px;
+  min-height: 46px;
+  padding: 0 16px;
+  border: 1px solid #ffffff30;
+  border-radius: 23px;
+  background: #ffffff1c;
+  touch-action: manipulation;
+}
+
+.bar button {
+  padding: 0;
+  font-size: 20px;
+}
+
+.panel button.primary {
+  border-color: transparent;
+  background: #84cf78;
+  color: #17300f;
+  font-weight: 650;
+}
+
+.panel button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+button:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 2px;
+}
+
+#message {
+  position: fixed;
+  top: calc(12px + env(safe-area-inset-top));
+  left: 50%;
+  max-width: 90vw;
+  margin: 0;
+  padding: 8px 16px;
+  border-radius: 20px;
+  background: #15100ee0;
+  transform: translateX(-50%);
+  opacity: 0;
+  transition: opacity 0.2s;
+  pointer-events: none;
+}
+
+#message.shown {
+  opacity: 1;
+}
+
+.panel {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  width: min(400px, 92vw);
+  max-height: 96dvh;
+  padding: 18px 22px;
+  overflow-y: auto;
+  border: 1px solid #ffffff24;
+  border-radius: 22px;
+  background: #231a16f0;
+  text-align: center;
+  transform: translate(-50%, -50%);
+}
+
+.panel h1 {
+  margin: 0 0 6px;
+  font-size: 26px;
+}
+
+.panel p {
+  margin: 0 0 12px;
+  font-size: 15px;
+  line-height: 1.4;
+}
+
+#layers-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  margin-bottom: 8px;
+}
+
+#layers-row button {
+  padding: 0;
+  font-size: 24px;
+}
+
+#layers {
+  min-width: 110px;
+  font-size: 20px;
+  font-weight: 650;
+}
+
+#goal {
+  color: #d3c3b2;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+
+/* The first plate is empty after a win, so the panel covers that one. */
+@media (orientation: landscape) {
+  #win {
+    left: calc(14px + env(safe-area-inset-left));
+    width: min(300px, 31vw);
+    padding: 16px 14px;
+    transform: translateY(-50%);
+  }
+}
+
+@media (orientation: portrait) {
+  #win {
+    top: 12px;
+    transform: translateX(-50%);
+  }
+}
+
+/* Shown where the browser cannot turn the game sideways by itself. */
+#turn-hint {
+  position: fixed;
+  bottom: calc(24px + env(safe-area-inset-bottom));
+  left: 0;
+  right: 0;
+  display: none;
+  margin: 0;
+  color: #d3c3b2;
+  text-align: center;
+  pointer-events: none;
+}
+
+@media (orientation: portrait) and (pointer: coarse) {
+  #turn-hint {
+    display: block;
+  }
+}
