@@ -11,6 +11,7 @@ updates:
   - package-ecosystem: npm
     directories:
       - /basketball
+      - /drive-migrate-apps-script
       - /hanoi
       - /qrcode
       - /stock-gift-value
