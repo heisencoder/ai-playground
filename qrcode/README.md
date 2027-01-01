@@ -37,7 +37,7 @@ npm run preview   # serves the built dist/ at http://localhost:4173
 
 ## Stack
 
-React 18, TypeScript, Vite, and the `qrcode` library. Tested with Vitest
+React 19, TypeScript, Vite, and the `qrcode` library. Tested with Vitest
 and Testing Library.
 
 ## Deployment
